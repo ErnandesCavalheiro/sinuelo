@@ -1,6 +1,6 @@
-# Relatório de caos
+# Chaos report
 
-Última execução de `make chaos` (3 min, 150 runs, falhas em 30%, Postgres reiniciado a cada 45 s), em 2026-12-11, Windows 11, Postgres 17 no Docker.
+The latest run of `make chaos` used these settings: 3 min, 150 runs, faults on 30% of calls, Postgres restarted every 45 s. It ran on 2026-12-11, on Windows 11, with Postgres 17 in Docker.
 
 ```
 ==== Sinuelo chaos report ====
@@ -13,12 +13,17 @@ effects:         314 distinct, faults map[ambiguous_500:35 ambiguous_timeout:27 
 violations:      0
 ```
 
-Como ler:
+How to read it:
 
-- **kills**: processos encerrados com `TerminateProcess` (equivale a `kill -9`), sem shutdown.
-- **recoveries**: runs que outro worker assumiu depois que o dono morreu.
-- **unknown steps**: chamadas não idempotentes cujo resultado ficou incerto (worker morto durante a chamada, 500 ou timeout depois do efeito). O runtime não repetiu nenhuma; o harness reconciliou cada uma consultando o sistema externo.
-- **effects / faults**: `ambiguous_*` são falhas **depois** de o efeito acontecer, o caso mais perigoso para duplicação.
-- **violations: 0**: journal sem buracos e igual às projeções, nenhum step concluído duas vezes, nenhum efeito não idempotente duplicado, leases e tasks consistentes, toda run terminada.
+- **kills:** processes ended with `TerminateProcess` (the equivalent of `kill -9`), with no shutdown.
+- **recoveries:** runs that another worker took over after their owner died.
+- **unknown steps:** non-idempotent calls whose outcome was uncertain: a worker died during the call, or a 500 or a timeout came after the effect. The runtime repeated none of them; the harness reconciled each one by checking the external system.
+- **effects / faults:** `ambiguous_*` are failures that came **after** the effect happened, the most dangerous case for duplication.
+- **violations: 0:** this means all of the following held:
+  - the journal had no gaps and matched the projections;
+  - no step completed twice;
+  - no non-idempotent effect was duplicated;
+  - leases and tasks were consistent;
+  - every run finished.
 
-Para conferir que o verificador pega erros de verdade, `make chaos-sabotage` declara as tools não idempotentes como idempotentes; numa execução de 60 s ele acusou 6 efeitos duplicados e saiu com código 1.
+To check that the checker catches real errors, `make chaos-sabotage` declares the non-idempotent tools as idempotent. In a 60 s run it reported 6 duplicated effects and exited with code 1.

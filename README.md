@@ -4,7 +4,7 @@ A durable runtime for AI agents: persistent, recoverable and observable runs, wi
 
 > Agents decide what to do. The runtime controls how execution happens, persists progress, and guarantees recoverability within its defined execution boundaries.
 
-- Architecture decisions: [docs/decisions.md](docs/decisions.md) (in Portuguese)
+- Architecture decisions: [docs/decisions.md](docs/decisions.md)
 
 **What's in it:**
 - An append-only event journal and a run/step state machine.

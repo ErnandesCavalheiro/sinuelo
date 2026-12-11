@@ -1,184 +1,216 @@
-# Sinuelo — Decisões de Arquitetura (v1)
+# Sinuelo — Architecture Decisions (v1)
 
-Complementa a spec "Durable Agent Runtime v1.0". Onde houver conflito, este documento prevalece.
-Status: decidido, sujeito a ajuste após os testes de falha.
+Complements the "Durable Agent Runtime v1.0" spec. Where they conflict, this document wins.
+Status: decided, subject to adjustment after failure testing.
 
 ---
 
-## D1. Modelo de execução: loop em Go, tools fora
+## D1. Execution model: the loop in Go, tools outside
 
-- O **loop do agente roda nos workers Go**. O agente é **definido por configuração** (`model`, `instructions`, `tools`, `limits`), versionado em `agents`.
-- Cada run guarda um **snapshot** da configuração do agente (`runs.agent_snapshot JSONB`).
-- **LLM:** adapters em Go (`internal/llm`): `anthropic`, `openai` e `fake`, este último determinístico e usado nos testes.
-- **Tools** são executadas fora do worker Go, por dois tipos de executor:
-  - `python`: tool workers do SDK Python fazem long-poll em `/v1/tasks/poll`, executam e respondem em `/v1/tasks/{id}/complete|fail`.
-  - `http`: webhook, que o próprio worker Go chama com timeout.
-- Quando o LLM pede uma tool `python`, o worker Go cria um step `TOOL_CALL` (`READY`), grava o evento, põe a run em `WAITING` (interno) e **libera a lease**. O resultado da tool gera o evento `TOOL_CALL_COMPLETED` e a run volta a ficar elegível.
-- Fica fora do MVP: agentes com loop próprio (LangGraph etc.). No futuro entram como agent type `custom`.
+- The **agent loop runs in the Go workers**. An agent is **defined by configuration** (`model`, `instructions`, `tools`, `limits`) and versioned in `agents`.
+- Each run keeps a **snapshot** of the agent's configuration (`runs.agent_snapshot JSONB`).
+- **LLM:** adapters in Go (`internal/llm`): `anthropic`, `openai` and `fake`; the last one is deterministic and used in tests.
+- **Tools** run outside the Go worker, through two kinds of executor:
+  - `python`: tool workers in the Python SDK long-poll `/v1/tasks/poll`, run the tool and answer on `/v1/tasks/{id}/complete|fail`.
+  - `http`: a webhook that the Go worker calls itself, with a timeout.
+- When the LLM asks for a `python` tool, the Go worker creates a `TOOL_CALL` step (`READY`), writes the event, puts the run in `WAITING` (internal) and **releases the lease**. The tool's result produces a `TOOL_CALL_COMPLETED` event and the run becomes eligible again.
+- Out of the MVP: agents with their own loop (LangGraph etc.). They may come later as a `custom` agent type.
 
-## D2. Estado: event sourcing
+## D2. State: event sourcing
 
-- `run_events` é a fonte da verdade. `runs` e `steps` são **projeções atualizadas na mesma transação** que o append do evento.
-- O reducer `internal/events.Reduce(events) -> RunState` é puro e testado por property tests: a projeção deve ser sempre igual a `Reduce(journal)`.
-- O histórico de mensagens do LLM é derivado dos eventos `MODEL_CALL_COMPLETED` e `TOOL_CALL_COMPLETED`, sem cópia separada.
-- Não há replay de código do usuário, então não existe requisito de determinismo.
+- `run_events` is the source of truth. `runs` and `steps` are **projections updated in the same transaction** as the event append.
+- The reducer `internal/events.Reduce(events) -> RunState` is pure and covered by property tests: the projection must always equal `Reduce(journal)`.
+- The LLM message history is derived from the `MODEL_CALL_COMPLETED` and `TOOL_CALL_COMPLETED` events, with no separate copy.
+- User code is never replayed, so there is no determinism requirement.
 
-## D3. Estados
+## D3. States
 
 Run: `PENDING → RUNNING → {WAITING, SUSPENDED, COMPLETED, FAILED, CANCELLED}`.
-- `WAITING` (interno) aguarda uma tool, um retry ou um timer. É reativado automaticamente pelo runtime.
-- `SUSPENDED` aguarda um humano (aprovação, orçamento excedido, erro de auth).
-- `WAITING|SUSPENDED → PENDING` quando chega o evento esperado. A run volta para a fila em vez de ir direto para RUNNING.
+- `WAITING` (internal) waits for a tool, a retry or a timer. The runtime reactivates it automatically.
+- `SUSPENDED` waits for a human (an approval, an exceeded budget, an auth error).
+- `WAITING|SUSPENDED → PENDING` when the expected event arrives. The run goes back to the queue instead of straight to RUNNING.
 
 Step: `PENDING, READY, RUNNING, RETRYING, COMPLETED, FAILED, CANCELLED, UNKNOWN`.
-- **`UNKNOWN`**: a operação pode ter ocorrido externamente sem confirmação (ver D5).
+- **`UNKNOWN`**: the operation may have happened externally without confirmation (see D5).
 
-As transições são validadas em Go e por `CHECK` constraints.
+Transitions are validated in Go and by `CHECK` constraints.
 
-## D4. Fila, leases e fencing
+## D4. Queue, leases and fencing
 
-- Uma única tabela `runs` funciona como fila: `status='PENDING' AND available_at <= now()` com `FOR UPDATE SKIP LOCKED`.
-- **A lease fica na própria linha da run** (`lease_owner`, `lease_expires_at`, `fencing_token BIGINT`). Isso elimina a tabela `leases` separada e as corridas entre ela e `runs`.
-- O claim incrementa `fencing_token` na mesma transação.
-- **Toda escrita** do worker usa `WHERE id=$1 AND fencing_token=$2`. Se 0 linhas forem afetadas, o worker perdeu a lease e aborta sem gravar.
-- O reaper (goroutine em todo worker, com `pg_try_advisory_lock` para eleger um) devolve para `PENDING` as runs `RUNNING` com lease expirada e emite `RUN_RECOVERED`.
-- Tasks de tool usam o mesmo mecanismo na tabela `tasks`, com lease, fencing e attempt próprios.
-- Parâmetros iniciais: lease 30s, heartbeat 10s, poll 500ms com backoff até 5s, concurrency 10.
-- `LISTEN/NOTIFY` acorda os workers ociosos, mas o polling continua como fallback.
+- A single `runs` table is the queue: `status='PENDING' AND available_at <= now()` with `FOR UPDATE SKIP LOCKED`.
+- **The lease lives on the run's own row** (`lease_owner`, `lease_expires_at`, `fencing_token BIGINT`). This removes a separate `leases` table and the races between it and `runs`.
+- A claim increments `fencing_token` in the same transaction.
+- **Every write** by a worker uses `WHERE id=$1 AND fencing_token=$2`. If 0 rows are affected, the worker has lost the lease and aborts without writing.
+- The reaper (a goroutine in every worker, with `pg_try_advisory_lock` to elect one) returns `RUNNING` runs with an expired lease to `PENDING` and emits `RUN_RECOVERED`.
+- Tool tasks use the same mechanism in the `tasks` table, with their own lease, fencing token and attempt count.
+- Initial parameters: 30s lease, 10s heartbeat, 500ms poll backing off to 5s, concurrency 10.
+- `LISTEN/NOTIFY` wakes idle workers, with polling kept as a fallback.
 
-## D5. Idempotência e incerteza
+## D5. Idempotency and uncertainty
 
-- `idempotency_key = "{run_id}:{step_key}"`. O `step_key` é determinístico: `llm:{n}` e `tool:{n}:{tool_call_id}`.
-- Antes de uma operação externa, o worker grava `STEP_STARTED`. Depois, grava o resultado.
-- Na recuperação, um step `RUNNING` sem resultado é tratado assim:
-  - **LLM**: repete a chamada. O custo duplicado é aceito e registrado como evento `DUPLICATE_SUSPECTED`.
-  - **Tool com `idempotent: true`**: repete com a mesma idempotency key, enviada no header `Idempotency-Key` ou em `ctx.idempotency_key`.
-  - **Tool não idempotente**: o step vai para `UNKNOWN`, a run vai para `SUSPENDED` com o motivo `reconciliation_required` e só um humano decide (`retry`, `mark_completed` com output, `fail`).
-- O comportamento padrão de uma tool é **não idempotente**, que é a opção segura.
+- `idempotency_key = "{run_id}:{step_key}"`. The `step_key` is deterministic: `llm:{n}` and `tool:{n}:{tool_call_id}`.
+- Before an external operation, the worker writes `STEP_STARTED`. Afterwards, it writes the result.
+- On recovery, a `RUNNING` step with no result is handled like this:
+  - **LLM**: repeat the call. The duplicate cost is accepted and recorded as a `DUPLICATE_SUSPECTED` event.
+  - **Tool with `idempotent: true`**: repeat it with the same idempotency key, sent in the `Idempotency-Key` header or in `ctx.idempotency_key`.
+  - **Non-idempotent tool**: the step becomes `UNKNOWN`, the run becomes `SUSPENDED` with the reason `reconciliation_required`, and only a human decides (`retry`, `mark_completed` with an output, `fail`).
+- A tool is **non-idempotent by default**, which is the safe choice.
 
-## D6. Retries e timeouts
+## D6. Retries and timeouts
 
-- Retry é **sempre por step**, nunca da run inteira. Ele agenda `available_at` em vez de dormir no worker.
-- Backoff exponencial com jitter: max 5 tentativas, 1s inicial, 30s máximo, multiplicador 2, jitter 0.2. A política é configurável por tool e por agente.
-- A classificação de erros segue a tabela da seção 9 da spec. `429` respeita `Retry-After`.
-- Timeouts têm default por step (LLM 120s, tool 60s) e por run (`max_duration`, default 24h).
+- Retries are **always per step**, never for the whole run. A retry schedules `available_at` instead of sleeping in the worker.
+- Exponential backoff with jitter: at most 5 attempts, 1s initial, 30s maximum, multiplier 2, jitter 0.2. The policy is configurable per tool and per agent.
+- Error classification follows the table in section 9 of the spec. `429` honors `Retry-After`.
+- Timeouts have a default per step (LLM 120s, tool 60s) and per run (`max_duration`, default 24h).
 
-## D7. Limites
+## D7. Limits
 
-`max_steps` (default 25), `max_cost` (USD, calculado a partir de uma tabela de preços por modelo em config) e `max_duration`.
-Ao estourar um limite, a run vai para `SUSPENDED` com o motivo `limit_exceeded`. O usuário pode aumentar o limite e dar resume, ou cancelar.
+`max_steps` (default 25), `max_cost` (USD, computed from a per-model price table in the config) and `max_duration`.
+When a limit is exceeded, the run becomes `SUSPENDED` with the reason `limit_exceeded`. The user can raise the limit and resume, or cancel.
 
-## D8. Human-in-the-loop e timers
+## D8. Human-in-the-loop and timers
 
-- Uma tool com `requires_approval: true` cria um registro em `approvals` antes de executar e deixa a run em `SUSPENDED`.
-- `POST /v1/runs/{id}/approvals/{aid}` com `{decision: approve|reject, comment}`. Uma rejeição vira resultado de tool para o LLM, não um erro.
-- Timer/sleep: uma tool embutida `sleep(seconds)` deixa a run em `WAITING` com `available_at = now()+s`. Nenhum worker fica bloqueado.
+- A tool with `requires_approval: true` creates a record in `approvals` before running and leaves the run `SUSPENDED`.
+- `POST /v1/runs/{id}/approvals/{aid}` with `{decision: approve|reject, comment}`. A rejection becomes a tool result for the LLM, not an error.
+- Timer/sleep: a built-in `sleep(seconds)` tool leaves the run `WAITING` with `available_at = now()+s`. No worker is blocked.
 
-## D9. Cancelamento
+## D9. Cancellation
 
-Cooperativo. `POST /cancel` grava `cancel_requested_at`. O worker checa isso a cada heartbeat e entre steps, cancela o `context` da chamada LLM em andamento e emite `RUN_CANCELLED`. Uma run `PENDING`, `WAITING` ou `SUSPENDED` é cancelada imediatamente.
+Cooperative. `POST /cancel` writes `cancel_requested_at`. The worker checks it on every heartbeat and between steps, cancels the `context` of the LLM call in progress and emits `RUN_CANCELLED`. A `PENDING`, `WAITING` or `SUSPENDED` run is cancelled immediately.
 
-## D10. Multi-tenancy e auth
+## D10. Multi-tenancy and auth
 
-- `tenant_id UUID NOT NULL` em todas as tabelas desde a migration 001. Todas as queries filtram por tenant.
-- Auth por API key: header `Authorization: Bearer sk_...`, armazenada como hash SHA-256 em `api_keys` (prefixo visível).
-- Tool workers usam a mesma API key do tenant.
-- Segredos dos providers de LLM ficam em variáveis de ambiente do runtime no MVP e nunca vão para payloads. Um secret store por tenant fica para a fase de hardening.
+- `tenant_id UUID NOT NULL` on every table from migration 001. Every query filters by tenant.
+- API key auth: an `Authorization: Bearer sk_...` header, stored as a SHA-256 hash in `api_keys` (with a visible prefix).
+- Tool workers use the tenant's API key.
+- LLM provider secrets live in the runtime's environment variables in the MVP and never go into payloads. A per-tenant secret store is left for the hardening phase.
 
-## D11. Stack e versões
+## D11. Stack and versions
 
-| Item | Escolha |
+| Item | Choice |
 |---|---|
 | Go | 1.24+ |
 | PostgreSQL | 17 |
 | Driver / SQL | pgx v5 + sqlc |
 | Migrations | golang-migrate (`migrations/`) |
-| HTTP | `net/http` (mux do Go 1.22+) — sem framework |
+| HTTP | `net/http` (Go 1.22+ mux), no framework |
 | Logs | `log/slog` JSON |
-| Config | env vars + YAML opcional |
-| Python SDK | 3.11+, `httpx`, `pydantic` v2, publicado como `sinuelo` |
-| Dashboard | React + TS + Vite (fase 5) |
-| Testes | `testing` + testcontainers-go (Postgres real) |
-| Binário | um único `sinuelo` com subcomandos: `server`, `worker`, `migrate`, `dev` (server+worker) |
-| Licença | Apache-2.0 |
-| Módulo Go | `github.com/<user>/sinuelo` |
+| Config | env vars + optional YAML |
+| Python SDK | 3.11+, `httpx`, `pydantic` v2, published as `sinuelo` |
+| Dashboard | React + TS + Vite (phase 5) |
+| Tests | `testing` + testcontainers-go (real Postgres) |
+| Binary | a single `sinuelo` with subcommands: `server`, `worker`, `migrate`, `dev` (server+worker) |
+| License | Apache-2.0 |
+| Go module | `github.com/<user>/sinuelo` |
 
 ## D12. API (v1)
 
-Erros no formato `{"error":{"code":"...","message":"...","details":{}}}`. IDs são UUIDv7 (ordenáveis). Paginação por cursor.
+Errors use the format `{"error":{"code":"...","message":"...","details":{}}}`. IDs are UUIDv7 (sortable). Pagination is cursor-based.
 
-Endpoints da spec, mais estes:
+The spec's endpoints, plus these:
 - `POST/GET /v1/agents`, `GET /v1/agents/{id}`
-- `GET /v1/runs` (filtros: status, agent_id)
-- `GET /v1/runs/{id}/events?after=seq` e `Accept: text/event-stream` para SSE
+- `GET /v1/runs` (filters: status, agent_id)
+- `GET /v1/runs/{id}/events?after=seq`, and `Accept: text/event-stream` for SSE
 - `POST /v1/runs/{id}/steps/{sid}/reconcile`
-- `POST /v1/tasks/poll` (long-poll 30s), `POST /v1/tasks/{id}/heartbeat|complete|fail`
-- `POST /v1/runs` aceita o header `Idempotency-Key`, que garante a criação de uma run só uma vez.
+- `POST /v1/tasks/poll` (30s long-poll), `POST /v1/tasks/{id}/heartbeat|complete|fail`
+- `POST /v1/runs` accepts an `Idempotency-Key` header, which guarantees a run is created only once.
 
-## D13. Ordem de implementação (ajusta a seção 19 da spec)
+## D13. Implementation order (adjusts section 19 of the spec)
 
-1. **Foundation**: migrations, eventos, reducer, state machine, API de agents/runs.
-2. **Workers**: claim, fencing, heartbeat, reaper, graceful shutdown, com um agente `fake` LLM ponta a ponta.
-3. **Agent loop**: adapters Anthropic/OpenAI, tools HTTP, limites e custo.
-4. **SDK Python + tool workers**: tasks, aprovações, sleep, cancel.
-5. **Recovery e caos**: suíte de falhas da seção 16.3 com kill -9 real e um demo gravado.
-6. **Observabilidade**: OTel, métricas, SSE e dashboard.
-7. **Hardening e publicação**: benchmarks com 100, 500 e 1000 runs.
-8. **DAG**: `step_dependencies` e scheduler de steps `READY` em paralelo. O desenho de `tasks` já suporta isso.
+1. **Foundation**: migrations, events, reducer, state machine, agents/runs API.
+2. **Workers**: claim, fencing, heartbeat, reaper, graceful shutdown, with a `fake` LLM agent end to end.
+3. **Agent loop**: Anthropic/OpenAI adapters, HTTP tools, limits and cost.
+4. **Python SDK + tool workers**: tasks, approvals, sleep, cancel.
+5. **Recovery and chaos**: the failure suite from section 16.3 with a real kill -9, and a recorded demo.
+6. **Observability**: OTel, metrics, SSE and a dashboard.
+7. **Hardening and release**: benchmarks with 100, 500 and 1000 runs.
+8. **DAG**: `step_dependencies` and a scheduler for `READY` steps in parallel. The `tasks` design already supports it.
 
-## Notas de implementação (Fase 3)
-- O turno do assistente é guardado no formato nativo do provider (output do step LLM) e reenviado sem alteração; isso preserva thinking blocks e ids de tool call.
-- O retry do SDK da Anthropic está desligado (`WithMaxRetries(0)`): o runtime faz os retries para que cada tentativa fique no journal.
-- Retry curto (≤ 2s) acontece no worker; retry longo coloca a run em `WAITING` com `available_at` e o reaper a retoma.
-- Falhas de tool têm três classes: definitiva (4xx, volta para o modelo), não processada (429/503/conexão recusada, sempre retentável) e incerta (timeout/5xx, retentável só se `idempotent`).
-- `refusal` do modelo é falha definitiva da run. O fallback de modelo do lado do servidor da Anthropic não está ligado.
+## Implementation notes (Phase 3)
 
-## Notas de implementação (Fase 4)
+- **Assistant turns:** each one is stored in the provider's native format (the LLM step's output) and sent back unchanged. This preserves thinking blocks and tool call ids.
+- **No SDK retries:** the Anthropic SDK's retry is turned off (`WithMaxRetries(0)`). The runtime does the retries, so every attempt is in the journal.
+- **Short and long retries:** a short retry (≤ 2s) happens in the worker. A long retry puts the run in `WAITING` with `available_at`, and the reaper picks it up.
+- **Three classes of tool failure:**
+  - permanent (4xx): goes back to the model;
+  - not processed (429/503/connection refused): always retryable;
+  - uncertain (timeout/5xx): retryable only if `idempotent`.
+- **Refusals:** a model `refusal` is a permanent failure of the run. Anthropic's server-side model fallback is not enabled.
 
-- **Tools em worker externo** (`executor: {"type":"worker","queue":...}`): o worker Go registra `RUN_WAITING` e cria a linha em `tasks` na mesma transação, e solta o lease da run. O tool worker reivindica a task com `SKIP LOCKED`, recebe um `fencing_token` e manda heartbeat; `complete`/`fail` só valem com o token atual. A conclusão grava `STEP_COMPLETED` + `RUN_RESUMED` e o NOTIFY acorda um worker Go.
-- **Falhas reportadas pelo tool worker** seguem D5: `permanent` volta ao modelo, `not_processed` é retentada com backoff (a task volta a `PENDING` com `available_at` futuro e um novo `STEP_STARTED` na próxima tentativa), `ambiguous` é retentada só se a tool for idempotente; senão `STEP_UNKNOWN` + `RUN_SUSPENDED reconciliation_required`. Um tool worker que para de mandar heartbeat conta como `ambiguous` (reaper).
-- **Aprovação**: tool com `requires_approval` gera `APPROVAL_REQUESTED` + `RUN_SUSPENDED approval_required` antes de rodar. A decisão (`APPROVAL_DECIDED` + `RUN_RESUMED`) é um evento do journal; a tabela `approvals` é projeção. Rejeição vira `STEP_FAILED approval_rejected` e o modelo recebe o motivo.
-- **Reconciliação**: `completed` (com output), `failed` ou `retry` para steps `UNKNOWN`; a run só volta quando não sobra nenhum.
-- **Resume** vale só para runs suspensas por limite; aceita limites novos (`RUN_LIMITS_UPDATED`).
-- **SSE**: polling interno de 250 ms sobre o journal, `id` = sequência (retomada com `Last-Event-ID`), fecha quando a run termina.
-- **Registro de agente idempotente**: mesma configuração que a última versão devolve essa versão (200), para `serve()` poder registrar a cada deploy.
-- Tool `sleep` (`executor: {"type":"sleep"}`, ou `sleep_tool()` no SDK): grava `STEP_COMPLETED` + `RUN_WAITING until` juntos; a run fica no banco sem lease e o reaper a acorda. Teto de 30 dias. O SDK ganhou `run_sync()` para scripts.
+## Implementation notes (Phase 4)
 
-## Notas de implementação (Fase 5)
+- **Tools in an external worker** (`executor: {"type":"worker","queue":...}`):
+  - The Go worker writes `RUN_WAITING` and creates the row in `tasks` in the same transaction, then releases the run's lease.
+  - The tool worker claims the task with `SKIP LOCKED`, gets a `fencing_token` and sends heartbeats. `complete`/`fail` count only with the current token.
+  - Completion writes `STEP_COMPLETED` + `RUN_RESUMED`, and the NOTIFY wakes a Go worker.
+- **Failures reported by the tool worker** follow D5:
+  - `permanent` goes back to the model.
+  - `not_processed` is retried with backoff: the task returns to `PENDING` with a future `available_at`, and the next attempt gets a new `STEP_STARTED`.
+  - `ambiguous` is retried only if the tool is idempotent; otherwise `STEP_UNKNOWN` + `RUN_SUSPENDED reconciliation_required`.
+  - A tool worker that stops sending heartbeats counts as `ambiguous` (reaper).
+- **Approval:** a tool with `requires_approval` produces `APPROVAL_REQUESTED` + `RUN_SUSPENDED approval_required` before it runs. The decision (`APPROVAL_DECIDED` + `RUN_RESUMED`) is a journal event, and the `approvals` table is a projection. A rejection becomes `STEP_FAILED approval_rejected`, and the model is told the reason.
+- **Reconciliation:** `completed` (with an output), `failed` or `retry` for `UNKNOWN` steps. The run resumes only when none are left.
+- **Resume** applies only to runs suspended by a limit, and accepts new limits (`RUN_LIMITS_UPDATED`).
+- **SSE:** internal 250 ms polling over the journal, `id` = sequence (resume with `Last-Event-ID`). The stream closes when the run ends.
+- **Idempotent agent registration:** registering the same configuration as the latest version returns that version (200), so `serve()` can register on every deploy.
+- **`sleep` tool** (`executor: {"type":"sleep"}`, or `sleep_tool()` in the SDK): writes `STEP_COMPLETED` + `RUN_WAITING until` together. The run stays in the database with no lease, and the reaper wakes it up. The ceiling is 30 days. The SDK also gained `run_sync()` for scripts.
 
-- **Harness** (`cmd/chaos`): processos reais, `kill -9`, restart do Postgres, falhas injetadas antes e depois do efeito externo. O mundo externo aplica o efeito antes de responder, então "chegou" = "aconteceu", e o ledger serve de fonte de verdade para reconciliar.
-- **Verificador** (`internal/chaos.Check`) roda ao final do caos e de cada teste de integração.
-- **Prova de sensibilidade**: `-sabotage` declara tools não idempotentes como idempotentes; o harness acusa efeitos duplicados e sai com 1. Um teste de caos que nunca falha não prova nada.
-- **Achados e correções**: com o Postgres fora, a API respondia 500 `internal`; agora responde **503 `unavailable` + `Retry-After: 1`** (`store.Unavailable` classifica erros de conexão, SQLSTATE 08/57P e `conn closed`), e requisições cujo cliente já saiu (long-poll, SSE) não são logadas como erro. Nenhuma violação de consistência apareceu nas sessões rodadas.
-- Fora do escopo por ora: pausar processos (zumbi real com SIGSTOP; coberto por teste de integração com fencing), partição de rede parcial e relógio dessincronizado entre máquinas.
+## Implementation notes (Phase 5)
 
-## Notas de implementação (Fase 6)
+- **Harness** (`cmd/chaos`): real processes, `kill -9`, Postgres restarts, and faults injected before and after the external effect. The outside world applies the effect before it answers, so "arrived" means "happened", and its ledger is the source of truth for reconciliation.
+- **Checker** (`internal/chaos.Check`): runs at the end of every chaos session and every integration test.
+- **Proof of sensitivity:** `-sabotage` declares non-idempotent tools as idempotent. The harness then reports duplicated effects and exits with 1. A chaos test that never fails proves nothing.
+- **Findings and fixes:**
+  - With Postgres down, the API answered 500 `internal`. It now answers **503 `unavailable` + `Retry-After: 1`**: `store.Unavailable` classifies connection errors, SQLSTATE 08/57P and `conn closed`.
+  - Requests whose client has already left (long-poll, SSE) are no longer logged as errors.
+  - No consistency violation appeared in the sessions we ran.
+- **Out of scope for now:** pausing processes (a real zombie with SIGSTOP; covered by an integration test with fencing), partial network partitions, and clocks out of sync across machines.
 
-- **Uma fonte para logs, métricas e traces**: o store chama um `Observer` depois de cada commit com os eventos gravados e o estado da run. A linha no terminal, os contadores e os spans saem todos do journal, então nunca contam algo que fez rollback e não precisam de instrumentação espalhada pelo engine. Os logs internos do engine viraram `debug`.
-- **Saída para pessoas e para máquinas**: no terminal, uma linha por acontecimento com id curto, sujeito (`model #2`, `close_account #3`) e, quando há algo a fazer, o comando exato. Fora do terminal, JSON com os mesmos campos estruturados. Retries viram uma linha só; falha de passo que derruba a run aparece uma vez.
-- **CLI de operação** (`runs`, `approvals`, `reconcile`, `agents`, `workers`, `doctor`) usa a mesma API pública do SDK. Ids curtos por prefixo, como no git. Saída em inglês, por ser a convenção de ferramentas abertas.
-- **`sinuelo dev` sem configuração**: cria o tenant e salva a chave em `.sinuelo/dev.json` (com um `.gitignore` que ignora a pasta); CLI e SDK procuram esse arquivo subindo a partir do diretório atual. Em dev, o lease cai para 10 s para que a recuperação após matar um worker apareça em segundos; o heartbeat passou a ser um terço do lease (antes era fixo em 10 s, o que quebraria leases curtos).
-- **Métricas sem dependência**: o formato de texto do Prometheus é pequeno e estável. Contadores por processo (cada processo conta o que gravou, então a soma entre processos conta uma vez); gauges de fila lidos do Postgres no scrape. Rótulos nunca usam id de run.
-- **Trace id = id da run**: spans montados depois do fato a partir dos timestamps do journal, com ids derivados da run e do passo. Processos diferentes contribuem para o mesmo trace sem propagar contexto, e uma tentativa interrompida por crash vira um span irmão da que concluiu. O span da run só é exportado quando ela termina.
-- **Tasks roteadas por agente e tool** (migration 4): a task guarda o nome do agente da run, e o tool worker declara o que atende como `serves: {"<agente>": ["<tool>", ...]}`. Antes o roteamento era só pelo nome da tool, e um worker de outro agente com uma tool homônima podia receber a chamada e rodar código errado. O formato antigo (`tools`) é recusado com 400 e uma mensagem que explica a mudança, em vez de continuar funcionando de um jeito perigoso.
-- **Testes e caos em bancos próprios** (`sinuelo_test`, `sinuelo_chaos`): workers atendem todos os tenants do banco, então um `sinuelo dev` aberto pegaria as runs dos testes.
+## Implementation notes (Phase 6)
 
-## Notas de implementação (Fase 7)
+- **One source for logs, metrics and traces:** the store calls an `Observer` after each commit with the events written and the run's state. The terminal line, the counters and the spans all come from the journal. So they never count something that rolled back, and they need no instrumentation scattered across the engine. The engine's internal logs became `debug`.
+- **Output for people and for machines:**
+  - In a terminal: one line per thing that happened, with the short id, the subject (`model #2`, `close_account #3`) and, when there is something to do, the exact command.
+  - Outside a terminal: JSON with the same structured fields.
+  - Retries collapse into one line, and a step failure that brings the run down appears once.
+- **Operating CLI** (`runs`, `approvals`, `reconcile`, `agents`, `workers`, `doctor`): uses the same public API as the SDK. Short ids by prefix, as in git. Output in English, the convention for open-source tools.
+- **`sinuelo dev` with no configuration:** creates the tenant and saves the key to `.sinuelo/dev.json`, with a `.gitignore` that ignores the folder. The CLI and the SDK look for that file walking up from the current directory.
+- **Short lease in dev:** the lease drops to 10 s so that recovery after killing a worker shows up in seconds. The heartbeat is now a third of the lease; it used to be a fixed 10 s, which would break short leases.
+- **Metrics with no dependency:** the Prometheus text format is small and stable.
+  - Counters are per process: each process counts what it wrote, so the sum across processes counts each event once.
+  - Queue gauges are read from Postgres at scrape time.
+  - Labels never use a run id.
+- **Trace id = run id:** spans are built after the fact from the journal's timestamps, with ids derived from the run and the step. Different processes contribute to the same trace without propagating context. An attempt cut short by a crash becomes a sibling span of the one that completed. The run's span is exported only when the run ends.
+- **Tasks routed by agent and tool** (migration 4): the task stores the name of the run's agent, and the tool worker declares what it serves as `serves: {"<agent>": ["<tool>", ...]}`.
+  - Before this, routing used only the tool name, so a worker for another agent with a tool of the same name could receive the call and run the wrong code.
+  - The old format (`tools`) is rejected with a 400 and a message explaining the change, instead of keeping on working in a dangerous way.
+- **Tests and chaos in their own databases** (`sinuelo_test`, `sinuelo_chaos`): workers serve every tenant in the database, so an open `sinuelo dev` would pick up the tests' runs.
 
-- **SDK TypeScript** espelha o Python: mesma API, mesmas garantias, mesma saída de terminal. Fala com a API pública por `fetch` nativo; a única dependência é o Zod.
-- **Zod no lugar de type hints**: o schema que o modelo vê sai do Zod no modo de entrada (`io: "input"`), para que campos com valor padrão fiquem opcionais para o modelo. Entrada inválida vira `permanent`: o modelo recebe o erro de validação e o código da tool não roda.
-- **Cancelamento cooperativo**: `ctx.signal` é abortado quando o worker perde o lease; o worker para de esperar a chamada e não reporta resultado, mas código que ignora o sinal continua rodando (JavaScript não interrompe promessas). Por isso o fencing no servidor continua sendo a garantia, e o sinal é uma cortesia.
+## Implementation notes (Phase 7)
 
-- **UI independente dos SDKs**: a UI faz parte do runtime e fala só com a API HTTP pública, com cliente próprio. Os SDKs são para o código dos usuários e evoluem no ritmo deles; acoplar a UI a um deles prenderia as duas coisas. Isso também mantém a UI honesta: tudo que ela faz, qualquer cliente HTTP pode fazer.
-- **UI embutida no binário**: o build (`internal/ui/dist`) é versionado e entra com `go:embed`, então `go install` e o binário de release trazem a UI sem Node. React + Vite, sem biblioteca de rotas (rotas por hash) e sem lib de componentes; SSE lido por `fetch` para a chave ir no header e nunca na URL.
-- **Chave em dev sem login**: com `sinuelo dev`, `GET /ui/config.json` devolve a chave local só para requisições de loopback sem cabeçalho de proxy. Em `server` a rota responde `{}` e a UI pede a chave, guardada só no `localStorage`.
-- **Linguagem da UI**: estados com nomes do que significam para quem opera (`SUSPENDED` vira "Needs you", `PENDING` vira "Queued"), uma frase sobre o que a run está fazendo agora, e as ações no lugar onde a decisão é necessária. O journal bruto continua a um clique para quem quer a verdade completa.
-- **Relógio do banco**: a UI expôs runs com duração negativa. O Postgres (no Docker) estava 3 s à frente do Windows, e o runtime misturava relógios: `created_at` vinha do banco, eventos e prazos de sleep/retry do host. Agora horários do journal e prazos usam `clock_timestamp()` do banco, o único relógio que todos os processos compartilham; antes, um worker com relógio atrasado acordava sleeps antes da hora (o teste de sleep pegou isso).
+- **The TypeScript SDK** mirrors the Python one: same API, same guarantees, same terminal output. It talks to the public API with native `fetch`, and its only dependency is Zod.
+- **Zod instead of type hints:** the schema the model sees comes from Zod in input mode (`io: "input"`), so fields with default values are optional for the model. Invalid input becomes `permanent`: the model gets the validation error and the tool's code does not run.
+- **Cooperative cancellation:** `ctx.signal` is aborted when the worker loses the lease. The worker stops waiting for the call and reports no result. But code that ignores the signal keeps running, because JavaScript does not interrupt promises. So fencing on the server remains the guarantee, and the signal is a courtesy.
 
-- **Modelo roteirizado (`script:`)**: os exemplos precisam rodar sem chave e sem custo, mas mostrando tools, aprovações e quedas de verdade; o `fake:echo` não chama tools. O roteiro vive na configuração do agente (então faz parte da versão) e a resposta depende só da conversa no journal, então o replay é exato.
-- **Ids curtos em todo lugar**: CLI, UI e agora `runs.get` dos SDKs aceitam o id curto; `approvals approve/reject` aceita o id da run, que é o que o usuário tem em mãos.
+- **A UI independent of the SDKs:** the UI is part of the runtime and talks only to the public HTTP API, with its own client.
+  - The SDKs are for users' code and evolve at their own pace; tying the UI to one of them would bind the two together.
+  - It also keeps the UI honest: anything it does, any HTTP client can do.
+- **UI embedded in the binary:** the build (`internal/ui/dist`) is committed and included with `go:embed`, so `go install` and the release binary ship the UI without Node. React + Vite, no router library (hash routes) and no component library. SSE is read with `fetch`, so the key travels in a header and never in the URL.
+- **No sign-in in dev:** with `sinuelo dev`, `GET /ui/config.json` returns the local key only to loopback requests with no proxy headers. With `server`, the route answers `{}` and the UI asks for the key, which is kept only in `localStorage`.
+- **The UI's language:**
+  - States are named for what they mean to an operator: `SUSPENDED` becomes "Needs you", `PENDING` becomes "Queued".
+  - A sentence says what the run is doing right now, and actions sit where the decision is needed.
+  - The raw journal stays one click away for anyone who wants the full truth.
+- **The database clock:** the UI exposed runs with negative durations.
+  - Postgres (in Docker) was 3 s ahead of Windows, and the runtime mixed clocks: `created_at` came from the database, while events and sleep/retry deadlines came from the host.
+  - Journal times and deadlines now use the database's `clock_timestamp()`, the one clock every process shares.
+  - Before this, a worker whose clock ran behind woke sleeps too early; the sleep test caught it.
 
-## Pendências (decidir nos testes)
-- Política padrão para LLM incerto (repetir vs. suspender).
-- Fazer ou não streaming de tokens do LLM via SSE no MVP.
-- Retenção e compactação de `run_events`.
+- **Scripted model (`script:`):** the examples must run with no key and no cost while still showing real tools, approvals and crashes, and `fake:echo` does not call tools. The script lives in the agent's configuration, so it is part of the version. The reply depends only on the conversation in the journal, so replay is exact.
+- **Short ids everywhere:** the CLI, the UI and now the SDKs' `runs.get` accept the short id. `approvals approve/reject` accepts the run id, which is the id the user has at hand.
+
+## Open questions (to decide during testing)
+
+- The default policy for an uncertain LLM call (repeat vs. suspend).
+- Whether to stream LLM tokens over SSE in the MVP.
+- Retention and compaction of `run_events`.

@@ -76,6 +76,8 @@ func Migrate(url string) error {
 
 func newID() uuid.UUID { return uuid.Must(uuid.NewV7()) }
 
+var farFuture = time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)
+
 // ---- Tenants & API keys ----
 
 type Tenant struct {
@@ -399,16 +401,23 @@ func writeProjection(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, st *eve
 	if st.SuspendReason != "" {
 		reason = &st.SuspendReason
 	}
-	availableAt := time.Now().UTC()
-	if st.WaitUntil != nil {
-		availableAt = *st.WaitUntil
+	// nil means "now" by the database clock: queue eligibility is always
+	// compared against NOW(), so app-server clock skew cannot delay a run.
+	var availableAt *time.Time
+	if st.Status == domain.RunWaiting {
+		// Without a timer the run waits for an external event (e.g. a tool
+		// result), so the reaper must not resume it on its own.
+		availableAt = &farFuture
+		if st.WaitUntil != nil {
+			availableAt = st.WaitUntil
+		}
 	}
 	_, err := tx.Exec(ctx, `
 		UPDATE runs SET
 			status = $2, suspend_reason = $3, output = $4, error = $5,
 			steps_completed = $6, steps_total = $7, cost_usd = $8,
 			last_event_sequence = $9, started_at = $10, completed_at = $11,
-			available_at = CASE WHEN status <> $2 THEN $12 ELSE available_at END,
+			available_at = CASE WHEN status <> $2 THEN COALESCE($12::timestamptz, NOW()) ELSE available_at END,
 			cancel_requested_at = CASE WHEN $13 THEN COALESCE(cancel_requested_at, NOW()) ELSE NULL END,
 			lease_owner = CASE WHEN $2 = 'RUNNING' THEN lease_owner ELSE NULL END,
 			lease_expires_at = CASE WHEN $2 = 'RUNNING' THEN lease_expires_at ELSE NULL END,

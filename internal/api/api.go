@@ -39,6 +39,7 @@ func (s *Server) Handler() http.Handler {
 	v1.HandleFunc("GET /v1/runs/{id}/events", s.listEvents)
 	v1.HandleFunc("GET /v1/runs/{id}/steps", s.listSteps)
 	v1.HandleFunc("POST /v1/runs/{id}/cancel", s.cancelRun)
+	v1.HandleFunc("GET /v1/workers", s.listWorkers)
 	mux.Handle("/v1/", s.auth(v1))
 
 	return s.logRequests(mux)
@@ -350,4 +351,16 @@ func (s *Server) cancelRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusAccepted, run)
+}
+
+func (s *Server) listWorkers(w http.ResponseWriter, r *http.Request) {
+	workers, err := s.Store.ListWorkers(r.Context())
+	if err != nil {
+		s.storeError(w, r, err)
+		return
+	}
+	if workers == nil {
+		workers = []store.WorkerInfo{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": workers})
 }

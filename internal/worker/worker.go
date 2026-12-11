@@ -1,0 +1,342 @@
+// Package worker runs a pool of executions: it claims runs, keeps their
+// leases alive, reaps expired leases and shuts down gracefully.
+package worker
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"os"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/ErnandesCavalheiro/sinuelo/internal/engine"
+	"github.com/ErnandesCavalheiro/sinuelo/internal/store"
+)
+
+type Config struct {
+	ID                string
+	Concurrency       int
+	PollInterval      time.Duration // initial idle poll; doubles up to MaxPollInterval
+	MaxPollInterval   time.Duration
+	LeaseDuration     time.Duration
+	HeartbeatInterval time.Duration
+	ReaperInterval    time.Duration
+	ShutdownGrace     time.Duration // time in-flight runs get to finish on shutdown
+}
+
+func (c Config) withDefaults() Config {
+	if c.ID == "" {
+		host, _ := os.Hostname()
+		c.ID = host + "-" + uuid.NewString()[:8]
+	}
+	def := func(d *time.Duration, v time.Duration) {
+		if *d <= 0 {
+			*d = v
+		}
+	}
+	if c.Concurrency <= 0 {
+		c.Concurrency = 10
+	}
+	def(&c.PollInterval, 500*time.Millisecond)
+	def(&c.MaxPollInterval, 5*time.Second)
+	def(&c.LeaseDuration, 30*time.Second)
+	def(&c.HeartbeatInterval, 10*time.Second)
+	def(&c.ReaperInterval, 5*time.Second)
+	def(&c.ShutdownGrace, 20*time.Second)
+	return c
+}
+
+var (
+	errShutdown = errors.New("worker shutting down")
+	errKilled   = errors.New("worker killed")
+)
+
+type Worker struct {
+	cfg    Config
+	store  *store.Store
+	engine *engine.Engine
+	log    *slog.Logger
+
+	// killCtx parents every execution; Kill cancels it to simulate a crash.
+	killCtx  context.Context
+	kill     context.CancelCauseFunc
+	active   atomic.Int64
+	mu       sync.Mutex
+	inflight map[uuid.UUID]context.CancelCauseFunc
+	wake     chan struct{}
+}
+
+func New(cfg Config, st *store.Store, eng *engine.Engine, log *slog.Logger) *Worker {
+	cfg = cfg.withDefaults()
+	killCtx, kill := context.WithCancelCause(context.Background())
+	return &Worker{
+		cfg: cfg, store: st, engine: eng, log: log.With("worker_id", cfg.ID),
+		killCtx: killCtx, kill: kill,
+		inflight: map[uuid.UUID]context.CancelCauseFunc{},
+		wake:     make(chan struct{}, 1),
+	}
+}
+
+func (w *Worker) ID() string { return w.cfg.ID }
+
+// Kill stops the worker abruptly, like kill -9: no journal writes, no lease
+// release. Used by failure-injection tests.
+func (w *Worker) Kill() { w.kill(errKilled) }
+
+func (w *Worker) killed() bool { return w.killCtx.Err() != nil }
+
+// Run blocks until ctx is cancelled (graceful) or Kill is called.
+func (w *Worker) Run(ctx context.Context) error {
+	host, _ := os.Hostname()
+	if err := w.store.RegisterWorker(ctx, w.cfg.ID, host, w.cfg.Concurrency); err != nil {
+		return err
+	}
+	w.log.Info("worker started", "concurrency", w.cfg.Concurrency, "lease", w.cfg.LeaseDuration)
+
+	// Background loops stop on graceful shutdown or kill.
+	bgCtx, stopBg := context.WithCancel(ctx)
+	go func() {
+		select {
+		case <-w.killCtx.Done():
+			stopBg()
+		case <-bgCtx.Done():
+		}
+	}()
+	var bg sync.WaitGroup
+	for _, loop := range []func(context.Context){w.listen, w.reapLoop, w.registryLoop} {
+		bg.Add(1)
+		go func() { defer bg.Done(); loop(bgCtx) }()
+	}
+
+	slots := make(chan struct{}, w.cfg.Concurrency)
+	var runs sync.WaitGroup
+	backoff := w.cfg.PollInterval
+
+claimLoop:
+	for {
+		select {
+		case slots <- struct{}{}:
+		case <-bgCtx.Done():
+			break claimLoop
+		}
+		lease, err := w.store.ClaimRun(bgCtx, w.cfg.ID, w.cfg.LeaseDuration)
+		if err != nil || lease == nil {
+			<-slots
+			if err != nil && bgCtx.Err() == nil {
+				w.log.Error("claim failed", "err", err)
+			}
+			if !w.idle(bgCtx, backoff) {
+				break claimLoop
+			}
+			backoff = min(backoff*2, w.cfg.MaxPollInterval)
+			continue
+		}
+		backoff = w.cfg.PollInterval
+		runs.Add(1)
+		go func() {
+			defer runs.Done()
+			defer func() { <-slots }()
+			w.execute(lease)
+		}()
+	}
+
+	if !w.killed() {
+		w.drain(&runs)
+		_ = w.store.StopWorker(context.Background(), w.cfg.ID)
+		w.log.Info("worker stopped")
+	} else {
+		runs.Wait()
+	}
+	stopBg()
+	bg.Wait()
+	return nil
+}
+
+// idle waits for a NOTIFY, the poll backoff, or shutdown. False means stop.
+func (w *Worker) idle(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-w.wake:
+	case <-t.C:
+	}
+	return true
+}
+
+// drain gives in-flight runs ShutdownGrace to finish, then interrupts them;
+// interrupted runs are released back to the queue by execute.
+func (w *Worker) drain(runs *sync.WaitGroup) {
+	done := make(chan struct{})
+	go func() { runs.Wait(); close(done) }()
+	if n := w.active.Load(); n > 0 {
+		w.log.Info("draining in-flight runs", "count", n, "grace", w.cfg.ShutdownGrace)
+	}
+	select {
+	case <-done:
+		return
+	case <-time.After(w.cfg.ShutdownGrace):
+	}
+	w.mu.Lock()
+	for _, cancel := range w.inflight {
+		cancel(errShutdown)
+	}
+	w.mu.Unlock()
+	<-done
+}
+
+func (w *Worker) execute(lease *store.Lease) {
+	w.active.Add(1)
+	defer w.active.Add(-1)
+	log := w.log.With("run_id", lease.RunID, "fencing_token", lease.Token)
+
+	ctx, cancel := context.WithCancelCause(w.killCtx)
+	defer cancel(nil)
+	w.mu.Lock()
+	w.inflight[lease.RunID] = cancel
+	w.mu.Unlock()
+	defer func() {
+		w.mu.Lock()
+		delete(w.inflight, lease.RunID)
+		w.mu.Unlock()
+	}()
+
+	hbDone := make(chan struct{})
+	go func() { defer close(hbDone); w.heartbeat(ctx, cancel, lease) }()
+
+	err := w.engine.Execute(ctx, lease)
+	cancel(nil)
+	<-hbDone
+
+	switch {
+	case err == nil:
+	case w.killed():
+		// Crash simulation: leave everything as-is for the reaper.
+	case errors.Is(err, store.ErrLeaseLost):
+		log.Warn("lease lost; abandoning run")
+	default:
+		if !errors.Is(err, errShutdown) {
+			log.Error("execution failed", "err", err)
+		}
+		// Hand the run back right away instead of waiting for lease expiry.
+		rctx, rcancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer rcancel()
+		reason := "worker_error"
+		if errors.Is(err, errShutdown) {
+			reason = "worker_shutdown"
+		}
+		if rerr := w.store.ReleaseRun(rctx, lease, reason); rerr != nil && !errors.Is(rerr, store.ErrLeaseLost) {
+			log.Error("release failed; reaper will recover the run", "err", rerr)
+		}
+	}
+}
+
+// heartbeat renews the lease until ctx ends. It cancels the execution when
+// the lease is lost or the user asked to cancel the run.
+func (w *Worker) heartbeat(ctx context.Context, cancel context.CancelCauseFunc, lease *store.Lease) {
+	t := time.NewTicker(w.cfg.HeartbeatInterval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		cancelRequested, err := w.store.RenewLease(ctx, lease, w.cfg.LeaseDuration)
+		switch {
+		case errors.Is(err, store.ErrLeaseLost):
+			cancel(store.ErrLeaseLost)
+			return
+		case err != nil:
+			if ctx.Err() != nil {
+				return
+			}
+			w.log.Warn("lease renewal failed", "run_id", lease.RunID, "err", err)
+			if time.Now().After(lease.ExpiresAt) {
+				// We can no longer prove ownership; stop before someone else takes over.
+				cancel(store.ErrLeaseLost)
+				return
+			}
+		case cancelRequested:
+			cancel(engine.ErrCancelRequested)
+			return
+		}
+	}
+}
+
+func (w *Worker) reapLoop(ctx context.Context) {
+	t := time.NewTicker(w.cfg.ReaperInterval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		stats, err := w.store.Reap(ctx, 100)
+		if err != nil {
+			if ctx.Err() == nil {
+				w.log.Error("reaper failed", "err", err)
+			}
+			continue
+		}
+		if stats.Recovered > 0 || stats.Resumed > 0 {
+			w.log.Info("reaper pass", "recovered", stats.Recovered, "resumed", stats.Resumed)
+		}
+	}
+}
+
+func (w *Worker) registryLoop(ctx context.Context) {
+	t := time.NewTicker(w.cfg.HeartbeatInterval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			_ = w.store.WorkerHeartbeat(ctx, w.cfg.ID, int(w.active.Load()))
+		}
+	}
+}
+
+// listen turns NOTIFY sinuelo_runs_pending into wake-ups for the claim loop.
+func (w *Worker) listen(ctx context.Context) {
+	for ctx.Err() == nil {
+		if err := w.listenOnce(ctx); err != nil && ctx.Err() == nil {
+			w.log.Warn("listen connection lost; retrying", "err", err)
+			select {
+			case <-ctx.Done():
+			case <-time.After(time.Second):
+			}
+		}
+	}
+}
+
+func (w *Worker) listenOnce(ctx context.Context) error {
+	conn, err := w.store.Pool.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Release()
+	if _, err := conn.Exec(ctx, "LISTEN sinuelo_runs_pending"); err != nil {
+		return err
+	}
+	defer func() {
+		// Leave the pooled connection clean.
+		_, _ = conn.Exec(context.Background(), "UNLISTEN *")
+	}()
+	for {
+		if _, err := conn.Conn().WaitForNotification(ctx); err != nil {
+			return err
+		}
+		select {
+		case w.wake <- struct{}{}:
+		default:
+		}
+	}
+}

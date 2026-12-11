@@ -92,6 +92,7 @@ type ReasonPayload struct {
 type RunRecoveredPayload struct {
 	PreviousWorker string `json:"previous_worker"`
 	FencingToken   int64  `json:"fencing_token"`
+	Reason         string `json:"reason,omitempty"`
 }
 
 type RunCompletedPayload struct {

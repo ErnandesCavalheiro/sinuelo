@@ -1,4 +1,4 @@
-// Command sinuelo is the single runtime binary: server, migrate, tenant.
+// Command sinuelo is the single runtime binary: server, worker, dev, migrate, tenant.
 package main
 
 import (
@@ -10,23 +10,32 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
+	"sync"
 	"syscall"
 	"time"
 
+	"github.com/ErnandesCavalheiro/sinuelo/internal/agent"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/api"
+	"github.com/ErnandesCavalheiro/sinuelo/internal/engine"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/store"
+	"github.com/ErnandesCavalheiro/sinuelo/internal/worker"
 )
 
 const usage = `usage: sinuelo <command> [flags]
 
 commands:
   server          run the HTTP API (runs migrations first)
+  worker          run a worker that executes runs
+  dev             run server and worker in one process
   migrate         apply database migrations
   tenant create   create a tenant and print its API key
 
 env:
   SINUELO_DATABASE_URL  postgres URL (default postgres://sinuelo:sinuelo@localhost:55432/sinuelo?sslmode=disable)
   SINUELO_HTTP_ADDR     listen address (default :8090)
+  SINUELO_WORKER_ID, SINUELO_WORKER_CONCURRENCY (10), SINUELO_LEASE_DURATION (30s),
+  SINUELO_HEARTBEAT_INTERVAL (10s), SINUELO_POLL_INTERVAL (500ms), SINUELO_SHUTDOWN_GRACE (20s)
 `
 
 func env(key, def string) string {
@@ -50,8 +59,8 @@ func main() {
 	switch os.Args[1] {
 	case "migrate":
 		err = store.Migrate(dbURL)
-	case "server":
-		err = runServer(ctx, logger, dbURL)
+	case "server", "worker", "dev":
+		err = runtime(ctx, logger, dbURL, os.Args[1])
 	case "tenant":
 		err = tenantCmd(ctx, dbURL, os.Args[2:])
 	default:
@@ -64,7 +73,15 @@ func main() {
 	}
 }
 
-func runServer(ctx context.Context, logger *slog.Logger, dbURL string) error {
+func envDuration(key string, def time.Duration) time.Duration {
+	d, err := time.ParseDuration(os.Getenv(key))
+	if err != nil {
+		return def
+	}
+	return d
+}
+
+func runtime(ctx context.Context, logger *slog.Logger, dbURL, mode string) error {
 	if err := store.Migrate(dbURL); err != nil {
 		return fmt.Errorf("migrate: %w", err)
 	}
@@ -74,6 +91,45 @@ func runServer(ctx context.Context, logger *slog.Logger, dbURL string) error {
 	}
 	defer st.Close()
 
+	var (
+		wg   sync.WaitGroup
+		errs = make(chan error, 2)
+	)
+	start := func(f func() error) {
+		wg.Add(1)
+		go func() { defer wg.Done(); errs <- f() }()
+	}
+	if mode == "server" || mode == "dev" {
+		start(func() error { return runServer(ctx, logger, st) })
+	}
+	if mode == "worker" || mode == "dev" {
+		start(func() error { return runWorker(ctx, logger, st) })
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func runWorker(ctx context.Context, logger *slog.Logger, st *store.Store) error {
+	conc, _ := strconv.Atoi(os.Getenv("SINUELO_WORKER_CONCURRENCY"))
+	cfg := worker.Config{
+		ID:                os.Getenv("SINUELO_WORKER_ID"),
+		Concurrency:       conc,
+		PollInterval:      envDuration("SINUELO_POLL_INTERVAL", 0),
+		LeaseDuration:     envDuration("SINUELO_LEASE_DURATION", 0),
+		HeartbeatInterval: envDuration("SINUELO_HEARTBEAT_INTERVAL", 0),
+		ShutdownGrace:     envDuration("SINUELO_SHUTDOWN_GRACE", 0),
+	}
+	eng := &engine.Engine{Store: st, Agents: agent.DefaultRegistry(), Logger: logger}
+	return worker.New(cfg, st, eng, logger).Run(ctx)
+}
+
+func runServer(ctx context.Context, logger *slog.Logger, st *store.Store) error {
 	srv := &http.Server{
 		Addr:              env("SINUELO_HTTP_ADDR", ":8090"),
 		Handler:           (&api.Server{Store: st, Logger: logger}).Handler(),

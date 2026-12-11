@@ -1,0 +1,150 @@
+// Package events defines the run journal: immutable events and their payloads.
+package events
+
+import (
+	"encoding/json"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/ErnandesCavalheiro/sinuelo/internal/domain"
+)
+
+type Type string
+
+const (
+	RunCreated         Type = "RUN_CREATED"
+	RunStarted         Type = "RUN_STARTED"
+	RunWaiting         Type = "RUN_WAITING"
+	RunSuspended       Type = "RUN_SUSPENDED"
+	RunResumed         Type = "RUN_RESUMED"
+	RunRecovered       Type = "RUN_RECOVERED"
+	RunCompleted       Type = "RUN_COMPLETED"
+	RunFailed          Type = "RUN_FAILED"
+	RunCancelRequested Type = "RUN_CANCEL_REQUESTED"
+	RunCancelled       Type = "RUN_CANCELLED"
+
+	StepScheduled      Type = "STEP_SCHEDULED"
+	StepStarted        Type = "STEP_STARTED"
+	StepCompleted      Type = "STEP_COMPLETED"
+	StepFailed         Type = "STEP_FAILED"
+	StepRetryScheduled Type = "STEP_RETRY_SCHEDULED"
+	StepUnknown        Type = "STEP_UNKNOWN"
+	StepRequeued       Type = "STEP_REQUEUED"
+)
+
+// Event is one immutable journal entry. Sequence is per run, starting at 1.
+type Event struct {
+	ID        int64           `json:"id"`
+	RunID     uuid.UUID       `json:"run_id"`
+	Sequence  int64           `json:"sequence"`
+	Type      Type            `json:"type"`
+	Payload   json.RawMessage `json:"payload"`
+	CreatedAt time.Time       `json:"created_at"`
+}
+
+// New builds an unsequenced event; the store assigns RunID/Sequence on append.
+func New(t Type, payload any) (Event, error) {
+	if payload == nil {
+		payload = struct{}{}
+	}
+	b, err := json.Marshal(payload)
+	if err != nil {
+		return Event{}, err
+	}
+	return Event{Type: t, Payload: b}, nil
+}
+
+// MustNew is New for payloads that always marshal (plain structs).
+func MustNew(t Type, payload any) Event {
+	e, err := New(t, payload)
+	if err != nil {
+		panic(err)
+	}
+	return e
+}
+
+// ---- Payloads ----
+
+type Limits struct {
+	MaxSteps           *int     `json:"max_steps,omitempty"`
+	MaxCost            *float64 `json:"max_cost,omitempty"`
+	MaxDurationSeconds *int     `json:"max_duration_seconds,omitempty"`
+}
+
+type RunCreatedPayload struct {
+	AgentID      uuid.UUID       `json:"agent_id"`
+	AgentVersion int             `json:"agent_version"`
+	Input        json.RawMessage `json:"input"`
+	Limits       Limits          `json:"limits"`
+}
+
+type RunStartedPayload struct {
+	WorkerID     string `json:"worker_id"`
+	FencingToken int64  `json:"fencing_token"`
+}
+
+type ReasonPayload struct {
+	Reason string     `json:"reason,omitempty"`
+	Until  *time.Time `json:"until,omitempty"`
+}
+
+type RunRecoveredPayload struct {
+	PreviousWorker string `json:"previous_worker"`
+	FencingToken   int64  `json:"fencing_token"`
+}
+
+type RunCompletedPayload struct {
+	Output json.RawMessage `json:"output"`
+}
+
+type ErrorInfo struct {
+	Code      string `json:"code"`
+	Message   string `json:"message"`
+	Retryable bool   `json:"retryable,omitempty"`
+}
+
+type RunFailedPayload struct {
+	Error ErrorInfo `json:"error"`
+}
+
+type StepScheduledPayload struct {
+	StepKey        string          `json:"step_key"`
+	StepID         uuid.UUID       `json:"step_id"`
+	StepType       domain.StepType `json:"step_type"`
+	Name           string          `json:"name"`
+	Input          json.RawMessage `json:"input,omitempty"`
+	IdempotencyKey string          `json:"idempotency_key"`
+}
+
+type StepRefPayload struct {
+	StepKey string `json:"step_key"`
+	Reason  string `json:"reason,omitempty"`
+}
+
+type Usage struct {
+	Provider          string  `json:"provider,omitempty"`
+	Model             string  `json:"model,omitempty"`
+	InputTokens       int     `json:"input_tokens,omitempty"`
+	OutputTokens      int     `json:"output_tokens,omitempty"`
+	CostUSD           float64 `json:"cost_usd,omitempty"`
+	LatencyMS         int64   `json:"latency_ms,omitempty"`
+	ProviderRequestID string  `json:"provider_request_id,omitempty"`
+}
+
+type StepCompletedPayload struct {
+	StepKey string          `json:"step_key"`
+	Output  json.RawMessage `json:"output"`
+	Usage   *Usage          `json:"usage,omitempty"`
+}
+
+type StepFailedPayload struct {
+	StepKey string    `json:"step_key"`
+	Error   ErrorInfo `json:"error"`
+}
+
+type StepRetryScheduledPayload struct {
+	StepKey string    `json:"step_key"`
+	RetryAt time.Time `json:"retry_at"`
+	Error   ErrorInfo `json:"error"`
+}

@@ -1,0 +1,353 @@
+// Package api exposes the HTTP/JSON v1 API (docs/decisions.md D12).
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/ErnandesCavalheiro/sinuelo/internal/domain"
+	"github.com/ErnandesCavalheiro/sinuelo/internal/events"
+	"github.com/ErnandesCavalheiro/sinuelo/internal/store"
+)
+
+const maxBody = 1 << 20
+
+type Server struct {
+	Store  *store.Store
+	Logger *slog.Logger
+}
+
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", s.health)
+
+	v1 := http.NewServeMux()
+	v1.HandleFunc("POST /v1/agents", s.createAgent)
+	v1.HandleFunc("GET /v1/agents", s.listAgents)
+	v1.HandleFunc("GET /v1/agents/{id}", s.getAgent)
+	v1.HandleFunc("POST /v1/runs", s.createRun)
+	v1.HandleFunc("GET /v1/runs", s.listRuns)
+	v1.HandleFunc("GET /v1/runs/{id}", s.getRun)
+	v1.HandleFunc("GET /v1/runs/{id}/events", s.listEvents)
+	v1.HandleFunc("GET /v1/runs/{id}/steps", s.listSteps)
+	v1.HandleFunc("POST /v1/runs/{id}/cancel", s.cancelRun)
+	mux.Handle("/v1/", s.auth(v1))
+
+	return s.logRequests(mux)
+}
+
+// ---- middleware ----
+
+type tenantKey struct{}
+
+func tenant(r *http.Request) uuid.UUID { return r.Context().Value(tenantKey{}).(uuid.UUID) }
+
+func (s *Server) auth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !ok || key == "" {
+			writeError(w, http.StatusUnauthorized, "unauthorized", "missing bearer API key")
+			return
+		}
+		tid, err := s.Store.Authenticate(r.Context(), key)
+		if err != nil {
+			if errors.Is(err, store.ErrUnauthorized) {
+				writeError(w, http.StatusUnauthorized, "unauthorized", "invalid API key")
+				return
+			}
+			s.internal(w, r, err)
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), tenantKey{}, tid)))
+	})
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *statusRecorder) WriteHeader(code int) { r.status = code; r.ResponseWriter.WriteHeader(code) }
+
+func (s *Server) logRequests(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		rec := &statusRecorder{ResponseWriter: w, status: 200}
+		next.ServeHTTP(rec, r)
+		s.Logger.Info("http", "method", r.Method, "path", r.URL.Path, "status", rec.status,
+			"duration_ms", time.Since(start).Milliseconds())
+	})
+}
+
+// ---- helpers ----
+
+type apiError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, status int, code, msg string) {
+	writeJSON(w, status, map[string]apiError{"error": {Code: code, Message: msg}})
+}
+
+func (s *Server) internal(w http.ResponseWriter, r *http.Request, err error) {
+	s.Logger.Error("internal error", "path", r.URL.Path, "err", err)
+	writeError(w, http.StatusInternalServerError, "internal", "internal error")
+}
+
+func (s *Server) storeError(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", err.Error())
+	case errors.Is(err, store.ErrConflict), errors.Is(err, events.ErrInvalidEvent):
+		writeError(w, http.StatusConflict, "conflict", err.Error())
+	default:
+		s.internal(w, r, err)
+	}
+}
+
+func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body: "+err.Error())
+		return false
+	}
+	return true
+}
+
+func pathID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusNotFound, "not_found", "invalid id")
+		return uuid.Nil, false
+	}
+	return id, true
+}
+
+func limitParam(r *http.Request, def, max int) int {
+	n, err := strconv.Atoi(r.URL.Query().Get("limit"))
+	if err != nil || n <= 0 {
+		return def
+	}
+	return min(n, max)
+}
+
+func isJSONObject(raw json.RawMessage) bool {
+	var m map[string]any
+	return json.Unmarshal(raw, &m) == nil && m != nil
+}
+
+// ---- handlers ----
+
+func (s *Server) health(w http.ResponseWriter, r *http.Request) {
+	if err := s.Store.Pool.Ping(r.Context()); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "database unreachable")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+type agentConfig struct {
+	Model string `json:"model"`
+}
+
+func (s *Server) createAgent(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name          string          `json:"name"`
+		Configuration json.RawMessage `json:"configuration"`
+	}
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	if strings.TrimSpace(req.Name) == "" {
+		writeError(w, http.StatusBadRequest, "invalid_request", "name is required")
+		return
+	}
+	var cfg agentConfig
+	if !isJSONObject(req.Configuration) || json.Unmarshal(req.Configuration, &cfg) != nil || cfg.Model == "" {
+		writeError(w, http.StatusBadRequest, "invalid_request", "configuration must be an object with a model")
+		return
+	}
+	a, err := s.Store.CreateAgent(r.Context(), tenant(r), req.Name, req.Configuration)
+	if err != nil {
+		s.storeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, a)
+}
+
+func (s *Server) listAgents(w http.ResponseWriter, r *http.Request) {
+	agents, err := s.Store.ListAgents(r.Context(), tenant(r), limitParam(r, 50, 200))
+	if err != nil {
+		s.storeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": agents})
+}
+
+func (s *Server) getAgent(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	a, err := s.Store.GetAgent(r.Context(), tenant(r), id)
+	if err != nil {
+		s.storeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, a)
+}
+
+func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		AgentID uuid.UUID       `json:"agent_id"`
+		Input   json.RawMessage `json:"input"`
+		Limits  events.Limits   `json:"limits"`
+	}
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	if req.AgentID == uuid.Nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "agent_id is required")
+		return
+	}
+	if !isJSONObject(req.Input) {
+		writeError(w, http.StatusBadRequest, "invalid_request", "input must be a JSON object")
+		return
+	}
+	l := req.Limits
+	if (l.MaxSteps != nil && *l.MaxSteps <= 0) || (l.MaxCost != nil && *l.MaxCost <= 0) ||
+		(l.MaxDurationSeconds != nil && *l.MaxDurationSeconds <= 0) {
+		writeError(w, http.StatusBadRequest, "invalid_request", "limits must be positive")
+		return
+	}
+	run, created, err := s.Store.CreateRun(r.Context(), tenant(r), store.CreateRunParams{
+		AgentID: req.AgentID, Input: req.Input, Limits: l,
+		IdempotencyKey: r.Header.Get("Idempotency-Key"),
+	})
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusUnprocessableEntity, "agent_not_found", err.Error())
+			return
+		}
+		s.storeError(w, r, err)
+		return
+	}
+	status := http.StatusCreated
+	if !created {
+		status = http.StatusOK
+	}
+	writeJSON(w, status, run)
+}
+
+func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	p := store.ListRunsParams{Status: domain.RunStatus(q.Get("status")), Limit: limitParam(r, 50, 200)}
+	if p.Status != "" && !p.Status.Valid() {
+		writeError(w, http.StatusBadRequest, "invalid_request", "unknown status")
+		return
+	}
+	for name, dst := range map[string]*uuid.UUID{"agent_id": &p.AgentID, "cursor": &p.Before} {
+		if v := q.Get(name); v != "" {
+			id, err := uuid.Parse(v)
+			if err != nil {
+				writeError(w, http.StatusBadRequest, "invalid_request", "invalid "+name)
+				return
+			}
+			*dst = id
+		}
+	}
+	runs, err := s.Store.ListRuns(r.Context(), tenant(r), p)
+	if err != nil {
+		s.storeError(w, r, err)
+		return
+	}
+	resp := map[string]any{"data": runs}
+	if len(runs) == p.Limit {
+		resp["next_cursor"] = runs[len(runs)-1].ID
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	run, err := s.Store.GetRun(r.Context(), tenant(r), id)
+	if err != nil {
+		s.storeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, run)
+}
+
+func (s *Server) listEvents(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
+	evs, err := s.Store.ListEvents(r.Context(), tenant(r), id, max(after, 0), limitParam(r, 500, 1000))
+	if err != nil {
+		s.storeError(w, r, err)
+		return
+	}
+	if evs == nil {
+		evs = []events.Event{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": evs})
+}
+
+func (s *Server) listSteps(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	steps, err := s.Store.ListSteps(r.Context(), tenant(r), id)
+	if err != nil {
+		s.storeError(w, r, err)
+		return
+	}
+	if steps == nil {
+		steps = []store.Step{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": steps})
+}
+
+func (s *Server) cancelRun(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Reason string `json:"reason"`
+	}
+	if r.ContentLength > 0 && !decodeBody(w, r, &req) {
+		return
+	}
+	if req.Reason == "" {
+		req.Reason = "user_requested"
+	}
+	run, err := s.Store.RequestCancel(r.Context(), tenant(r), id, req.Reason)
+	if err != nil {
+		s.storeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, run)
+}

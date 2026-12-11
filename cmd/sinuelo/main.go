@@ -1,0 +1,126 @@
+// Command sinuelo is the single runtime binary: server, migrate, tenant.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/ErnandesCavalheiro/sinuelo/internal/api"
+	"github.com/ErnandesCavalheiro/sinuelo/internal/store"
+)
+
+const usage = `usage: sinuelo <command> [flags]
+
+commands:
+  server          run the HTTP API (runs migrations first)
+  migrate         apply database migrations
+  tenant create   create a tenant and print its API key
+
+env:
+  SINUELO_DATABASE_URL  postgres URL (default postgres://sinuelo:sinuelo@localhost:55432/sinuelo?sslmode=disable)
+  SINUELO_HTTP_ADDR     listen address (default :8090)
+`
+
+func env(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}
+
+func main() {
+	if len(os.Args) < 2 {
+		fmt.Fprint(os.Stderr, usage)
+		os.Exit(2)
+	}
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	dbURL := env("SINUELO_DATABASE_URL", "postgres://sinuelo:sinuelo@localhost:55432/sinuelo?sslmode=disable")
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	var err error
+	switch os.Args[1] {
+	case "migrate":
+		err = store.Migrate(dbURL)
+	case "server":
+		err = runServer(ctx, logger, dbURL)
+	case "tenant":
+		err = tenantCmd(ctx, dbURL, os.Args[2:])
+	default:
+		fmt.Fprint(os.Stderr, usage)
+		os.Exit(2)
+	}
+	if err != nil {
+		logger.Error("fatal", "err", err)
+		os.Exit(1)
+	}
+}
+
+func runServer(ctx context.Context, logger *slog.Logger, dbURL string) error {
+	if err := store.Migrate(dbURL); err != nil {
+		return fmt.Errorf("migrate: %w", err)
+	}
+	st, err := store.Open(ctx, dbURL)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+
+	srv := &http.Server{
+		Addr:              env("SINUELO_HTTP_ADDR", ":8090"),
+		Handler:           (&api.Server{Store: st, Logger: logger}).Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	errc := make(chan error, 1)
+	go func() { errc <- srv.ListenAndServe() }()
+	logger.Info("server listening", "addr", srv.Addr)
+
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+	}
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	logger.Info("server stopped")
+	return nil
+}
+
+func tenantCmd(ctx context.Context, dbURL string, args []string) error {
+	if len(args) == 0 || args[0] != "create" {
+		return errors.New("usage: sinuelo tenant create --name NAME")
+	}
+	fs := flag.NewFlagSet("tenant create", flag.ExitOnError)
+	name := fs.String("name", "default", "tenant name")
+	_ = fs.Parse(args[1:])
+
+	if err := store.Migrate(dbURL); err != nil {
+		return err
+	}
+	st, err := store.Open(ctx, dbURL)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	t, err := st.CreateTenant(ctx, *name)
+	if err != nil {
+		return err
+	}
+	key, err := st.CreateAPIKey(ctx, t.ID)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("tenant_id: %s\napi_key:   %s\n(store the key now; it is not shown again)\n", t.ID, key)
+	return nil
+}

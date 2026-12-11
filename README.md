@@ -1,38 +1,49 @@
 # Sinuelo
 
-Durable runtime para agentes de IA: execuções persistentes, recuperáveis e observáveis, com core em Go, PostgreSQL como fonte da verdade e SDK Python.
+A durable runtime for AI agents: persistent, recoverable and observable runs, with a Go core, PostgreSQL as the source of truth, and Python and TypeScript SDKs.
 
 > Agents decide what to do. The runtime controls how execution happens, persists progress, and guarantees recoverability within its defined execution boundaries.
 
-- Decisões de arquitetura: [docs/decisions.md](docs/decisions.md)
+- Architecture decisions: [docs/decisions.md](docs/decisions.md) (in Portuguese)
 
-**Status:** Fases 1–6 concluídas: journal de eventos, state machine, API multi-tenant, workers com leases/fencing/heartbeat/recuperação, e agentes reais: Anthropic (SDK oficial) e OpenAI, tools HTTP, retries com backoff e idempotência. Fase 4: SDK Python (e, na Fase 7, TypeScript), tools executadas por workers Python, aprovação humana, reconciliação de steps incertos, retomada após limite e streaming de eventos (SSE). Fase 5: harness de caos que mata processos de verdade e verifica as garantias (veja abaixo). Fase 6: experiência de desenvolvimento (CLI para operar runs, saída legível, `sinuelo doctor`) e observabilidade (métricas Prometheus, traces OpenTelemetry). O agente `fake:echo` continua disponível para testes rápidos.
+**What's in it:**
+- An append-only event journal and a run/step state machine.
+- A multi-tenant HTTP API.
+- Workers with leases, fencing tokens, heartbeats and crash recovery.
+- Real agents on Anthropic (official SDK) and OpenAI, with HTTP tools, retries with backoff, and idempotency keys.
+- Python and TypeScript SDKs whose tools run in your own processes.
+- Human approvals, reconciliation of steps whose outcome is unknown, resuming after a limit, and live event streaming (SSE).
+- A chaos harness that kills real processes and verifies the guarantees (see below).
+- A CLI to operate runs, readable terminal output and `sinuelo doctor`.
+- Prometheus metrics and OpenTelemetry traces.
+- A web UI.
+- Examples that run without a model key.
 
-## Rodando localmente
+## Running locally
 
-Requer Go 1.24+ e Docker.
+Requires Go 1.24+ and Docker.
 
 ```sh
-docker compose up -d --wait        # Postgres 17 em localhost:55432
-go run ./cmd/sinuelo dev           # API em :8090 + worker no mesmo processo
+docker compose up -d --wait        # Postgres 17 on localhost:55432
+go run ./cmd/sinuelo dev           # API on :8090 + a worker in the same process
 ```
 
-Abra **http://localhost:8090** para a UI web: runs ao vivo, linha do tempo dos passos, aprovações e reconciliação com um clique.
+Open **http://localhost:8090** for the web UI. It shows live runs, a timeline of every step, and one-click approvals and reconciliation.
 
-`sinuelo dev` aplica as migrations, cria um tenant local e salva a API key em `.sinuelo/dev.json`. O CLI e o SDK Python acham esse arquivo sozinhos, então nada precisa ser configurado. Depois, em outro terminal:
+`sinuelo dev` applies the migrations, creates a local tenant and saves its API key to `.sinuelo/dev.json`. The CLI and the SDKs find that file on their own, so nothing needs configuring. Then, in another terminal:
 
 ```sh
-python examples/hello/hello.py     # uma run que sobrevive a matar o servidor
-sinuelo runs list                  # o que está acontecendo
-sinuelo runs tail <id>             # acompanhar uma run ao vivo
-sinuelo doctor                     # quando algo parece errado
+python examples/hello/hello.py     # a run that survives the server being killed
+sinuelo runs list                  # what is happening
+sinuelo runs tail <id>             # follow a run live
+sinuelo doctor                     # when something looks wrong
 ```
 
-Em produção, separe os papéis: `sinuelo server` (API) e quantos `sinuelo worker` quiser. Crie tenants com `sinuelo tenant create --name <nome>`. `sinuelo help` lista tudo; `sinuelo help env` lista as variáveis de ambiente.
+In production, split the roles: run `sinuelo server` for the API and as many `sinuelo worker` processes as you need. Create tenants with `sinuelo tenant create --name <name>`. `sinuelo help` lists every command; `sinuelo help env` lists the environment variables.
 
-### O que aparece no terminal
+### What the terminal shows
 
-Cada processo descreve o que fez, uma linha por acontecimento, com o id curto da run e, quando você precisa agir, o comando para isso:
+Each process writes one line per thing that happened. Each line carries the run's short id and, when you need to act, the command to do it:
 
 ```
 00:41:37  3e07bef4  closer v1              ▶ started · on worker-1
@@ -42,52 +53,57 @@ Cada processo descreve o que fez, uma linha por acontecimento, com o id curto da
 00:41:37  61fa1e6b  support v1             ■ completed · 3 steps · $0.0003 · 652ms
 ```
 
-Fora de um terminal (redirecionado, em container), a saída vira JSON, um objeto por linha. Force com `SINUELO_LOG_FORMAT=pretty|json`; `SINUELO_LOG_LEVEL=debug` mostra os detalhes internos e `NO_COLOR` desliga as cores.
+Outside a terminal (redirected output, a container), the output is JSON, one object per line. Force a format with `SINUELO_LOG_FORMAT=pretty|json`. `SINUELO_LOG_LEVEL=debug` shows internal details, and `NO_COLOR` turns colors off.
 
-### Operando runs pelo CLI
+### Operating runs from the CLI
 
-| Comando | Faz |
+| Command | Does |
 |---|---|
-| `sinuelo runs list [--status suspended] [--agent nome]` | lista runs |
-| `sinuelo runs show <id>` | passos, custo, erro e o que está esperando por você |
-| `sinuelo runs tail <id>` | segue uma run ao vivo (SSE) |
-| `sinuelo runs cancel <id>` / `runs resume <id> --max-steps N` | cancela / retoma após um limite |
-| `sinuelo approvals` / `approvals approve <id>` / `reject` | decisões humanas pendentes |
-| `sinuelo reconcile <run> <step> completed\|failed\|retry` | resolve um passo de resultado incerto |
-| `sinuelo agents` / `sinuelo workers` | agentes registrados / workers e sua saúde |
+| `sinuelo runs list [--status suspended] [--agent name]` | lists runs |
+| `sinuelo runs show <id>` | steps, cost, error, and what is waiting for you |
+| `sinuelo runs tail <id>` | follows a run live (SSE) |
+| `sinuelo runs cancel <id>` / `runs resume <id> --max-steps N` | cancels a run / resumes it after a limit |
+| `sinuelo approvals` / `approvals approve <id>` / `reject` | pending human decisions (`<id>` is the approval's or its run's) |
+| `sinuelo reconcile <run> <step> completed\|failed\|retry` | resolves a step whose outcome is unknown |
+| `sinuelo agents` / `sinuelo workers` | registered agents / workers and their health |
 
-Ids curtos funcionam como no git: os 8 caracteres que aparecem nos logs, ou qualquer prefixo sem ambiguidade.
+Short ids work like in git: the 8 characters shown in the logs, or any unambiguous prefix.
 
-### Usando a API diretamente
+### Using the API directly
 
 ```sh
 KEY=$(jq -r .api_key .sinuelo/dev.json)
 curl -X POST localhost:8090/v1/agents -H "Authorization: Bearer $KEY" \
   -d '{"name":"demo","configuration":{"model":"fake:echo","fake":{"steps":3,"step_delay_ms":500}}}'
 curl -X POST localhost:8090/v1/runs -H "Authorization: Bearer $KEY" \
-  -d '{"agent_name":"demo","input":{"message":"oi"}}'
+  -d '{"agent_name":"demo","input":{"message":"hi"}}'
 ```
 
-## Exemplos
+## Examples
 
-[`examples/`](examples/README.md) tem programas curtos que mostram cada garantia, a maioria sem chave de modelo: aprovação humana, pagamento que sobrevive a quedas sem cobrar duas vezes, reconciliação de uma chamada incerta, um pipeline que dorme com tudo desligado e um agente com tools em Python e TypeScript.
+[`examples/`](examples/README.md) has short programs that each show one guarantee, most of them without a model key:
+- a human approval;
+- a payment that survives crashes without charging twice;
+- reconciling a call whose outcome is unknown;
+- a pipeline that sleeps through a full shutdown;
+- one agent with tools in Python and TypeScript.
 
-Eles usam o modelo roteirizado `script:<nome>`: a configuração do agente traz `"script": [...]`, uma lista de respostas (texto e chamadas de tool, com `{{message}}` e `{{result}}`), e a N-ésima chamada ao modelo recebe a N-ésima resposta. O resto é o runtime de verdade. Serve também para testes e demos sem custo.
+They use the scripted model `script:<name>`. The agent's configuration carries `"script": [...]`, a list of replies: text and tool calls, which can use `{{message}}` and `{{result}}`. The Nth model call gets the Nth reply. Everything else is the real runtime. The scripted model also works for tests and demos that cost nothing.
 
-## Agente com LLM e tools
+## An agent with a model and tools
 
-O worker lê `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` (e `*_BASE_URL` opcionais).
+The worker reads `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`, and optionally `*_BASE_URL`.
 
 ```json
 {
-  "name": "analista",
+  "name": "analyst",
   "configuration": {
     "model": "anthropic:claude-opus-5-5",
-    "instructions": "Você analisa clientes.",
+    "instructions": "You analyze customers.",
     "effort": "medium",
     "tools": [{
       "name": "get_customer",
-      "description": "Busca um cliente",
+      "description": "Look up a customer",
       "input_schema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]},
       "executor": {"type": "http", "url": "https://crm.internal/tools/get_customer", "timeout_ms": 5000,
                    "headers": {"Authorization": "env:CRM_TOKEN"}},
@@ -97,57 +113,74 @@ O worker lê `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` (e `*_BASE_URL` opcionais).
 }
 ```
 
-- `model` é `provider:modelo` (`anthropic:…`, `openai:…`, `fake:echo`).
-- A tool recebe um POST com `{run_id, step_key, idempotency_key, tool, input}` e o header `Idempotency-Key`, igual em todas as tentativas do mesmo step.
-- Valores de header `env:NOME` são lidos do ambiente do worker; segredos nunca vão para o journal.
-- Tools são **não idempotentes por padrão**: se o resultado for incerto (timeout, 5xx), o step vai para `UNKNOWN` e a run é suspensa para reconciliação, em vez de repetir às cegas. `429`/`503` e conexão recusada são retentados sempre.
-- Erro definitivo de tool (4xx) volta para o modelo como `tool_result` com erro; a run continua.
-- Custo por chamada vem da tabela de preços em `internal/llm` ou de `"pricing": {"input_per_mtok", "output_per_mtok"}` na configuração.
+- `model` is `provider:model` (`anthropic:…`, `openai:…`, `script:…`, `fake:echo`).
+- The tool receives a POST with `{run_id, step_key, idempotency_key, tool, input}` and an `Idempotency-Key` header. Both stay the same on every attempt of the same step.
+- Header values written as `env:NAME` are read from the worker's environment. Secrets never reach the journal.
+- Tools are **not idempotent by default**. If the outcome is unknown (timeout, 5xx), the step becomes `UNKNOWN` and the run is suspended for reconciliation instead of being retried blindly. `429`/`503` and refused connections are always retried.
+- A definite tool error (4xx) goes back to the model as a `tool_result` with an error, and the run continues.
+- The cost of each call comes from the price table in `internal/llm`, or from `"pricing": {"input_per_mtok", "output_per_mtok"}` in the configuration.
 
-## SDK Python
+## Python SDK
 
-O SDK fica em [`sdk/python`](sdk/python). Tools Python rodam no seu processo; o worker só faz HTTP de saída (long-poll), sem porta aberta.
+The SDK lives in [`sdk/python`](sdk/python). Python tools run in your process. The worker only makes outgoing HTTP calls (long-poll) and opens no port.
 
 ```python
 from sinuelo import Sinuelo, Agent, tool, ToolContext, PermanentToolError
 
 @tool(idempotent=True)
 async def get_customer(customer_id: str) -> dict:
-    """Busca um cliente no CRM."""
+    """Look up a customer in the CRM."""
     return {"id": customer_id, "name": "Carla"}
 
 @tool(requires_approval=True)
 async def close_account(ctx: ToolContext, customer_id: str) -> str:
-    """Encerra a conta do cliente."""
-    return "closed"  # ctx.idempotency_key é estável entre tentativas
+    """Close the customer's account."""
+    return "closed"  # ctx.idempotency_key is stable across attempts
 
-support = Agent(name="suporte", model="anthropic:claude-opus-5-5",
-                instructions="Você é o suporte.", tools=[get_customer, close_account], max_steps=15)
+support = Agent(name="support", model="anthropic:claude-opus-5-5",
+                instructions="You are support.", tools=[get_customer, close_account], max_steps=15)
 
-sinuelo = Sinuelo()          # argumentos, SINUELO_API_KEY / SINUELO_URL, ou .sinuelo/dev.json
-sinuelo.serve(support)       # registra o agente e executa as tools (bloqueante)
+sinuelo = Sinuelo()          # arguments, SINUELO_API_KEY / SINUELO_URL, or .sinuelo/dev.json
+sinuelo.serve(support)       # registers the agent and runs its tools (blocking)
 ```
 
-Em outro processo:
+In another process:
 
 ```python
-run = await sinuelo.run(support, "Encerre a conta 42", idempotency_key="ticket-4821")
+run = await sinuelo.run(support, "Close account 42", idempotency_key="ticket-4821")
 async for event in run.stream(): print(event["type"])
 for a in await sinuelo.approvals.list(): await sinuelo.approvals.approve(a, by="ana")
 result = await run.wait()
 ```
 
-`serve()` imprime um cabeçalho (servidor, agentes, tools) e uma linha por chamada de tool, a menos que sua aplicação já tenha configurado `logging`. Erros do SDK são tipados (`Unauthorized`, `NotFound`, `Conflict`, `Unavailable`, `ConnectionFailed`, `ConfigError`, todos `SinueloError`) e trazem uma dica do que fazer; o pacote é tipado (`py.typed`).
+`serve()` prints a header (server, agents, tools) and one line per tool call, unless your application has already configured `logging`.
 
-Falhas de tool: `PermanentToolError` volta ao modelo; `NotProcessed` é retentada sempre; qualquer outra exceção é tratada como incerta (retentada só se `idempotent=True`, senão o step fica `UNKNOWN` e a run suspende até `sinuelo.runs.reconcile(...)`).
+SDK errors are typed: `Unauthorized`, `NotFound`, `Conflict`, `Unavailable`, `ConnectionFailed` and `ConfigError`, all subclasses of `SinueloError`. Each carries a hint on what to do. The package ships type information (`py.typed`).
 
-Endpoints novos: `POST /v1/tasks/poll|{id}/heartbeat|{id}/complete|{id}/fail` (protocolo dos tool workers; o poll declara `serves: {"<agente>": ["<tool>"]}`, porque tasks são roteadas por agente e tool), `GET /v1/approvals`, `POST /v1/runs/{id}/approvals/{aid}`, `POST /v1/runs/{id}/steps/{key}/reconcile`, `POST /v1/runs/{id}/resume`, e `GET /v1/runs/{id}/events` com `Accept: text/event-stream`. Runs podem ser criadas por `agent_name`; registrar um agente com a mesma configuração não cria versão nova.
+How tool failures are handled:
+- `PermanentToolError` goes back to the model.
+- `NotProcessed` is always retried.
+- Any other exception is treated as an unknown outcome. It is retried only if `idempotent=True`; otherwise the step becomes `UNKNOWN` and the run is suspended until `sinuelo.runs.reconcile(...)`.
 
-Exemplos completos em [`examples/`](examples).
+**Endpoints for tools, approvals and reconciliation:**
+- `POST /v1/tasks/poll|{id}/heartbeat|{id}/complete|{id}/fail`: the tool-worker protocol. The poll declares `serves: {"<agent>": ["<tool>"]}`, because tasks are routed by agent and tool.
+- `GET /v1/approvals` and `POST /v1/runs/{id}/approvals/{aid}`.
+- `POST /v1/runs/{id}/steps/{key}/reconcile` and `POST /v1/runs/{id}/resume`.
+- `GET /v1/runs/{id}/events` with `Accept: text/event-stream`.
 
-## SDK TypeScript
+Runs can be created by `agent_name`. Registering an agent with the same configuration does not create a new version.
 
-Em [`sdk/typescript`](sdk/typescript), com a mesma API do SDK Python: tools com input em Zod (o schema que o modelo vê sai dele, e entrada inválida volta para o modelo sem chegar no seu código), `serve()`, `run()`, `wait()`, `stream()`, aprovações, reconciliação, erros tipados com dica e a mesma saída de terminal. Node 20+, uma dependência (Zod).
+Complete examples are in [`examples/`](examples).
+
+## TypeScript SDK
+
+[`sdk/typescript`](sdk/typescript) has the same API as the Python SDK:
+- tools whose input is a Zod schema: the schema the model sees comes from it, and invalid input goes back to the model without reaching your code;
+- `serve()`, `run()`, `wait()` and `stream()`;
+- approvals and reconciliation;
+- typed errors with hints, and the same terminal output.
+
+It needs Node 20+ and has one dependency (Zod).
 
 ```ts
 const getCustomer = tool({
@@ -158,74 +191,86 @@ const getCustomer = tool({
 await new Sinuelo().serve(new Agent({ name: "support", model: "anthropic:claude-opus-5-5", tools: [getCustomer] }));
 ```
 
-## UI web
+## Web UI
 
-Servida pelo próprio binário em `/ui/` (o build fica embutido; desligue com `SINUELO_UI=off`). Ela é independente dos SDKs: fala só com a API HTTP pública, com a mesma chave que qualquer cliente.
+The binary itself serves the UI at `/ui/`; the build is embedded. Turn it off with `SINUELO_UI=off`. The UI is independent of the SDKs: it talks only to the public HTTP API, with the same key as any other client.
 
-- **Runs**: filtros por estado em linguagem simples (`Needs you`, `Waiting`, ...), busca por id (`/`), filtro por agente; a URL guarda o filtro.
-- **Run**: uma frase diz o que está acontecendo agora ("Waiting for a tool worker to run close_account", "Sleeping; wakes up in 2h"). Quando a run depende de alguém, o cartão com a decisão aparece no topo: aprovar ou rejeitar, dizer se uma chamada incerta aconteceu, ou subir um limite e retomar. Abaixo, a linha do tempo dos passos (duração, tokens e custo; clique para ver entrada, saída, erros e tentativas anteriores) e o journal bruto. Tudo atualiza ao vivo por SSE.
-- **Needs you**: tudo que está parado esperando uma pessoa, com contador na barra lateral.
-- **Agents** e **Workers**: versões e configuração; saúde, ocupação e heartbeat.
+- **Runs:** a dense table with plain-language status filters (`Needs you`, `Waiting`, ...), an agent filter and find-by-id (press `/`). The URL keeps the filters.
+- **Run:**
+  - **Header:** a sentence says what is happening now ("Waiting for a tool worker to run close_account", "Sleeping; wakes up in 2h"). When the run needs someone, a card at the top holds the decision: approve or reject, say whether an uncertain call happened, or raise a limit and resume.
+  - **Timeline:** a time axis with one bar per attempt. Waits (queue, backoff, sleep, waiting for a person) are drawn differently from work, and long idle gaps are shortened.
+  - **Event history:** the journal in plain words, grouped by step.
+  - Everything updates live over SSE.
+- **Needs you:** everything paused until a person acts, with a counter in the navigation bar.
+- **Agents** and **Workers:** versions and configuration; health, load and heartbeats.
 
-Com `sinuelo dev`, a UI entra sem pedir chave quando aberta na mesma máquina; em outros casos, pede uma API key, guardada só no navegador. Para mexer na UI: `cd ui && npm install && npm run dev` (Vite em :5173 com proxy para a API em :8090); `make ui` gera o build embutido.
+Light theme by default, with a dark toggle. With `sinuelo dev`, a page opened on the same machine needs no key; otherwise it asks for an API key, which stays in the browser.
 
-## Observabilidade
+To work on the UI: `cd ui && npm install && npm run dev` starts Vite on :5173, proxying to the API on :8090. `make ui` produces the embedded build.
 
-**Métricas.** `GET /metrics` na porta da API, no formato do Prometheus (desligue com `SINUELO_METRICS=off`; workers sem API expõem em `SINUELO_METRICS_ADDR=:9464`). Os contadores vêm do journal: runs iniciadas e finalizadas por agente e status, passos por tipo, nome e resultado (incluindo `unknown`), duração de passos e runs, retries, tokens e custo por modelo, requisições HTTP por rota. Os gauges leem o Postgres no scrape, então todo processo reporta o mesmo valor: runs por status, runs prontas e há quanto tempo a mais antiga espera, aprovações pendentes, passos a reconciliar, tarefas de tools na fila e workers ativos.
+## Observability
 
-**Traces.** Com `OTEL_EXPORTER_OTLP_ENDPOINT` definido, cada run vira um trace OpenTelemetry (OTLP/HTTP; as variáveis `OTEL_*` padrão valem). O trace id **é** o id da run, então os spans de processos diferentes (API, workers, um worker que morreu no meio) caem no mesmo trace sem propagar contexto: o journal já diz a qual run cada evento pertence. Cada tentativa de cada passo é um span (com modelo, tokens e custo nos atributos `gen_ai.*`), e esperas por aprovação também.
+**Metrics.** `GET /metrics` on the API port, in Prometheus format. Turn it off with `SINUELO_METRICS=off`. Workers without an API expose metrics on `SINUELO_METRICS_ADDR=:9464`.
+- **Counters** come from the journal: runs started and finished by agent and status; steps by type, name and outcome (including `unknown`); step and run durations; retries; tokens and cost by model; HTTP requests by route.
+- **Gauges** read Postgres at scrape time, so every process reports the same value: runs by status, ready runs and how long the oldest has waited, pending approvals, steps to reconcile, queued tool tasks and active workers.
 
-## Testes
+**Traces.** With `OTEL_EXPORTER_OTLP_ENDPOINT` set, each run becomes an OpenTelemetry trace (OTLP/HTTP; the standard `OTEL_*` variables apply).
+- The trace id **is** the run id. Spans from different processes (the API, workers, a worker that died midway) land in the same trace with no context propagation, because the journal already says which run each event belongs to.
+- Each attempt of each step is a span, with model, tokens and cost in the `gen_ai.*` attributes. Waits for approval are spans too.
+
+## Tests
 
 ```sh
-go test ./internal/...                                       # unitários
-go test -count=1 ./tests/integration/...                     # integração (Postgres real, banco sinuelo_test)
+go test ./internal/...                                       # unit
+go test -count=1 ./tests/integration/...                     # integration (real Postgres, sinuelo_test database)
 cd sdk/python && python -m venv .venv && .venv/Scripts/pip install -e ".[dev]"
-.venv/Scripts/python -m pytest                               # SDK (unitários)
-SINUELO_E2E=1 .venv/Scripts/python -m pytest                 # SDK ponta a ponta: binário real + Anthropic falso
-cd sdk/typescript && npm install && npm test                 # SDK TypeScript (SINUELO_E2E=1 para ponta a ponta)
+.venv/Scripts/python -m pytest                               # SDK (unit)
+SINUELO_E2E=1 .venv/Scripts/python -m pytest                 # SDK end to end: real binary + fake Anthropic
+cd sdk/typescript && npm install && npm test                 # TypeScript SDK (SINUELO_E2E=1 for end to end)
 ```
 
-## Caos: provando as garantias
+## Chaos: proving the guarantees
 
-`cmd/chaos` sobe o servidor, 3 workers Go e 2 tool workers como **processos separados**, cria runs com planos aleatórios de tools (HTTP e worker, idempotentes ou não, mais `sleep`) e, durante alguns minutos:
+`cmd/chaos` starts the server, 3 Go workers and 2 tool workers as **separate processes**. It creates runs with random plans of tools: HTTP and worker tools, idempotent or not, plus `sleep`. For a few minutes it:
 
-- mata processos com `kill -9` / `TerminateProcess` (workers, tool workers e o próprio servidor);
-- reinicia o Postgres (`-pg-restart-every`);
-- injeta falhas no modelo falso (429, 529) e no "mundo externo" (503 sem efeito, 500 **depois** de aplicar o efeito, timeout depois de aplicar).
+- kills processes with `kill -9` / `TerminateProcess` (workers, tool workers and the server itself);
+- restarts Postgres (`-pg-restart-every`);
+- injects failures into the fake model (429, 529) and into the "outside world": 503 with no effect, 500 **after** applying the effect, and a timeout after applying it.
 
-Depois espera tudo assentar. Os steps que ficaram `UNKNOWN` são reconciliados consultando o ledger do sistema externo, como faria um operador. Aí ele verifica:
+Then it waits for everything to settle. Steps left `UNKNOWN` are reconciled by checking the external system's ledger, as an operator would. Then it verifies that:
 
-- o journal não tem buracos, faz replay sem erro e bate com as projeções (`runs`, `steps`);
-- nenhum step foi concluído duas vezes e nenhuma tool não idempotente aplicou o efeito duas vezes;
-- só runs `RUNNING` têm lease, os fencing tokens não voltam atrás e não sobra task órfã;
-- toda run terminou e retries de criação com `Idempotency-Key` não duplicaram runs.
+- the journal has no gaps, replays without errors and matches the projections (`runs`, `steps`);
+- no step completed twice, and no non-idempotent tool applied its effect twice;
+- only `RUNNING` runs hold a lease, fencing tokens never go backwards, and no task is orphaned;
+- every run finished, and retried creations with an `Idempotency-Key` did not duplicate runs.
 
 ```sh
-make chaos            # 3 min, 150 runs; sai com 1 se houver qualquer violação
-make chaos-demo       # 30 s, para mostrar ao vivo
-make chaos-sabotage   # declara tools não idempotentes como idempotentes: o harness TEM que acusar
+make chaos            # 3 min, 150 runs; exits with 1 on any violation
+make chaos-demo       # 30 s, to show it live
+make chaos-sabotage   # declares non-idempotent tools as idempotent: the harness MUST catch it
 ```
 
-Relatório da última execução: [`docs/chaos-report.md`](docs/chaos-report.md). O mesmo verificador (`internal/chaos`) roda ao final de cada teste de integração.
+Report from the last run: [`docs/chaos-report.md`](docs/chaos-report.md). The same checker (`internal/chaos`) runs at the end of every integration test.
 
-## Estrutura
+## Layout
 
-| Caminho | Conteúdo |
+| Path | Contents |
 |---|---|
-| `cmd/sinuelo` | binário único (`server`, `worker`, `dev`, `migrate`, `tenant create`) |
-| `internal/domain` | estados de run/step e transições válidas |
-| `internal/events` | tipos de evento e o reducer (journal → estado) |
-| `internal/store` | Postgres: append transacional + projeções, fencing |
-| `internal/agent` | interface de agente, agente LLM (loop modelo → tools) e agente `fake` |
-| `internal/llm` | adapters Anthropic (SDK oficial) e OpenAI, classificação de erros, preços |
-| `internal/tools` | executor de tools HTTP e classificação de falhas (definitiva / não processada / incerta) |
-| `internal/retry` | backoff exponencial com jitter e `Retry-After` |
-| `internal/engine` | executa uma run com lease: recuperação de steps, loop de decisão |
+| `cmd/sinuelo` | the single binary (`server`, `worker`, `dev`, `migrate`, `tenant create`, the operating CLI) |
+| `internal/domain` | run/step states and valid transitions |
+| `internal/events` | event types and the reducer (journal → state) |
+| `internal/store` | Postgres: transactional append + projections, fencing |
+| `internal/agent` | the agent interface, the LLM agent (model → tools loop) and the `fake` agent |
+| `internal/llm` | Anthropic (official SDK), OpenAI and scripted adapters, error classification, prices |
+| `internal/tools` | HTTP tool executor and failure classification (permanent / not processed / unknown) |
+| `internal/retry` | exponential backoff with jitter and `Retry-After` |
+| `internal/engine` | runs a leased run: step recovery, the decision loop |
 | `internal/worker` | pool, claim, heartbeat, reaper, LISTEN/NOTIFY, shutdown |
-| `internal/api` | API HTTP v1, protocolo de tasks, SSE |
-| `internal/chaos` | verificador de invariantes (journal, projeções, leases, tasks) |
-| `cmd/chaos` | harness de caos com processos reais |
-| `ui`, `internal/ui` | UI web (React + Vite) e o handler que serve o build embutido |
-| `sdk/python` | SDK Python: `Agent`, `@tool`, `http_tool`, cliente async e tool worker |
-| `migrations` | SQL embutido no binário |
+| `internal/api` | HTTP API v1, task protocol, SSE |
+| `internal/chaos` | invariant checker (journal, projections, leases, tasks) |
+| `cmd/chaos` | chaos harness with real processes |
+| `ui`, `internal/ui` | web UI (React + Vite) and the handler that serves the embedded build |
+| `sdk/python`, `sdk/typescript` | the SDKs: `Agent`, tools, async client and tool worker |
+| `examples` | runnable examples, most without a model key |
+| `site` | static landing page |
+| `migrations` | SQL embedded in the binary |

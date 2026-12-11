@@ -1,0 +1,254 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+from dataclasses import dataclass
+from typing import Any, AsyncIterator
+
+import httpx
+
+from .agent import Agent
+from .errors import ApiError, LeaseLost
+
+TERMINAL = {"COMPLETED", "FAILED", "CANCELLED"}
+
+
+@dataclass
+class RunResult:
+    id: str
+    status: str
+    output: Any
+    error: Any
+    cost_usd: float
+    steps_completed: int
+    raw: dict[str, Any]
+
+    @property
+    def text(self) -> str | None:
+        if isinstance(self.output, dict):
+            return self.output.get("text") or self.output.get("message")
+        return self.output if isinstance(self.output, str) else None
+
+
+class Run:
+    def __init__(self, client: "Sinuelo", data: dict[str, Any]):
+        self._client, self.data = client, data
+
+    @property
+    def id(self) -> str:
+        return self.data["id"]
+
+    @property
+    def status(self) -> str:
+        return self.data["status"]
+
+    def __repr__(self) -> str:
+        return f"Run(id={self.id!r}, status={self.status!r})"
+
+    async def refresh(self) -> "Run":
+        self.data = await self._client._request("GET", f"/v1/runs/{self.id}")
+        return self
+
+    async def stream(self, after: int = 0) -> AsyncIterator[dict[str, Any]]:
+        """Yield journal events (SSE) until the run ends. Reconnects on drops."""
+        last = after
+        while True:
+            try:
+                async with self._client._http.stream(
+                    "GET", f"/v1/runs/{self.id}/events",
+                    headers={"Accept": "text/event-stream", "Last-Event-ID": str(last)},
+                    timeout=httpx.Timeout(10.0, read=60.0),
+                ) as resp:
+                    if resp.status_code != 200:
+                        await resp.aread()
+                        self._client._raise(resp)
+                    data_lines: list[str] = []
+                    async for line in resp.aiter_lines():
+                        if line.startswith("data: "):
+                            data_lines.append(line[6:])
+                        elif line == "" and data_lines:
+                            ev = json.loads("\n".join(data_lines))
+                            data_lines = []
+                            last = ev["sequence"]
+                            yield ev
+                return  # server closes the stream once the run is terminal
+            except (httpx.ReadTimeout, httpx.RemoteProtocolError, httpx.ConnectError):
+                await asyncio.sleep(1)
+
+    async def wait(self, poll_interval: float = 1.0, timeout: float | None = None) -> RunResult:
+        """Wait until the run is COMPLETED, FAILED or CANCELLED.
+
+        A SUSPENDED run (approval, reconciliation, limits) keeps waiting: it
+        needs a human, and wait() returns once someone acts and the run ends.
+        """
+        loop = asyncio.get_running_loop()
+        deadline = None if timeout is None else loop.time() + timeout
+        while True:
+            await self.refresh()
+            if self.status in TERMINAL:
+                d = self.data
+                return RunResult(id=self.id, status=self.status, output=d.get("output"), error=d.get("error"),
+                                 cost_usd=d.get("cost_usd", 0.0), steps_completed=d.get("steps_completed", 0), raw=d)
+            if deadline is not None and loop.time() >= deadline:
+                raise TimeoutError(f"run {self.id} still {self.status}")
+            await asyncio.sleep(poll_interval)
+
+    async def cancel(self, reason: str = "") -> "Run":
+        self.data = await self._client._request("POST", f"/v1/runs/{self.id}/cancel", json={"reason": reason})
+        return self
+
+    async def resume(self, **limits: Any) -> "Run":
+        body = {"limits": limits} if limits else None
+        self.data = await self._client._request("POST", f"/v1/runs/{self.id}/resume", json=body)
+        return self
+
+    async def events(self, after: int = 0) -> list[dict[str, Any]]:
+        return (await self._client._request("GET", f"/v1/runs/{self.id}/events", params={"after": after}))["data"]
+
+    async def steps(self) -> list[dict[str, Any]]:
+        return (await self._client._request("GET", f"/v1/runs/{self.id}/steps"))["data"]
+
+
+class Runs:
+    def __init__(self, client: "Sinuelo"):
+        self._c = client
+
+    async def get(self, run_id: str) -> Run:
+        return Run(self._c, await self._c._request("GET", f"/v1/runs/{run_id}"))
+
+    async def reconcile(self, run_id: str, step: str, outcome: str, output: Any = None, message: str = "") -> Run:
+        """Resolve a step in UNKNOWN: outcome "completed" (with output), "failed" or "retry"."""
+        body: dict[str, Any] = {"outcome": outcome}
+        if output is not None:
+            body["output"] = output
+        if message:
+            body["message"] = message
+        return Run(self._c, await self._c._request("POST", f"/v1/runs/{run_id}/steps/{step}/reconcile", json=body))
+
+
+class Approvals:
+    def __init__(self, client: "Sinuelo"):
+        self._c = client
+
+    async def list(self, status: str | None = "pending", run_id: str | None = None) -> list[dict[str, Any]]:
+        params = {k: v for k, v in {"status": status, "run_id": run_id}.items() if v}
+        return (await self._c._request("GET", "/v1/approvals", params=params))["data"]
+
+    async def _decide(self, approval: dict[str, Any] | str, run_id: str | None, decision: str, comment: str, by: str) -> Run:
+        if isinstance(approval, dict):
+            approval_id, run_id = approval["id"], approval["run_id"]
+        else:
+            approval_id = approval
+            if run_id is None:
+                match = [a for a in await self.list(status=None) if a["id"] == approval_id]
+                if not match:
+                    raise ApiError(404, "not_found", f"approval {approval_id} not found")
+                run_id = match[0]["run_id"]
+        body = {"decision": decision, "comment": comment, "decided_by": by}
+        return Run(self._c, await self._c._request("POST", f"/v1/runs/{run_id}/approvals/{approval_id}", json=body))
+
+    async def approve(self, approval: dict[str, Any] | str, *, run_id: str | None = None, comment: str = "", by: str = "") -> Run:
+        return await self._decide(approval, run_id, "approve", comment, by)
+
+    async def reject(self, approval: dict[str, Any] | str, *, run_id: str | None = None, comment: str = "", by: str = "") -> Run:
+        return await self._decide(approval, run_id, "reject", comment, by)
+
+
+class Sinuelo:
+    """Client for a Sinuelo server.
+
+    Defaults come from SINUELO_API_KEY and SINUELO_URL.
+    """
+
+    def __init__(self, api_key: str | None = None, url: str | None = None, timeout: float = 30.0):
+        api_key = api_key or os.environ.get("SINUELO_API_KEY")
+        if not api_key:
+            raise ValueError("api_key is required (or set SINUELO_API_KEY)")
+        self.url = (url or os.environ.get("SINUELO_URL") or "http://localhost:8090").rstrip("/")
+        self._api_key, self._timeout = api_key, timeout
+        self._http = self._new_http()
+        self.runs = Runs(self)
+        self.approvals = Approvals(self)
+
+    def _new_http(self) -> httpx.AsyncClient:
+        return httpx.AsyncClient(base_url=self.url, timeout=self._timeout,
+                                 headers={"Authorization": f"Bearer {self._api_key}", "User-Agent": "sinuelo-python/0.1"})
+
+    async def aclose(self) -> None:
+        await self._http.aclose()
+
+    async def __aenter__(self) -> "Sinuelo":
+        return self
+
+    async def __aexit__(self, *exc: Any) -> None:
+        await self.aclose()
+
+    # ---- HTTP ----
+
+    def _raise(self, resp: httpx.Response) -> None:
+        try:
+            err = resp.json()["error"]
+            code, msg = err.get("code", "error"), err.get("message", "")
+        except Exception:
+            code, msg = "error", resp.text
+        cls = LeaseLost if code == "lease_lost" else ApiError
+        raise cls(resp.status_code, code, msg)
+
+    async def _request(self, method: str, path: str, *, json: Any = None, params: Any = None,
+                       headers: dict[str, str] | None = None, timeout: float | None = None) -> Any:
+        kw: dict[str, Any] = {"params": params, "headers": headers}
+        if json is not None:
+            kw["json"] = json
+        if timeout is not None:
+            kw["timeout"] = timeout
+        resp = await self._http.request(method, path, **kw)
+        if resp.status_code >= 400:
+            self._raise(resp)
+        if resp.status_code == 204 or not resp.content:
+            return None
+        return resp.json()
+
+    # ---- agents & runs ----
+
+    async def register(self, agent: Agent) -> dict[str, Any]:
+        """Create or update the agent. Same configuration -> same version."""
+        return await self._request("POST", "/v1/agents", json={"name": agent.name, "configuration": agent.configuration()})
+
+    async def run(self, agent: Agent | str, input: str | dict[str, Any], *, idempotency_key: str | None = None,
+                  register: bool = True, **limits: Any) -> Run:
+        """Start a run. A string input becomes {"message": input}.
+
+        With idempotency_key, calling again returns the same run instead of a new one.
+        """
+        body: dict[str, Any] = {"input": {"message": input} if isinstance(input, str) else input}
+        if isinstance(agent, Agent):
+            if register:
+                await self.register(agent)
+            body["agent_name"] = agent.name
+            merged = {**agent.limits(), **{k: v for k, v in limits.items() if v is not None}}
+        else:
+            body["agent_name"] = agent
+            merged = {k: v for k, v in limits.items() if v is not None}
+        if merged:
+            body["limits"] = merged
+        headers = {"Idempotency-Key": idempotency_key} if idempotency_key else None
+        return Run(self, await self._request("POST", "/v1/runs", json=body, headers=headers))
+
+    def serve(self, *agents: Agent, **kwargs: Any) -> None:
+        """Blocking: register the agents and run their Python tools until Ctrl+C."""
+        from .worker import ToolWorker
+
+        async def main() -> None:
+            worker = ToolWorker(self, list(agents), **kwargs)
+            await worker.run()
+
+        try:
+            asyncio.run(main())
+        except KeyboardInterrupt:
+            pass
+
+    async def serve_async(self, *agents: Agent, **kwargs: Any) -> None:
+        from .worker import ToolWorker
+
+        await ToolWorker(self, list(agents), **kwargs).run()

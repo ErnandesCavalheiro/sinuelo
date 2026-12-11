@@ -105,7 +105,7 @@ func startLLMWorker(t *testing.T, anthropicURL, openaiURL string) {
 func (e *env) llmAgent(cfg map[string]any) uuid.UUID {
 	e.t.Helper()
 	var a store.Agent
-	if code := e.do("POST", "/v1/agents", map[string]any{"name": "llm", "configuration": cfg}, nil, &a); code != 201 {
+	if code := e.do("POST", "/v1/agents", map[string]any{"name": "llm", "configuration": cfg}, nil, &a); code != 201 && code != 200 {
 		e.t.Fatalf("create agent: %d", code)
 	}
 	return a.ID

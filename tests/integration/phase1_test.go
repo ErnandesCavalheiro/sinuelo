@@ -15,6 +15,7 @@ import (
 	"reflect"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -64,7 +65,7 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	srv := httptest.NewServer((&api.Server{Store: st, Logger: logger}).Handler())
+	srv := httptest.NewServer((&api.Server{Store: st, Logger: logger, TaskLease: 400 * time.Millisecond}).Handler())
 	t.Cleanup(srv.Close)
 	return &env{t: t, srv: srv, key: key, tenant: tn.ID}
 }
@@ -101,7 +102,7 @@ func (e *env) createAgent(name string) store.Agent {
 	code := e.do("POST", "/v1/agents", map[string]any{
 		"name": name, "configuration": map[string]any{"model": "fake:echo", "instructions": "be brief"},
 	}, nil, &a)
-	if code != http.StatusCreated {
+	if code != http.StatusCreated && code != http.StatusOK {
 		e.t.Fatalf("create agent: %d", code)
 	}
 	return a
@@ -136,9 +137,12 @@ func TestAuthRequired(t *testing.T) {
 func TestAgentVersioning(t *testing.T) {
 	e := newEnv(t)
 	a1 := e.createAgent("support")
-	a2 := e.createAgent("support")
-	if a1.Version != 1 || a2.Version != 2 {
-		t.Fatalf("versions %d %d", a1.Version, a2.Version)
+	same := e.createAgent("support") // identical config: no new version
+	var a2 store.Agent
+	e.do("POST", "/v1/agents", map[string]any{"name": "support",
+		"configuration": map[string]any{"model": "fake:echo", "instructions": "changed"}}, nil, &a2)
+	if a1.Version != 1 || same.ID != a1.ID || a2.Version != 2 {
+		t.Fatalf("versions %d %d(%v) %d", a1.Version, same.Version, same.ID == a1.ID, a2.Version)
 	}
 	if code := e.do("POST", "/v1/agents", map[string]any{"name": "x", "configuration": map[string]any{}}, nil, nil); code != 400 {
 		t.Fatalf("agent without model accepted: %d", code)

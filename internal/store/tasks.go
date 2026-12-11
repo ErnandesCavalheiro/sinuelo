@@ -1,0 +1,452 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/ErnandesCavalheiro/sinuelo/internal/domain"
+	"github.com/ErnandesCavalheiro/sinuelo/internal/events"
+	"github.com/ErnandesCavalheiro/sinuelo/internal/retry"
+)
+
+// NewTask dispatches a tool step to external tool workers.
+type NewTask struct {
+	StepKey        string
+	Queue          string
+	Tool           string
+	Input          json.RawMessage
+	IdempotencyKey string
+	Idempotent     bool
+	Retry          retry.Policy
+}
+
+// AppendWithTask appends evs and inserts the task in one transaction, so a
+// dispatched tool call is never lost or duplicated.
+func (s *Store) AppendWithTask(ctx context.Context, tenantID, runID uuid.UUID, fencingToken *int64, evs []events.Event, t NewTask) (*events.RunState, error) {
+	var state *events.RunState
+	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		var err error
+		if state, err = appendTx(ctx, tx, tenantID, runID, fencingToken, evs); err != nil {
+			return err
+		}
+		policy, _ := json.Marshal(t.Retry)
+		_, err = tx.Exec(ctx, `
+			INSERT INTO tasks (id, tenant_id, run_id, step_key, queue, tool, input, idempotency_key, idempotent, retry_policy, status)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'PENDING')`,
+			newID(), tenantID, runID, t.StepKey, t.Queue, t.Tool, t.Input, t.IdempotencyKey, t.Idempotent, policy)
+		return err
+	})
+	return state, err
+}
+
+// Task is what a tool worker receives.
+type Task struct {
+	ID             uuid.UUID       `json:"id"`
+	RunID          uuid.UUID       `json:"run_id"`
+	StepKey        string          `json:"step_key"`
+	Queue          string          `json:"queue"`
+	Tool           string          `json:"tool"`
+	Input          json.RawMessage `json:"input"`
+	IdempotencyKey string          `json:"idempotency_key"`
+	Attempt        int             `json:"attempt"`
+	FencingToken   int64           `json:"fencing_token"`
+	LeaseExpiresAt time.Time       `json:"lease_expires_at"`
+}
+
+// ClaimTask leases the oldest due task for one of the given tools.
+func (s *Store) ClaimTask(ctx context.Context, tenantID uuid.UUID, workerID string, queues, tools []string, leaseFor time.Duration) (*Task, error) {
+	var task *Task
+	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		var t Task
+		var needsStart bool
+		err := tx.QueryRow(ctx, `
+			SELECT id, run_id, step_key, queue, tool, input, idempotency_key, attempt, needs_start FROM tasks
+			WHERE tenant_id = $1 AND status = 'PENDING' AND available_at <= NOW()
+				AND queue = ANY($2) AND tool = ANY($3)
+			ORDER BY available_at, id
+			FOR UPDATE SKIP LOCKED
+			LIMIT 1`, tenantID, queues, tools).
+			Scan(&t.ID, &t.RunID, &t.StepKey, &t.Queue, &t.Tool, &t.Input, &t.IdempotencyKey, &t.Attempt, &needsStart)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		err = tx.QueryRow(ctx, `
+			UPDATE tasks SET status = 'RUNNING', needs_start = FALSE, lease_owner = $2,
+				lease_expires_at = NOW() + $3 * INTERVAL '1 millisecond', fencing_token = fencing_token + 1, updated_at = NOW()
+			WHERE id = $1 RETURNING fencing_token, lease_expires_at`,
+			t.ID, workerID, leaseFor.Milliseconds()).Scan(&t.FencingToken, &t.LeaseExpiresAt)
+		if err != nil {
+			return err
+		}
+		if needsStart { // a retry: journal the new attempt
+			ev := events.MustNew(events.StepStarted, events.StepRefPayload{StepKey: t.StepKey})
+			if _, err := appendTx(ctx, tx, tenantID, t.RunID, nil, []events.Event{ev}); err != nil {
+				return err
+			}
+		}
+		task = &t
+		return nil
+	})
+	return task, err
+}
+
+type taskRow struct {
+	ID, TenantID, RunID uuid.UUID
+	StepKey             string
+	Status              string
+	Attempt             int
+	Idempotent          bool
+	Retry               retry.Policy
+	Token               int64
+}
+
+func lockTask(ctx context.Context, tx pgx.Tx, tenantID, taskID uuid.UUID, token int64) (taskRow, error) {
+	var t taskRow
+	var policy json.RawMessage
+	err := tx.QueryRow(ctx, `
+		SELECT id, tenant_id, run_id, step_key, status, attempt, idempotent, retry_policy, fencing_token
+		FROM tasks WHERE tenant_id = $1 AND id = $2 FOR UPDATE`, tenantID, taskID).
+		Scan(&t.ID, &t.TenantID, &t.RunID, &t.StepKey, &t.Status, &t.Attempt, &t.Idempotent, &policy, &t.Token)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return t, ErrNotFound
+	}
+	if err != nil {
+		return t, err
+	}
+	_ = json.Unmarshal(policy, &t.Retry)
+	if t.Status != "RUNNING" || t.Token != token {
+		return t, ErrLeaseLost
+	}
+	return t, nil
+}
+
+func (s *Store) HeartbeatTask(ctx context.Context, tenantID, taskID uuid.UUID, token int64, leaseFor time.Duration) (time.Time, error) {
+	var exp time.Time
+	err := s.Pool.QueryRow(ctx, `
+		UPDATE tasks SET lease_expires_at = NOW() + $4 * INTERVAL '1 millisecond', updated_at = NOW()
+		WHERE tenant_id = $1 AND id = $2 AND fencing_token = $3 AND status = 'RUNNING'
+		RETURNING lease_expires_at`, tenantID, taskID, token, leaseFor.Milliseconds()).Scan(&exp)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return exp, ErrLeaseLost
+	}
+	return exp, err
+}
+
+// runActive locks the run and reports whether it can still take step events.
+func runActive(ctx context.Context, tx pgx.Tx, runID uuid.UUID) (bool, error) {
+	var status domain.RunStatus
+	if err := tx.QueryRow(ctx, `SELECT status FROM runs WHERE id = $1 FOR UPDATE`, runID).Scan(&status); err != nil {
+		return false, err
+	}
+	return !status.Terminal(), nil
+}
+
+// CompleteTask records the tool result and wakes the run.
+func (s *Store) CompleteTask(ctx context.Context, tenantID, taskID uuid.UUID, token int64, output json.RawMessage) error {
+	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		t, err := lockTask(ctx, tx, tenantID, taskID, token)
+		if err != nil {
+			return err
+		}
+		if active, err := runActive(ctx, tx, t.RunID); err != nil || !active {
+			if err == nil {
+				err = fmt.Errorf("%w: run already finished", ErrConflict)
+				_, _ = tx.Exec(ctx, `UPDATE tasks SET status = 'CANCELLED', updated_at = NOW() WHERE id = $1`, t.ID)
+			}
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE tasks SET status = 'COMPLETED', lease_owner = NULL, updated_at = NOW() WHERE id = $1`, t.ID); err != nil {
+			return err
+		}
+		_, err = appendTx(ctx, tx, tenantID, t.RunID, nil, []events.Event{
+			events.MustNew(events.StepCompleted, events.StepCompletedPayload{StepKey: t.StepKey, Output: output}),
+			events.MustNew(events.RunResumed, events.ReasonPayload{Reason: "tool_completed"}),
+		})
+		return err
+	})
+}
+
+// TaskFailure classes, as reported by tool workers (D5).
+type TaskFailure string
+
+const (
+	TaskPermanent    TaskFailure = "permanent"     // tool rejected the call; returned to the model
+	TaskNotProcessed TaskFailure = "not_processed" // certainly had no effect; safe to retry
+	TaskAmbiguous    TaskFailure = "ambiguous"     // may have taken effect
+)
+
+func (s *Store) FailTask(ctx context.Context, tenantID, taskID uuid.UUID, token int64, kind TaskFailure, info events.ErrorInfo, retryAfter time.Duration) error {
+	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		t, err := lockTask(ctx, tx, tenantID, taskID, token)
+		if err != nil {
+			return err
+		}
+		return failTaskTx(ctx, tx, t, kind, info, retryAfter)
+	})
+}
+
+func failTaskTx(ctx context.Context, tx pgx.Tx, t taskRow, kind TaskFailure, info events.ErrorInfo, retryAfter time.Duration) error {
+	if active, err := runActive(ctx, tx, t.RunID); err != nil || !active {
+		if err == nil {
+			_, err = tx.Exec(ctx, `UPDATE tasks SET status = 'CANCELLED', updated_at = NOW() WHERE id = $1`, t.ID)
+		}
+		return err
+	}
+	retryable := kind == TaskNotProcessed || (kind == TaskAmbiguous && t.Idempotent)
+	info.Retryable = retryable
+
+	var evs []events.Event
+	switch {
+	case kind == TaskAmbiguous && !t.Idempotent:
+		evs = []events.Event{
+			events.MustNew(events.StepUnknown, events.StepRefPayload{StepKey: t.StepKey, Reason: info.Message}),
+			events.MustNew(events.RunSuspended, events.ReasonPayload{Reason: "reconciliation_required"}),
+		}
+		_, err := tx.Exec(ctx, `UPDATE tasks SET status = 'FAILED', lease_owner = NULL, updated_at = NOW() WHERE id = $1`, t.ID)
+		if err != nil {
+			return err
+		}
+	case retryable && !t.Retry.Exhausted(t.Attempt):
+		delay := t.Retry.Delay(t.Attempt, retryAfter)
+		retryAt := time.Now().Add(delay).UTC()
+		evs = []events.Event{events.MustNew(events.StepRetryScheduled, events.StepRetryScheduledPayload{
+			StepKey: t.StepKey, RetryAt: retryAt, Error: info})}
+		_, err := tx.Exec(ctx, `
+			UPDATE tasks SET status = 'PENDING', attempt = attempt + 1, needs_start = TRUE, lease_owner = NULL,
+				available_at = NOW() + $2 * INTERVAL '1 millisecond', updated_at = NOW()
+			WHERE id = $1`, t.ID, delay.Milliseconds())
+		if err != nil {
+			return err
+		}
+	default:
+		evs = []events.Event{
+			events.MustNew(events.StepFailed, events.StepFailedPayload{StepKey: t.StepKey, Error: info}),
+			events.MustNew(events.RunResumed, events.ReasonPayload{Reason: "tool_failed"}),
+		}
+		_, err := tx.Exec(ctx, `UPDATE tasks SET status = 'FAILED', lease_owner = NULL, updated_at = NOW() WHERE id = $1`, t.ID)
+		if err != nil {
+			return err
+		}
+	}
+	_, err := appendTx(ctx, tx, t.TenantID, t.RunID, nil, evs)
+	return err
+}
+
+// reapTasks treats tasks whose worker stopped heartbeating as ambiguous failures.
+func reapTasks(ctx context.Context, tx pgx.Tx, batch int) (int, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT id, tenant_id, run_id, step_key, status, attempt, idempotent, retry_policy, fencing_token FROM tasks
+		WHERE status = 'RUNNING' AND lease_expires_at < NOW()
+		ORDER BY lease_expires_at LIMIT $1 FOR UPDATE SKIP LOCKED`, batch)
+	if err != nil {
+		return 0, err
+	}
+	expired, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (taskRow, error) {
+		var t taskRow
+		var policy json.RawMessage
+		err := r.Scan(&t.ID, &t.TenantID, &t.RunID, &t.StepKey, &t.Status, &t.Attempt, &t.Idempotent, &policy, &t.Token)
+		_ = json.Unmarshal(policy, &t.Retry)
+		return t, err
+	})
+	if err != nil {
+		return 0, err
+	}
+	for _, t := range expired {
+		info := events.ErrorInfo{Code: "tool_worker_lost", Message: "tool worker stopped responding during the call"}
+		if err := failTaskTx(ctx, tx, t, TaskAmbiguous, info, 0); err != nil {
+			return 0, err
+		}
+	}
+	return len(expired), nil
+}
+
+// ---- Approvals ----
+
+type Approval struct {
+	ID        uuid.UUID       `json:"id"`
+	RunID     uuid.UUID       `json:"run_id"`
+	StepKey   string          `json:"step_key"`
+	Tool      string          `json:"tool"`
+	Input     json.RawMessage `json:"input,omitempty"`
+	Status    string          `json:"status"`
+	Comment   *string         `json:"comment,omitempty"`
+	DecidedBy *string         `json:"decided_by,omitempty"`
+	CreatedAt time.Time       `json:"created_at"`
+	DecidedAt *time.Time      `json:"decided_at,omitempty"`
+}
+
+func (s *Store) ListApprovals(ctx context.Context, tenantID uuid.UUID, status string, runID uuid.UUID, limit int) ([]Approval, error) {
+	q := `SELECT id, run_id, step_key, tool, input, status, comment, decided_by, created_at, decided_at
+		FROM approvals WHERE tenant_id = $1`
+	args := []any{tenantID}
+	if status != "" {
+		args = append(args, strings.ToUpper(status))
+		q += fmt.Sprintf(" AND status = $%d", len(args))
+	}
+	if runID != uuid.Nil {
+		args = append(args, runID)
+		q += fmt.Sprintf(" AND run_id = $%d", len(args))
+	}
+	args = append(args, limit)
+	q += fmt.Sprintf(" ORDER BY created_at LIMIT $%d", len(args))
+	rows, err := s.Pool.Query(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Approval, error) {
+		var a Approval
+		err := r.Scan(&a.ID, &a.RunID, &a.StepKey, &a.Tool, &a.Input, &a.Status, &a.Comment, &a.DecidedBy, &a.CreatedAt, &a.DecidedAt)
+		return a, err
+	})
+}
+
+// DecideApproval records a human decision and wakes the run.
+func (s *Store) DecideApproval(ctx context.Context, tenantID, runID, approvalID uuid.UUID, approve bool, comment, by string) error {
+	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		var stepKey, status string
+		err := tx.QueryRow(ctx, `SELECT step_key, status FROM approvals WHERE tenant_id = $1 AND run_id = $2 AND id = $3`,
+			tenantID, runID, approvalID).Scan(&stepKey, &status)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if status != events.ApprovalPending {
+			return fmt.Errorf("%w: approval is %s", ErrConflict, status)
+		}
+		decision := events.ApprovalRejected
+		if approve {
+			decision = events.ApprovalApproved
+		}
+		_, err = appendTx(ctx, tx, tenantID, runID, nil, []events.Event{
+			events.MustNew(events.ApprovalDecided, events.ApprovalDecidedPayload{
+				ApprovalID: approvalID, StepKey: stepKey, Decision: decision, Comment: comment, DecidedBy: by}),
+			events.MustNew(events.RunResumed, events.ReasonPayload{Reason: "approval_" + strings.ToLower(decision)}),
+		})
+		return err
+	})
+}
+
+// ---- Reconciliation & resume ----
+
+type ReconcileOutcome string
+
+const (
+	ReconcileCompleted ReconcileOutcome = "completed" // it happened; output is the result
+	ReconcileFailed    ReconcileOutcome = "failed"    // it did not happen; tell the model
+	ReconcileRetry     ReconcileOutcome = "retry"     // it did not happen; run it again
+)
+
+// Reconcile resolves a step left UNKNOWN; the run resumes once no unknown steps remain.
+func (s *Store) Reconcile(ctx context.Context, tenantID, runID uuid.UUID, stepKey string, outcome ReconcileOutcome, output json.RawMessage, message string) (*events.RunState, error) {
+	var state *events.RunState
+	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		cur, err := rebuildTx(ctx, tx, tenantID, runID)
+		if err != nil {
+			return err
+		}
+		step, ok := cur.Step(stepKey)
+		if !ok {
+			return ErrNotFound
+		}
+		if step.Status != domain.StepUnknown {
+			return fmt.Errorf("%w: step is %s, not UNKNOWN", ErrConflict, step.Status)
+		}
+		var evs []events.Event
+		switch outcome {
+		case ReconcileCompleted:
+			if len(output) == 0 {
+				output = json.RawMessage(`null`)
+			}
+			evs = append(evs, events.MustNew(events.StepCompleted, events.StepCompletedPayload{StepKey: stepKey, Output: output}))
+		case ReconcileFailed:
+			if message == "" {
+				message = "the operation did not take effect"
+			}
+			evs = append(evs, events.MustNew(events.StepFailed, events.StepFailedPayload{StepKey: stepKey,
+				Error: events.ErrorInfo{Code: "reconciled_failed", Message: message}}))
+		case ReconcileRetry:
+			evs = append(evs, events.MustNew(events.StepRequeued, events.StepRefPayload{StepKey: stepKey, Reason: "reconciled_retry"}))
+		default:
+			return fmt.Errorf("%w: outcome must be completed, failed or retry", ErrConflict)
+		}
+		others := 0
+		for _, st := range cur.Steps {
+			if st.Status == domain.StepUnknown && st.Key != stepKey {
+				others++
+			}
+		}
+		if others == 0 && cur.Status == domain.RunSuspended {
+			evs = append(evs, events.MustNew(events.RunResumed, events.ReasonPayload{Reason: "reconciled"}))
+		}
+		state, err = appendTx(ctx, tx, tenantID, runID, nil, evs)
+		return err
+	})
+	return state, err
+}
+
+// Resume continues a run suspended by a limit, optionally with new limits.
+func (s *Store) Resume(ctx context.Context, tenantID, runID uuid.UUID, limits *events.Limits) (*events.RunState, error) {
+	var state *events.RunState
+	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		cur, err := rebuildTx(ctx, tx, tenantID, runID)
+		if err != nil {
+			return err
+		}
+		if cur.Status != domain.RunSuspended {
+			return fmt.Errorf("%w: run is %s", ErrConflict, cur.Status)
+		}
+		switch {
+		case strings.HasPrefix(cur.SuspendReason, "limit_exceeded"):
+		case cur.SuspendReason == "approval_required":
+			return fmt.Errorf("%w: run is waiting for an approval; decide it instead", ErrConflict)
+		case cur.SuspendReason == "reconciliation_required":
+			return fmt.Errorf("%w: run has steps in UNKNOWN; reconcile them instead", ErrConflict)
+		}
+		var evs []events.Event
+		if limits != nil {
+			merged := cur.Limits
+			if limits.MaxSteps != nil {
+				merged.MaxSteps = limits.MaxSteps
+			}
+			if limits.MaxCost != nil {
+				merged.MaxCost = limits.MaxCost
+			}
+			if limits.MaxDurationSeconds != nil {
+				merged.MaxDurationSeconds = limits.MaxDurationSeconds
+			}
+			evs = append(evs, events.MustNew(events.RunLimitsUpdated, events.RunLimitsUpdatedPayload{Limits: merged}))
+		}
+		evs = append(evs, events.MustNew(events.RunResumed, events.ReasonPayload{Reason: "user_resumed"}))
+		state, err = appendTx(ctx, tx, tenantID, runID, nil, evs)
+		return err
+	})
+	return state, err
+}
+
+func rebuildTx(ctx context.Context, tx pgx.Tx, tenantID, runID uuid.UUID) (*events.RunState, error) {
+	var id uuid.UUID
+	err := tx.QueryRow(ctx, `SELECT id FROM runs WHERE tenant_id = $1 AND id = $2 FOR UPDATE`, tenantID, runID).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	evs, err := loadEvents(ctx, tx, tenantID, runID, 0, 0)
+	if err != nil {
+		return nil, err
+	}
+	return events.Reduce(runID, evs)
+}

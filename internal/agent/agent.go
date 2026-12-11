@@ -42,7 +42,19 @@ type StepPolicy struct {
 	Retry retry.Policy
 	// Idempotent steps may be repeated after an ambiguous failure or a crash.
 	Idempotent bool
+	// RequiresApproval suspends the run before the step until a human decides.
+	RequiresApproval bool
 }
+
+// Deferred is returned by RunStep when the step runs outside the engine: the
+// engine dispatches it as a task to tool workers and parks the run.
+type Deferred struct {
+	Queue string
+	Tool  string
+	Input json.RawMessage
+}
+
+func (d *Deferred) Error() string { return "step deferred to queue " + d.Queue }
 
 // Agent must be a pure function of the persisted state in Next: after a
 // crash, the same state must lead to the same decision.

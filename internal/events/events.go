@@ -31,6 +31,10 @@ const (
 	StepRetryScheduled Type = "STEP_RETRY_SCHEDULED"
 	StepUnknown        Type = "STEP_UNKNOWN"
 	StepRequeued       Type = "STEP_REQUEUED"
+
+	ApprovalRequested Type = "APPROVAL_REQUESTED"
+	ApprovalDecided   Type = "APPROVAL_DECIDED"
+	RunLimitsUpdated  Type = "RUN_LIMITS_UPDATED"
 )
 
 // Event is one immutable journal entry. Sequence is per run, starting at 1.
@@ -148,4 +152,30 @@ type StepRetryScheduledPayload struct {
 	StepKey string    `json:"step_key"`
 	RetryAt time.Time `json:"retry_at"`
 	Error   ErrorInfo `json:"error"`
+}
+
+type ApprovalRequestedPayload struct {
+	ApprovalID uuid.UUID       `json:"approval_id"`
+	StepKey    string          `json:"step_key"`
+	Tool       string          `json:"tool"`
+	Input      json.RawMessage `json:"input,omitempty"`
+}
+
+const (
+	ApprovalPending   = "PENDING"
+	ApprovalApproved  = "APPROVED"
+	ApprovalRejected  = "REJECTED"
+	ApprovalCancelled = "CANCELLED"
+)
+
+type ApprovalDecidedPayload struct {
+	ApprovalID uuid.UUID `json:"approval_id"`
+	StepKey    string    `json:"step_key"`
+	Decision   string    `json:"decision"` // APPROVED | REJECTED
+	Comment    string    `json:"comment,omitempty"`
+	DecidedBy  string    `json:"decided_by,omitempty"`
+}
+
+type RunLimitsUpdatedPayload struct {
+	Limits Limits `json:"limits"`
 }

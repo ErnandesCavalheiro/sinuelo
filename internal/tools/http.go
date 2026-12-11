@@ -18,7 +18,8 @@ import (
 )
 
 type Executor struct {
-	Type      string            `json:"type"` // "http"
+	Type      string            `json:"type"`  // "http" | "worker"
+	Queue     string            `json:"queue"` // worker: task queue (default "default")
 	URL       string            `json:"url"`
 	TimeoutMS int               `json:"timeout_ms"`
 	Headers   map[string]string `json:"headers"` // values "env:NAME" read the runtime environment

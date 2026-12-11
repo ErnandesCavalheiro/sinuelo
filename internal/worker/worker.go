@@ -285,8 +285,8 @@ func (w *Worker) reapLoop(ctx context.Context) {
 			}
 			continue
 		}
-		if stats.Recovered > 0 || stats.Resumed > 0 {
-			w.log.Info("reaper pass", "recovered", stats.Recovered, "resumed", stats.Resumed)
+		if stats.Recovered > 0 || stats.Resumed > 0 || stats.TasksExpired > 0 {
+			w.log.Info("reaper pass", "recovered", stats.Recovered, "resumed", stats.Resumed, "tasks_expired", stats.TasksExpired)
 		}
 	}
 }

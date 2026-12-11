@@ -24,6 +24,8 @@ const maxBody = 1 << 20
 type Server struct {
 	Store  *store.Store
 	Logger *slog.Logger
+	// TaskLease is how long a tool worker holds a task between heartbeats (default 30s).
+	TaskLease time.Duration
 }
 
 func (s *Server) Handler() http.Handler {
@@ -41,6 +43,14 @@ func (s *Server) Handler() http.Handler {
 	v1.HandleFunc("GET /v1/runs/{id}/steps", s.listSteps)
 	v1.HandleFunc("POST /v1/runs/{id}/cancel", s.cancelRun)
 	v1.HandleFunc("GET /v1/workers", s.listWorkers)
+	v1.HandleFunc("POST /v1/runs/{id}/resume", s.resumeRun)
+	v1.HandleFunc("POST /v1/runs/{id}/approvals/{aid}", s.decideApproval)
+	v1.HandleFunc("POST /v1/runs/{id}/steps/{key}/reconcile", s.reconcileStep)
+	v1.HandleFunc("GET /v1/approvals", s.listApprovals)
+	v1.HandleFunc("POST /v1/tasks/poll", s.pollTask)
+	v1.HandleFunc("POST /v1/tasks/{id}/heartbeat", s.heartbeatTask)
+	v1.HandleFunc("POST /v1/tasks/{id}/complete", s.completeTask)
+	v1.HandleFunc("POST /v1/tasks/{id}/fail", s.failTask)
 	mux.Handle("/v1/", s.auth(v1))
 
 	return s.logRequests(mux)
@@ -78,6 +88,15 @@ type statusRecorder struct {
 }
 
 func (r *statusRecorder) WriteHeader(code int) { r.status = code; r.ResponseWriter.WriteHeader(code) }
+
+// Flush keeps SSE working through the logging wrapper.
+func (r *statusRecorder) Flush() {
+	if f, ok := r.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
 func (s *Server) logRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -184,12 +203,16 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_configuration", err.Error())
 		return
 	}
-	a, err := s.Store.CreateAgent(r.Context(), tenant(r), req.Name, req.Configuration)
+	a, created, err := s.Store.CreateAgent(r.Context(), tenant(r), req.Name, req.Configuration)
 	if err != nil {
 		s.storeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, a)
+	status := http.StatusCreated
+	if !created {
+		status = http.StatusOK
+	}
+	writeJSON(w, status, a)
 }
 
 func (s *Server) listAgents(w http.ResponseWriter, r *http.Request) {
@@ -216,15 +239,16 @@ func (s *Server) getAgent(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		AgentID uuid.UUID       `json:"agent_id"`
-		Input   json.RawMessage `json:"input"`
-		Limits  events.Limits   `json:"limits"`
+		AgentID   uuid.UUID       `json:"agent_id"`
+		AgentName string          `json:"agent_name"`
+		Input     json.RawMessage `json:"input"`
+		Limits    events.Limits   `json:"limits"`
 	}
 	if !decodeBody(w, r, &req) {
 		return
 	}
-	if req.AgentID == uuid.Nil {
-		writeError(w, http.StatusBadRequest, "invalid_request", "agent_id is required")
+	if (req.AgentID == uuid.Nil) == (req.AgentName == "") {
+		writeError(w, http.StatusBadRequest, "invalid_request", "exactly one of agent_id or agent_name is required")
 		return
 	}
 	if !isJSONObject(req.Input) {
@@ -238,7 +262,7 @@ func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	run, created, err := s.Store.CreateRun(r.Context(), tenant(r), store.CreateRunParams{
-		AgentID: req.AgentID, Input: req.Input, Limits: l,
+		AgentID: req.AgentID, AgentName: req.AgentName, Input: req.Input, Limits: l,
 		IdempotencyKey: r.Header.Get("Idempotency-Key"),
 	})
 	if err != nil {
@@ -304,6 +328,13 @@ func (s *Server) listEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
+	if strings.Contains(r.Header.Get("Accept"), "text/event-stream") {
+		if last, err := strconv.ParseInt(r.Header.Get("Last-Event-ID"), 10, 64); err == nil {
+			after = last
+		}
+		s.streamEvents(w, r, id, after)
+		return
+	}
 	evs, err := s.Store.ListEvents(r.Context(), tenant(r), id, max(after, 0), limitParam(r, 500, 1000))
 	if err != nil {
 		s.storeError(w, r, err)

@@ -54,6 +54,18 @@ type StepState struct {
 	CreatedAt      time.Time
 	StartedAt      *time.Time
 	CompletedAt    *time.Time
+	Approval       *ApprovalState
+}
+
+type ApprovalState struct {
+	ID        uuid.UUID
+	Tool      string
+	Input     json.RawMessage
+	Status    string
+	Comment   string
+	DecidedBy string
+	CreatedAt time.Time
+	DecidedAt *time.Time
 }
 
 func NewRunState(runID uuid.UUID) *RunState {
@@ -132,7 +144,9 @@ func (s *RunState) setStep(st *StepState, to domain.StepStatus) error {
 }
 
 func (s *RunState) stepFor(e Event, key string) (*StepState, error) {
-	if s.Status != domain.RunRunning {
+	// Steps change while the run executes, while it waits on a tool worker,
+	// and while it is suspended for reconciliation.
+	if s.Status != domain.RunRunning && s.Status != domain.RunWaiting && s.Status != domain.RunSuspended {
 		return nil, invalid("%s while run is %s", e.Type, s.Status)
 	}
 	st, ok := s.byKey[key]
@@ -364,6 +378,55 @@ func (s *RunState) Apply(e Event) error {
 			return err
 		}
 
+	case ApprovalRequested:
+		p, err := decode[ApprovalRequestedPayload](e)
+		if err != nil {
+			return err
+		}
+		st, err := s.stepFor(e, p.StepKey)
+		if err != nil {
+			return err
+		}
+		if st.Approval != nil {
+			return invalid("step %q already has an approval", p.StepKey)
+		}
+		if st.Status != domain.StepReady {
+			return invalid("approval requested for step %q in %s", p.StepKey, st.Status)
+		}
+		st.Approval = &ApprovalState{ID: p.ApprovalID, Tool: p.Tool, Input: p.Input, Status: ApprovalPending, CreatedAt: at}
+		s.dirty[st.Key] = struct{}{}
+
+	case ApprovalDecided:
+		p, err := decode[ApprovalDecidedPayload](e)
+		if err != nil {
+			return err
+		}
+		st, err := s.stepFor(e, p.StepKey)
+		if err != nil {
+			return err
+		}
+		if st.Approval == nil || st.Approval.ID != p.ApprovalID {
+			return invalid("unknown approval %s", p.ApprovalID)
+		}
+		if st.Approval.Status != ApprovalPending {
+			return invalid("approval %s already %s", p.ApprovalID, st.Approval.Status)
+		}
+		if p.Decision != ApprovalApproved && p.Decision != ApprovalRejected {
+			return invalid("decision must be %s or %s", ApprovalApproved, ApprovalRejected)
+		}
+		st.Approval.Status, st.Approval.Comment, st.Approval.DecidedBy, st.Approval.DecidedAt = p.Decision, p.Comment, p.DecidedBy, tp(at)
+		s.dirty[st.Key] = struct{}{}
+
+	case RunLimitsUpdated:
+		p, err := decode[RunLimitsUpdatedPayload](e)
+		if err != nil {
+			return err
+		}
+		if s.Status != domain.RunSuspended {
+			return invalid("%s while run is %s", e.Type, s.Status)
+		}
+		s.Limits = p.Limits
+
 	default:
 		return invalid("unknown event type %q", e.Type)
 	}
@@ -374,6 +437,10 @@ func (s *RunState) Apply(e Event) error {
 
 func (s *RunState) cancelOpenSteps(at time.Time) {
 	for _, st := range s.Steps {
+		if st.Approval != nil && st.Approval.Status == ApprovalPending {
+			st.Approval.Status, st.Approval.DecidedAt = ApprovalCancelled, tp(at)
+			s.dirty[st.Key] = struct{}{}
+		}
 		if !st.Status.Terminal() {
 			st.Status = domain.StepCancelled
 			st.CompletedAt = tp(at)

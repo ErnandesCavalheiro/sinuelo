@@ -1,0 +1,43 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from .tools import Tool
+
+
+@dataclass
+class Agent:
+    name: str
+    model: str  # "anthropic:claude-opus-5-5", "openai:gpt-4.1", "fake:echo"
+    instructions: str = ""
+    tools: list[Tool] = field(default_factory=list)
+    max_tokens: int | None = None
+    effort: str | None = None
+    retry: dict[str, Any] | None = None
+    # Default limits for runs of this agent; run() can override them.
+    max_steps: int | None = None
+    max_cost: float | None = None
+    max_duration_seconds: int | None = None
+    extra: dict[str, Any] = field(default_factory=dict)  # passed through to the configuration
+
+    def configuration(self) -> dict[str, Any]:
+        cfg: dict[str, Any] = {"model": self.model, **self.extra}
+        if self.instructions:
+            cfg["instructions"] = self.instructions
+        if self.tools:
+            cfg["tools"] = [t.config() for t in self.tools]
+        if self.max_tokens:
+            cfg["max_tokens"] = self.max_tokens
+        if self.effort:
+            cfg["effort"] = self.effort
+        if self.retry:
+            cfg["retry"] = self.retry
+        return cfg
+
+    def limits(self) -> dict[str, Any]:
+        out = {"max_steps": self.max_steps, "max_cost": self.max_cost, "max_duration_seconds": self.max_duration_seconds}
+        return {k: v for k, v in out.items() if v is not None}
+
+    def local_tools(self) -> dict[str, Tool]:
+        return {t.name: t for t in self.tools if t.fn is not None}

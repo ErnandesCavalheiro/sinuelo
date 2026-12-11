@@ -23,6 +23,8 @@ type ToolConfig struct {
 	Executor    tools.Executor  `json:"executor"`
 	Idempotent  bool            `json:"idempotent"` // default false: never blindly retried (D5)
 	Retry       *retry.Policy   `json:"retry,omitempty"`
+	// RequiresApproval makes a human approve each call before it runs.
+	RequiresApproval bool `json:"requires_approval,omitempty"`
 }
 
 // LLMConfig is the configuration of a model-driven agent:
@@ -68,8 +70,14 @@ func ParseLLMConfig(raw json.RawMessage) (LLMConfig, error) {
 		if json.Unmarshal(t.InputSchema, &schema) != nil || schema["type"] != "object" {
 			return c, fmt.Errorf("tool %s: input_schema must be a JSON Schema object with type \"object\"", t.Name)
 		}
-		if t.Executor.Type != "http" || !strings.HasPrefix(t.Executor.URL, "http") {
-			return c, fmt.Errorf("tool %s: executor must be {\"type\":\"http\",\"url\":...}", t.Name)
+		switch t.Executor.Type {
+		case "http":
+			if !strings.HasPrefix(t.Executor.URL, "http") {
+				return c, fmt.Errorf("tool %s: http executor needs a url", t.Name)
+			}
+		case "worker":
+		default:
+			return c, fmt.Errorf("tool %s: executor type must be \"http\" or \"worker\"", t.Name)
 		}
 	}
 	return c, nil
@@ -187,7 +195,7 @@ func (a *LLMAgent) Next(state *events.RunState) (Action, error) {
 func (a *LLMAgent) Policy(step *events.StepState) StepPolicy {
 	if step.Type == domain.StepToolCall {
 		if t, ok := a.tools[step.Name]; ok {
-			p := StepPolicy{Retry: retry.Default(), Idempotent: t.Idempotent}
+			p := StepPolicy{Retry: retry.Default(), Idempotent: t.Idempotent, RequiresApproval: t.RequiresApproval}
 			if t.Retry != nil {
 				p.Retry = *t.Retry
 			}
@@ -301,6 +309,13 @@ func (a *LLMAgent) runTool(ctx context.Context, state *events.RunState, step *ev
 	if !ok {
 		// Reported back to the model as a failed tool call.
 		return nil, nil, &StepError{Info: events.ErrorInfo{Code: "unknown_tool", Message: fmt.Sprintf("tool %q is not available", in.Tool)}}
+	}
+	if t.Executor.Type == "worker" {
+		queue := t.Executor.Queue
+		if queue == "" {
+			queue = "default"
+		}
+		return nil, nil, &Deferred{Queue: queue, Tool: in.Tool, Input: in.Input}
 	}
 	out, err := t.Executor.Execute(ctx, tools.Call{
 		RunID: state.RunID.String(), StepKey: step.Key, IdempotencyKey: step.IdempotencyKey,

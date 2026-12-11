@@ -134,14 +134,29 @@ type Agent struct {
 	CreatedAt     time.Time       `json:"created_at"`
 }
 
-// CreateAgent registers a new version of the named agent (1 if new).
-func (s *Store) CreateAgent(ctx context.Context, tenantID uuid.UUID, name string, config json.RawMessage) (Agent, error) {
+// CreateAgent registers a new version of the named agent (1 if new). If the
+// latest version already has the same configuration it is returned as is
+// (created=false), so registering on every deploy does not bump versions.
+func (s *Store) CreateAgent(ctx context.Context, tenantID uuid.UUID, name string, config json.RawMessage) (Agent, bool, error) {
 	a := Agent{ID: newID(), Name: name, Configuration: config}
+	created := false
 	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		// Serialize version assignment per (tenant, name).
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1::text || '/' || $2))`, tenantID, name); err != nil {
 			return err
 		}
+		err := tx.QueryRow(ctx, `
+			SELECT id, name, version, configuration, created_at FROM agents
+			WHERE tenant_id = $1 AND name = $2 AND configuration = $3::jsonb
+				AND version = (SELECT MAX(version) FROM agents WHERE tenant_id = $1 AND name = $2)`,
+			tenantID, name, config).Scan(&a.ID, &a.Name, &a.Version, &a.Configuration, &a.CreatedAt)
+		if err == nil {
+			return nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		created = true
 		return tx.QueryRow(ctx, `
 			INSERT INTO agents (id, tenant_id, name, version, configuration)
 			VALUES ($1, $2, $3,
@@ -149,7 +164,7 @@ func (s *Store) CreateAgent(ctx context.Context, tenantID uuid.UUID, name string
 			RETURNING version, created_at`,
 			a.ID, tenantID, name, config).Scan(&a.Version, &a.CreatedAt)
 	})
-	return a, err
+	return a, created, err
 }
 
 func (s *Store) GetAgent(ctx context.Context, tenantID, id uuid.UUID) (Agent, error) {
@@ -218,6 +233,7 @@ func scanRun(row pgx.Row) (Run, error) {
 
 type CreateRunParams struct {
 	AgentID        uuid.UUID
+	AgentName      string // alternative to AgentID: latest version of the named agent
 	Input          json.RawMessage
 	Limits         events.Limits
 	IdempotencyKey string
@@ -245,10 +261,16 @@ func (s *Store) CreateRun(ctx context.Context, tenantID uuid.UUID, p CreateRunPa
 
 		var agentVersion int
 		var snapshot json.RawMessage
-		err := tx.QueryRow(ctx, `SELECT version, configuration FROM agents WHERE tenant_id = $1 AND id = $2`,
-			tenantID, p.AgentID).Scan(&agentVersion, &snapshot)
+		var err error
+		if p.AgentName != "" {
+			err = tx.QueryRow(ctx, `SELECT id, version, configuration FROM agents WHERE tenant_id = $1 AND name = $2
+				ORDER BY version DESC LIMIT 1`, tenantID, p.AgentName).Scan(&p.AgentID, &agentVersion, &snapshot)
+		} else {
+			err = tx.QueryRow(ctx, `SELECT version, configuration FROM agents WHERE tenant_id = $1 AND id = $2`,
+				tenantID, p.AgentID).Scan(&agentVersion, &snapshot)
+		}
 		if errors.Is(err, pgx.ErrNoRows) {
-			return fmt.Errorf("agent %s: %w", p.AgentID, ErrNotFound)
+			return fmt.Errorf("agent %s%s: %w", p.AgentName, p.AgentID, ErrNotFound)
 		}
 		if err != nil {
 			return err
@@ -419,13 +441,15 @@ func writeProjection(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, st *eve
 			last_event_sequence = $9, started_at = $10, completed_at = $11,
 			available_at = CASE WHEN status <> $2 THEN COALESCE($12::timestamptz, NOW()) ELSE available_at END,
 			cancel_requested_at = CASE WHEN $13 THEN COALESCE(cancel_requested_at, NOW()) ELSE NULL END,
+			max_steps = $14, max_cost = $15, max_duration_seconds = $16,
 			lease_owner = CASE WHEN $2 = 'RUNNING' THEN lease_owner ELSE NULL END,
 			lease_expires_at = CASE WHEN $2 = 'RUNNING' THEN lease_expires_at ELSE NULL END,
 			updated_at = NOW()
 		WHERE id = $1`,
 		st.RunID, st.Status, reason, st.Output, errJSON,
 		st.StepsCompleted(), len(st.Steps), st.CostUSD,
-		st.LastSequence, st.StartedAt, st.CompletedAt, availableAt, st.CancelRequested)
+		st.LastSequence, st.StartedAt, st.CompletedAt, availableAt, st.CancelRequested,
+		st.Limits.MaxSteps, st.Limits.MaxCost, st.Limits.MaxDurationSeconds)
 	if err != nil {
 		return fmt.Errorf("update run projection: %w", err)
 	}
@@ -447,6 +471,34 @@ func writeProjection(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, st *eve
 			step.CreatedAt, step.StartedAt, step.CompletedAt)
 		if err != nil {
 			return fmt.Errorf("upsert step %s: %w", step.Key, err)
+		}
+	}
+	for _, step := range st.DirtySteps() {
+		ap := step.Approval
+		if ap == nil {
+			continue
+		}
+		var comment, by *string
+		if ap.Comment != "" {
+			comment = &ap.Comment
+		}
+		if ap.DecidedBy != "" {
+			by = &ap.DecidedBy
+		}
+		_, err := tx.Exec(ctx, `
+			INSERT INTO approvals (id, tenant_id, run_id, step_key, tool, input, status, comment, decided_by, created_at, decided_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+			ON CONFLICT (run_id, step_key) DO UPDATE SET
+				status = EXCLUDED.status, comment = EXCLUDED.comment, decided_by = EXCLUDED.decided_by, decided_at = EXCLUDED.decided_at`,
+			ap.ID, tenantID, st.RunID, step.Key, ap.Tool, ap.Input, ap.Status, comment, by, ap.CreatedAt, ap.DecidedAt)
+		if err != nil {
+			return fmt.Errorf("upsert approval %s: %w", step.Key, err)
+		}
+	}
+	if st.Status.Terminal() {
+		if _, err := tx.Exec(ctx, `UPDATE tasks SET status = 'CANCELLED', updated_at = NOW()
+			WHERE run_id = $1 AND status IN ('PENDING','RUNNING')`, st.RunID); err != nil {
+			return fmt.Errorf("cancel open tasks: %w", err)
 		}
 	}
 	st.ClearDirty()

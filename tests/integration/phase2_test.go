@@ -87,7 +87,7 @@ func (e *env) fakeAgent(steps, delayMS int) uuid.UUID {
 			"model": "fake:echo", "fake": map[string]any{"steps": steps, "step_delay_ms": delayMS},
 		},
 	}, nil, &a)
-	if code != 201 {
+	if code != 201 && code != 200 {
 		e.t.Fatalf("create agent: %d", code)
 	}
 	return a.ID

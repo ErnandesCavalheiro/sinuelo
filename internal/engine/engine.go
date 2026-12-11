@@ -5,6 +5,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -106,9 +107,64 @@ func (e *Engine) Execute(ctx context.Context, lease *store.Lease) error {
 			}
 		}
 
+		if pol := ag.Policy(step); pol.RequiresApproval {
+			var proceed bool
+			if state, proceed, err = x.checkApproval(ctx, state, step.Key); err != nil || !proceed {
+				return err
+			}
+			if state.Status != domain.RunRunning {
+				return nil
+			}
+			if st, _ := state.Step(step.Key); st.Status != domain.StepReady {
+				continue // rejected: the agent sees the failed step
+			}
+		}
+
 		if state, err = x.runStep(ctx, ag, state, step.Key); err != nil || state.Status != domain.RunRunning {
 			return err
 		}
+	}
+}
+
+// checkApproval gates a step on a human decision. proceed=false means the run
+// was suspended to wait for one.
+func (x *execution) checkApproval(ctx context.Context, state *events.RunState, key string) (*events.RunState, bool, error) {
+	step, _ := state.Step(key)
+	ap := step.Approval
+	switch {
+	case ap == nil:
+		var in struct {
+			Tool  string          `json:"tool"`
+			Input json.RawMessage `json:"input"`
+		}
+		_ = json.Unmarshal(step.Input, &in)
+		if in.Tool == "" {
+			in.Tool = step.Name
+		}
+		st, err := x.append(ctx,
+			events.MustNew(events.ApprovalRequested, events.ApprovalRequestedPayload{
+				ApprovalID: uuid.Must(uuid.NewV7()), StepKey: key, Tool: in.Tool, Input: in.Input}),
+			events.MustNew(events.RunSuspended, events.ReasonPayload{Reason: "approval_required"}))
+		if err != nil {
+			return state, false, x.interrupted(ctx, err)
+		}
+		x.log.Info("approval requested", "step_key", key)
+		return st, false, nil
+	case ap.Status == events.ApprovalApproved:
+		return state, true, nil
+	case ap.Status == events.ApprovalRejected:
+		msg := "a human rejected this action"
+		if ap.Comment != "" {
+			msg += ": " + ap.Comment
+		}
+		st, err := x.append(ctx, events.MustNew(events.StepFailed, events.StepFailedPayload{StepKey: key,
+			Error: events.ErrorInfo{Code: "approval_rejected", Message: msg}}))
+		if err != nil {
+			return state, false, x.interrupted(ctx, err)
+		}
+		return st, true, nil
+	default:
+		return state, false, fmt.Errorf("step %s approval is %s", key, ap.Status)
 	}
 }
 
@@ -127,6 +183,10 @@ func (x *execution) runStep(ctx context.Context, ag agent.Agent, state *events.R
 			// The step was cut short (lease lost, cancel, shutdown). Its outcome
 			// is unknown to the journal; recovery decides on the next claim.
 			return state, x.interrupted(ctx, err)
+		}
+		var d *agent.Deferred
+		if errors.As(err, &d) {
+			return x.dispatch(ctx, ag, state, step, d)
 		}
 		return x.stepFailed(ctx, ag, state, step, err)
 	}
@@ -174,6 +234,24 @@ func (x *execution) recoverInterrupted(ctx context.Context, ag agent.Agent, stat
 	if err != nil {
 		return state, x.interrupted(ctx, err)
 	}
+	return st, nil
+}
+
+// dispatch hands a step to tool workers and parks the run until they report.
+func (x *execution) dispatch(ctx context.Context, ag agent.Agent, state *events.RunState, step *events.StepState, d *agent.Deferred) (*events.RunState, error) {
+	pol := ag.Policy(step)
+	input := d.Input
+	if len(input) == 0 {
+		input = json.RawMessage(`{}`)
+	}
+	st, err := x.e.Store.AppendWithTask(ctx, x.lease.TenantID, x.lease.RunID, &x.lease.Token,
+		[]events.Event{events.MustNew(events.RunWaiting, events.ReasonPayload{Reason: "tool:" + step.Key})},
+		store.NewTask{StepKey: step.Key, Queue: d.Queue, Tool: d.Tool, Input: input,
+			IdempotencyKey: step.IdempotencyKey, Idempotent: pol.Idempotent, Retry: pol.Retry})
+	if err != nil {
+		return state, x.interrupted(ctx, err)
+	}
+	x.log.Info("tool dispatched to workers", "step_key", step.Key, "queue", d.Queue, "tool", d.Tool)
 	return st, nil
 }
 

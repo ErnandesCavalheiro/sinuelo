@@ -6,7 +6,7 @@ Durable runtime para agentes de IA: execuções persistentes, recuperáveis e ob
 
 - Decisões de arquitetura: [docs/decisions.md](docs/decisions.md)
 
-**Status:** Fases 1–3 concluídas: journal de eventos, state machine, API multi-tenant, workers com leases/fencing/heartbeat/recuperação, e agentes reais: Anthropic (SDK oficial) e OpenAI, tools HTTP, retries com backoff e idempotência. O agente `fake:echo` continua disponível para testes rápidos.
+**Status:** Fases 1–4 concluídas: journal de eventos, state machine, API multi-tenant, workers com leases/fencing/heartbeat/recuperação, e agentes reais: Anthropic (SDK oficial) e OpenAI, tools HTTP, retries com backoff e idempotência. Fase 4: SDK Python, tools executadas por workers Python, aprovação humana, reconciliação de steps incertos, retomada após limite e streaming de eventos (SSE). O agente `fake:echo` continua disponível para testes rápidos.
 
 ## Rodando localmente
 
@@ -56,12 +56,52 @@ O worker lê `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` (e `*_BASE_URL` opcionais).
 - Erro definitivo de tool (4xx) volta para o modelo como `tool_result` com erro; a run continua.
 - Custo por chamada vem da tabela de preços em `internal/llm` ou de `"pricing": {"input_per_mtok", "output_per_mtok"}` na configuração.
 
+## SDK Python
+
+O SDK fica em [`sdk/python`](sdk/python). Tools Python rodam no seu processo; o worker só faz HTTP de saída (long-poll), sem porta aberta.
+
+```python
+from sinuelo import Sinuelo, Agent, tool, ToolContext, PermanentToolError
+
+@tool(idempotent=True)
+async def get_customer(customer_id: str) -> dict:
+    """Busca um cliente no CRM."""
+    return {"id": customer_id, "name": "Carla"}
+
+@tool(requires_approval=True)
+async def close_account(ctx: ToolContext, customer_id: str) -> str:
+    """Encerra a conta do cliente."""
+    return "closed"  # ctx.idempotency_key é estável entre tentativas
+
+support = Agent(name="suporte", model="anthropic:claude-opus-5-5",
+                instructions="Você é o suporte.", tools=[get_customer, close_account], max_steps=15)
+
+sinuelo = Sinuelo()          # SINUELO_API_KEY / SINUELO_URL
+sinuelo.serve(support)       # registra o agente e executa as tools (bloqueante)
+```
+
+Em outro processo:
+
+```python
+run = await sinuelo.run(support, "Encerre a conta 42", idempotency_key="ticket-4821")
+async for event in run.stream(): print(event["type"])
+for a in await sinuelo.approvals.list(): await sinuelo.approvals.approve(a, by="ana")
+result = await run.wait()
+```
+
+Falhas de tool: `PermanentToolError` volta ao modelo; `NotProcessed` é retentada sempre; qualquer outra exceção é tratada como incerta (retentada só se `idempotent=True`, senão o step fica `UNKNOWN` e a run suspende até `sinuelo.runs.reconcile(...)`).
+
+Endpoints novos: `POST /v1/tasks/poll|{id}/heartbeat|{id}/complete|{id}/fail` (protocolo dos tool workers), `GET /v1/approvals`, `POST /v1/runs/{id}/approvals/{aid}`, `POST /v1/runs/{id}/steps/{key}/reconcile`, `POST /v1/runs/{id}/resume`, e `GET /v1/runs/{id}/events` com `Accept: text/event-stream`. Runs podem ser criadas por `agent_name`; registrar um agente com a mesma configuração não cria versão nova.
+
 ## Testes
 
 ```sh
 go test ./internal/...                                       # unitários
 SINUELO_TEST_DATABASE_URL=postgres://sinuelo:sinuelo@localhost:55432/sinuelo?sslmode=disable \
   go test -count=1 ./tests/integration/...                   # integração (Postgres real)
+cd sdk/python && python -m venv .venv && .venv/Scripts/pip install -e ".[dev]"
+.venv/Scripts/python -m pytest                               # SDK (unitários)
+SINUELO_E2E=1 .venv/Scripts/python -m pytest                 # SDK ponta a ponta: binário real + Anthropic falso
 ```
 
 ## Estrutura
@@ -78,5 +118,7 @@ SINUELO_TEST_DATABASE_URL=postgres://sinuelo:sinuelo@localhost:55432/sinuelo?ssl
 | `internal/retry` | backoff exponencial com jitter e `Retry-After` |
 | `internal/engine` | executa uma run com lease: recuperação de steps, loop de decisão |
 | `internal/worker` | pool, claim, heartbeat, reaper, LISTEN/NOTIFY, shutdown |
+| `internal/api` | API HTTP v1, protocolo de tasks, SSE |
+| `sdk/python` | SDK Python: `Agent`, `@tool`, `http_tool`, cliente async e tool worker |
 | `internal/api` | HTTP/JSON v1 |
 | `migrations` | SQL embutido no binário |

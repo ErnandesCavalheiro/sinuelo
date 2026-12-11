@@ -133,6 +133,17 @@ Endpoints da spec, mais estes:
 - Falhas de tool têm três classes: definitiva (4xx, volta para o modelo), não processada (429/503/conexão recusada, sempre retentável) e incerta (timeout/5xx, retentável só se `idempotent`).
 - `refusal` do modelo é falha definitiva da run. O fallback de modelo do lado do servidor da Anthropic não está ligado.
 
+## Notas de implementação (Fase 4)
+
+- **Tools em worker externo** (`executor: {"type":"worker","queue":...}`): o worker Go registra `RUN_WAITING` e cria a linha em `tasks` na mesma transação, e solta o lease da run. O tool worker reivindica a task com `SKIP LOCKED`, recebe um `fencing_token` e manda heartbeat; `complete`/`fail` só valem com o token atual. A conclusão grava `STEP_COMPLETED` + `RUN_RESUMED` e o NOTIFY acorda um worker Go.
+- **Falhas reportadas pelo tool worker** seguem D5: `permanent` volta ao modelo, `not_processed` é retentada com backoff (a task volta a `PENDING` com `available_at` futuro e um novo `STEP_STARTED` na próxima tentativa), `ambiguous` é retentada só se a tool for idempotente; senão `STEP_UNKNOWN` + `RUN_SUSPENDED reconciliation_required`. Um tool worker que para de mandar heartbeat conta como `ambiguous` (reaper).
+- **Aprovação**: tool com `requires_approval` gera `APPROVAL_REQUESTED` + `RUN_SUSPENDED approval_required` antes de rodar. A decisão (`APPROVAL_DECIDED` + `RUN_RESUMED`) é um evento do journal; a tabela `approvals` é projeção. Rejeição vira `STEP_FAILED approval_rejected` e o modelo recebe o motivo.
+- **Reconciliação**: `completed` (com output), `failed` ou `retry` para steps `UNKNOWN`; a run só volta quando não sobra nenhum.
+- **Resume** vale só para runs suspensas por limite; aceita limites novos (`RUN_LIMITS_UPDATED`).
+- **SSE**: polling interno de 250 ms sobre o journal, `id` = sequência (retomada com `Last-Event-ID`), fecha quando a run termina.
+- **Registro de agente idempotente**: mesma configuração que a última versão devolve essa versão (200), para `serve()` poder registrar a cada deploy.
+- Ainda não feito: tool `sleep`/timers definidos pelo usuário, e `asyncio` sync wrappers no SDK.
+
 ## Pendências (decidir nos testes)
 - Política padrão para LLM incerto (repetir vs. suspender).
 - Fazer ou não streaming de tokens do LLM via SSE no MVP.

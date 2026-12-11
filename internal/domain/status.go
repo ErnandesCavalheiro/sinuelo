@@ -59,7 +59,7 @@ const (
 
 var stepTransitions = map[StepStatus][]StepStatus{
 	StepPending:  {StepReady, StepRunning, StepCancelled},
-	StepReady:    {StepRunning, StepCancelled},
+	StepReady:    {StepRunning, StepFailed, StepCancelled}, // FAILED: approval rejected
 	StepRunning:  {StepReady, StepRetrying, StepCompleted, StepFailed, StepUnknown, StepCancelled},
 	StepRetrying: {StepReady, StepRunning, StepFailed, StepCancelled},
 	StepUnknown:  {StepReady, StepCompleted, StepFailed, StepCancelled},

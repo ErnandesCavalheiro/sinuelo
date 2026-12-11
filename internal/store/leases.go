@@ -98,8 +98,9 @@ func (s *Store) ReleaseRun(ctx context.Context, l *Lease, reason string) error {
 
 // RecoverStats reports what one reaper pass did.
 type RecoverStats struct {
-	Recovered int
-	Resumed   int
+	Recovered    int
+	Resumed      int
+	TasksExpired int
 }
 
 // Reap returns runs with expired leases to the queue (bumping their fencing
@@ -170,7 +171,8 @@ func (s *Store) Reap(ctx context.Context, batch int) (RecoverStats, error) {
 			}
 			stats.Resumed++
 		}
-		return nil
+		stats.TasksExpired, err = reapTasks(ctx, tx, batch)
+		return err
 	})
 	return stats, err
 }

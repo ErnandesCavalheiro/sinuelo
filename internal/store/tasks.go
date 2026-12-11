@@ -38,8 +38,9 @@ func (s *Store) AppendWithTask(ctx context.Context, tenantID, runID uuid.UUID, f
 		}
 		policy, _ := json.Marshal(t.Retry)
 		_, err = tx.Exec(ctx, `
-			INSERT INTO tasks (id, tenant_id, run_id, step_key, queue, tool, input, idempotency_key, idempotent, retry_policy, status)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'PENDING')`,
+			INSERT INTO tasks (id, tenant_id, run_id, step_key, queue, tool, input, idempotency_key, idempotent, retry_policy, status, agent)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'PENDING',
+				(SELECT a.name FROM runs r JOIN agents a ON a.id = r.agent_id WHERE r.id = $3))`,
 			newID(), tenantID, runID, t.StepKey, t.Queue, t.Tool, t.Input, t.IdempotencyKey, t.Idempotent, policy)
 		return err
 	})
@@ -50,6 +51,7 @@ func (s *Store) AppendWithTask(ctx context.Context, tenantID, runID uuid.UUID, f
 type Task struct {
 	ID             uuid.UUID       `json:"id"`
 	RunID          uuid.UUID       `json:"run_id"`
+	Agent          string          `json:"agent"`
 	StepKey        string          `json:"step_key"`
 	Queue          string          `json:"queue"`
 	Tool           string          `json:"tool"`
@@ -60,20 +62,32 @@ type Task struct {
 	LeaseExpiresAt time.Time       `json:"lease_expires_at"`
 }
 
-// ClaimTask leases the oldest due task for one of the given tools.
-func (s *Store) ClaimTask(ctx context.Context, tenantID uuid.UUID, workerID string, queues, tools []string, leaseFor time.Duration) (*Task, error) {
+// AgentTool is one tool of one agent that a tool worker can run.
+type AgentTool struct {
+	Agent string `json:"agent"`
+	Tool  string `json:"tool"`
+}
+
+// ClaimTask leases the oldest due task for one of the (agent, tool) pairs
+// the worker serves. Tool names alone are not enough: two agents may each
+// have a tool called `close_account` with different code.
+func (s *Store) ClaimTask(ctx context.Context, tenantID uuid.UUID, workerID string, queues []string, serves []AgentTool, leaseFor time.Duration) (*Task, error) {
+	agents, tools := make([]string, len(serves)), make([]string, len(serves))
+	for i, at := range serves {
+		agents[i], tools[i] = at.Agent, at.Tool
+	}
 	var task *Task
 	err := s.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		var t Task
 		var needsStart bool
 		err := tx.QueryRow(ctx, `
-			SELECT id, run_id, step_key, queue, tool, input, idempotency_key, attempt, needs_start FROM tasks
+			SELECT id, run_id, agent, step_key, queue, tool, input, idempotency_key, attempt, needs_start FROM tasks
 			WHERE tenant_id = $1 AND status = 'PENDING' AND available_at <= NOW()
-				AND queue = ANY($2) AND tool = ANY($3)
+				AND queue = ANY($2) AND (agent, tool) IN (SELECT * FROM unnest($3::text[], $4::text[]))
 			ORDER BY available_at, id
 			FOR UPDATE SKIP LOCKED
-			LIMIT 1`, tenantID, queues, tools).
-			Scan(&t.ID, &t.RunID, &t.StepKey, &t.Queue, &t.Tool, &t.Input, &t.IdempotencyKey, &t.Attempt, &needsStart)
+			LIMIT 1`, tenantID, queues, agents, tools).
+			Scan(&t.ID, &t.RunID, &t.Agent, &t.StepKey, &t.Queue, &t.Tool, &t.Input, &t.IdempotencyKey, &t.Attempt, &needsStart)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}

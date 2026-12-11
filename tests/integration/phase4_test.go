@@ -34,7 +34,7 @@ func workerTool(name string, idempotent bool, extra map[string]any) map[string]a
 func (e *env) poll(tools ...string) *store.Task {
 	e.t.Helper()
 	var task store.Task
-	code := e.do("POST", "/v1/tasks/poll", map[string]any{"worker_id": "py-1", "tools": tools, "wait_seconds": 5}, nil, &task)
+	code := e.do("POST", "/v1/tasks/poll", map[string]any{"worker_id": "py-1", "serves": map[string][]string{"llm": tools}, "wait_seconds": 5}, nil, &task)
 	if code == http.StatusNoContent {
 		return nil
 	}
@@ -306,5 +306,39 @@ func TestSleepToolParksRunWithoutLease(t *testing.T) {
 	e.waitStatus(runID, domain.RunCompleted, 15*time.Second)
 	if time.Since(start) < time.Second || !strings.Contains(model.body(1), "slept_until") {
 		t.Fatalf("woke too early (%s) or no result: %s", time.Since(start), model.body(1))
+	}
+}
+
+// Two agents both have a tool named close_account, with different code. A
+// worker serving one agent's tool must never receive the other's calls.
+func TestWorkerTasksAreRoutedByAgent(t *testing.T) {
+	drainQueue(t)
+	e := newEnv(t)
+	model := newScripted(t, anthropicToolUse("toolu_c", "close_account", `{"id":"42"}`))
+	startLLMWorker(t, model.URL, "")
+	var other store.Agent
+	if code := e.do("POST", "/v1/agents", map[string]any{"name": "closer", "configuration": map[string]any{
+		"model": "anthropic:claude-opus-5-5", "tools": []any{workerTool("close_account", false, nil)}}}, nil, &other); code != 201 {
+		t.Fatalf("create agent: %d", code)
+	}
+	runID := e.startRun(other.ID)
+
+	var task store.Task
+	poll := func(agent string, out any) int {
+		return e.do("POST", "/v1/tasks/poll", map[string]any{"worker_id": "py-" + agent,
+			"serves": map[string][]string{agent: {"close_account"}}, "wait_seconds": 2}, nil, out)
+	}
+	if code := poll("support", nil); code != http.StatusNoContent {
+		t.Fatalf("a worker for agent support got closer's task: %d %+v", code, task)
+	}
+	if code := poll("closer", &task); code != 200 || task.RunID != runID || task.Agent != "closer" {
+		t.Fatalf("closer's worker: %d %+v", code, task)
+	}
+
+	// The old request shape is refused with a message that says what changed.
+	var body map[string]map[string]string
+	code := e.do("POST", "/v1/tasks/poll", map[string]any{"worker_id": "old", "tools": []string{"close_account"}}, nil, &body)
+	if code != 400 || !strings.Contains(body["error"]["message"], "serves") {
+		t.Fatalf("legacy poll: %d %v", code, body)
 	}
 }

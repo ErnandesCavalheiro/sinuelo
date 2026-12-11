@@ -35,7 +35,7 @@ func toolWorker(api, key, effectsURL, id string) {
 	sem := make(chan struct{}, 8)
 	for {
 		sem <- struct{}{}
-		res, raw, err := post("/v1/tasks/poll", map[string]any{"worker_id": id, "tools": []string{"ship", "fetch"}, "wait_seconds": 10})
+		res, raw, err := post("/v1/tasks/poll", map[string]any{"worker_id": id, "serves": map[string][]string{"chaos": {"ship", "fetch"}}, "wait_seconds": 10})
 		if err != nil || res.StatusCode >= 300 {
 			<-sem
 			if err == nil && res.StatusCode != 204 {

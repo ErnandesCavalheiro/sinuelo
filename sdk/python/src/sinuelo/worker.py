@@ -32,9 +32,12 @@ class ToolWorker:
         self.client, self.agents, self.concurrency, self.register = client, agents, concurrency, register
         self.worker_id = worker_id or f"py-{socket.gethostname()}-{os.getpid()}-{uuid.uuid4().hex[:6]}"
         self.heartbeat_interval = heartbeat_interval
-        self.tools: dict[str, Tool] = {}
+        # Tasks are routed by (agent, tool): two agents may share a tool name
+        # with different code, and each call must reach the right one.
+        self.tools: dict[tuple[str, str], Tool] = {}
         for a in agents:
-            self.tools.update(a.local_tools())
+            for name, t in a.local_tools().items():
+                self.tools[(a.name, name)] = t
         self.queues = sorted({t.queue for t in self.tools.values()}) or ["default"]
         self._stop = asyncio.Event()
 
@@ -86,7 +89,7 @@ class ToolWorker:
 
     def _banner(self, versions: dict[str, Any]) -> None:
         agents = ", ".join(f"{a.name} v{versions[a.name]}" if versions.get(a.name) else a.name for a in self.agents)
-        tools = ", ".join(sorted(self.tools)) or "none"
+        tools = ", ".join(sorted({name for _, name in self.tools})) or "none"
         plain = {"extra": {"plain": True}}
         log.info("sinuelo tool worker · %s", self.worker_id, **plain)
         log.info("", **plain)
@@ -97,6 +100,12 @@ class ToolWorker:
         log.info("  Ctrl+C stops after the calls in flight finish.", **plain)
         log.info("", **plain)
 
+    def _serves(self) -> dict[str, list[str]]:
+        serves: dict[str, list[str]] = {}
+        for agent, name in self.tools:
+            serves.setdefault(agent, []).append(name)
+        return serves
+
     async def _sleep(self, s: float) -> None:
         try:
             await asyncio.wait_for(self._stop.wait(), timeout=s)
@@ -106,7 +115,7 @@ class ToolWorker:
     async def _poll(self, http: httpx.AsyncClient) -> dict[str, Any] | None:
         stop = asyncio.create_task(self._stop.wait())
         req = asyncio.create_task(http.post("/v1/tasks/poll", timeout=40, json={
-            "worker_id": self.worker_id, "queues": self.queues, "tools": list(self.tools), "wait_seconds": 20}))
+            "worker_id": self.worker_id, "queues": self.queues, "serves": self._serves(), "wait_seconds": 20}))
         done, _ = await asyncio.wait({stop, req}, return_when=asyncio.FIRST_COMPLETED)
         if req not in done:
             req.cancel()
@@ -121,7 +130,7 @@ class ToolWorker:
 
     async def _execute(self, task: dict[str, Any]) -> None:
         tid, token = task["id"], task["fencing_token"]
-        tool = self.tools[task["tool"]]
+        tool = self.tools[(task["agent"], task["tool"])]
         ctx = ToolContext(run_id=task["run_id"], step_key=task["step_key"], idempotency_key=task["idempotency_key"],
                           attempt=task["attempt"], task_id=tid)
         lost = asyncio.Event()

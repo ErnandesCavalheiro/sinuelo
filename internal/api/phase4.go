@@ -176,16 +176,28 @@ func (s *Server) taskLease() time.Duration {
 
 func (s *Server) pollTask(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		WorkerID    string   `json:"worker_id"`
-		Queues      []string `json:"queues"`
-		Tools       []string `json:"tools"`
-		WaitSeconds int      `json:"wait_seconds"`
+		WorkerID    string              `json:"worker_id"`
+		Queues      []string            `json:"queues"`
+		Serves      map[string][]string `json:"serves"` // agent name -> its tools this worker runs
+		Tools       []string            `json:"tools"`
+		WaitSeconds int                 `json:"wait_seconds"`
 	}
 	if !decodeBody(w, r, &req) {
 		return
 	}
-	if req.WorkerID == "" || len(req.Tools) == 0 {
-		writeError(w, http.StatusBadRequest, "invalid_request", "worker_id and tools are required")
+	if len(req.Tools) > 0 && len(req.Serves) == 0 {
+		writeError(w, http.StatusBadRequest, "invalid_request",
+			`"tools" was replaced by "serves": {"<agent>": ["<tool>", ...]}; tasks are routed by agent and tool`)
+		return
+	}
+	var serves []store.AgentTool
+	for agent, tools := range req.Serves {
+		for _, t := range tools {
+			serves = append(serves, store.AgentTool{Agent: agent, Tool: t})
+		}
+	}
+	if req.WorkerID == "" || len(serves) == 0 {
+		writeError(w, http.StatusBadRequest, "invalid_request", `worker_id and serves ({"<agent>": ["<tool>"]}) are required`)
 		return
 	}
 	if len(req.Queues) == 0 {
@@ -194,7 +206,7 @@ func (s *Server) pollTask(w http.ResponseWriter, r *http.Request) {
 	wait := time.Duration(min(max(req.WaitSeconds, 0), 30)) * time.Second
 	deadline := time.Now().Add(wait)
 	for {
-		task, err := s.Store.ClaimTask(r.Context(), tenant(r), req.WorkerID, req.Queues, req.Tools, s.taskLease())
+		task, err := s.Store.ClaimTask(r.Context(), tenant(r), req.WorkerID, req.Queues, serves, s.taskLease())
 		if err != nil {
 			if r.Context().Err() != nil {
 				return

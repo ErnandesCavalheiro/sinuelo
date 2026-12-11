@@ -229,7 +229,7 @@ function ReconcileCard({ run, step, onDone }: { run: Run; step: Step; onDone: ()
         The call to <strong>{step.name}</strong> was interrupted (timeout or crash), so it may or may not have taken effect. It is not safe to repeat
         blindly, so Sinuelo stopped. Check the system it talks to, then say what happened.
       </p>
-      <div className="what"><div className="label" style={{ marginTop: 0 }}>The call was</div><Json value={step.input} /><div className="dim" style={{ fontSize: 12.5, marginTop: 6 }}>Idempotency key <span className="mono">{step.idempotency_key}</span></div></div>
+      <div className="what"><div className="label" style={{ marginTop: 0 }}>The call was</div><Json value={toolArgs(step.input)} /><div className="dim" style={{ fontSize: 12.5, marginTop: 6 }}>Idempotency key <span className="mono">{step.idempotency_key}</span></div></div>
       <div className="chips" style={{ marginBottom: 10 }}>
         <button className={`chip ${choice === "completed" ? "on" : ""}`} onClick={() => setChoice("completed")}>It happened</button>
         <button className={`chip ${choice === "failed" ? "on" : ""}`} onClick={() => setChoice("failed")}>It did not; don't retry</button>

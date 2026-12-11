@@ -175,6 +175,9 @@ Endpoints da spec, mais estes:
 - **Linguagem da UI**: estados com nomes do que significam para quem opera (`SUSPENDED` vira "Needs you", `PENDING` vira "Queued"), uma frase sobre o que a run está fazendo agora, e as ações no lugar onde a decisão é necessária. O journal bruto continua a um clique para quem quer a verdade completa.
 - **Relógio do banco**: a UI expôs runs com duração negativa. O Postgres (no Docker) estava 3 s à frente do Windows, e o runtime misturava relógios: `created_at` vinha do banco, eventos e prazos de sleep/retry do host. Agora horários do journal e prazos usam `clock_timestamp()` do banco, o único relógio que todos os processos compartilham; antes, um worker com relógio atrasado acordava sleeps antes da hora (o teste de sleep pegou isso).
 
+- **Modelo roteirizado (`script:`)**: os exemplos precisam rodar sem chave e sem custo, mas mostrando tools, aprovações e quedas de verdade; o `fake:echo` não chama tools. O roteiro vive na configuração do agente (então faz parte da versão) e a resposta depende só da conversa no journal, então o replay é exato.
+- **Ids curtos em todo lugar**: CLI, UI e agora `runs.get` dos SDKs aceitam o id curto; `approvals approve/reject` aceita o id da run, que é o que o usuário tem em mãos.
+
 ## Pendências (decidir nos testes)
 - Política padrão para LLM incerto (repetir vs. suspender).
 - Fazer ou não streaming de tokens do LLM via SSE no MVP.

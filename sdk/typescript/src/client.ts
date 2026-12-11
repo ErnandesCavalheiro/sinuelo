@@ -318,7 +318,17 @@ export class Sinuelo {
 export class Runs {
   constructor(private readonly c: Sinuelo) {}
 
+  /** A run by its id, or by the short id the CLI and UI show (like git). */
   async get(runId: string): Promise<Run> {
+    if (runId.replace(/-/g, "").length < 32) {
+      const found = (await this.c.request<{ data: RunData[] }>("GET", `/v1/runs?id=${encodeURIComponent(runId)}&limit=2`)).data;
+      if (found.length !== 1) {
+        const err = new NotFound(404, "not_found", `${found.length || "no"} runs match "${runId}"`);
+        err.hint = found.length ? "use more characters of the id" : "`sinuelo runs list` shows recent runs";
+        throw err;
+      }
+      return new Run(this.c, found[0]!);
+    }
     return new Run(this.c, await this.c.request<RunData>("GET", `/v1/runs/${runId}`));
   }
 

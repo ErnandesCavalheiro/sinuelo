@@ -39,6 +39,7 @@ func init() {
 		help: `Subcommands
   list                 pending approvals     --all  --run ID  --json
   approve <id>         let the tool call run         --comment TEXT  --by NAME
+                       <id> is the approval's or its run's
   reject <id>          refuse it; the model is told  --comment TEXT  --by NAME`,
 		run: approvalsCmd})
 	register(&command{name: "reconcile", group: "Operate", args: "<run> <step> completed|failed|retry",
@@ -435,8 +436,8 @@ func tailRun(u *ui, c *client, run store.Run, verbose bool) error {
 
 func approvalsCmd(args []string) error {
 	u := newUI()
-	if len(args) == 0 {
-		args = []string{"list"}
+	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+		args = append([]string{"list"}, args...) // `sinuelo approvals --json` lists
 	}
 	sub, args := args[0], args[1:]
 	o, fs, parse := addOpFlags(u, "approvals")
@@ -487,7 +488,7 @@ func approvalsCmd(args []string) error {
 			return err
 		}
 		if len(pos) != 1 {
-			return userError{msg: "usage: sinuelo approvals " + sub + " <id>", hints: []string{"see ids with: sinuelo approvals list"}}
+			return userError{msg: "usage: sinuelo approvals " + sub + " <id>  (an approval id, or the id of its run)", hints: []string{"see ids with: sinuelo approvals list"}}
 		}
 		var resp struct{ Data []store.Approval }
 		if err := c.do(ctx, "GET", "/v1/approvals?status=pending&limit=200", nil, &resp); err != nil {
@@ -499,6 +500,15 @@ func approvalsCmd(args []string) error {
 			full := strings.ReplaceAll(a.ID.String(), "-", "")
 			if strings.HasPrefix(logx.ShortID(full), want) || strings.HasPrefix(full, want) || strings.HasSuffix(full, want) {
 				match = append(match, a)
+			}
+		}
+		if len(match) == 0 {
+			// A run id works too: the run's pending approval is the one meant.
+			for _, a := range resp.Data {
+				full := strings.ReplaceAll(a.RunID.String(), "-", "")
+				if strings.HasPrefix(logx.ShortID(full), want) || strings.HasPrefix(full, want) || strings.HasSuffix(full, want) {
+					match = append(match, a)
+				}
 			}
 		}
 		switch len(match) {

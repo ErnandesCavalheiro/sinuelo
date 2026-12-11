@@ -17,9 +17,10 @@ from .errors import (
     ToolError,
 )
 from .tools import Tool, ToolContext, http_tool, sleep_tool, tool
+from .worker import ToolWorker
 
 __all__ = [
     "Agent", "ApiError", "ConfigError", "Conflict", "ConnectionFailed", "LeaseLost", "NotFound",
     "Unauthorized", "Unavailable", "NotProcessed", "PermanentToolError", "Run", "RunResult",
-    "Sinuelo", "SinueloError", "Tool", "ToolContext", "ToolError", "http_tool", "sleep_tool", "tool",
+    "Sinuelo", "SinueloError", "Tool", "ToolContext", "ToolError", "ToolWorker", "http_tool", "sleep_tool", "tool",
 ]

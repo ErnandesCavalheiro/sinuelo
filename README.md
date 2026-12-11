@@ -68,6 +68,12 @@ curl -X POST localhost:8090/v1/runs -H "Authorization: Bearer $KEY" \
   -d '{"agent_name":"demo","input":{"message":"oi"}}'
 ```
 
+## Exemplos
+
+[`examples/`](examples/README.md) tem programas curtos que mostram cada garantia, a maioria sem chave de modelo: aprovação humana, pagamento que sobrevive a quedas sem cobrar duas vezes, reconciliação de uma chamada incerta, um pipeline que dorme com tudo desligado e um agente com tools em Python e TypeScript.
+
+Eles usam o modelo roteirizado `script:<nome>`: a configuração do agente traz `"script": [...]`, uma lista de respostas (texto e chamadas de tool, com `{{message}}` e `{{result}}`), e a N-ésima chamada ao modelo recebe a N-ésima resposta. O resto é o runtime de verdade. Serve também para testes e demos sem custo.
+
 ## Agente com LLM e tools
 
 O worker lê `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` (e `*_BASE_URL` opcionais).

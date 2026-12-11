@@ -9,13 +9,19 @@ sinuelo dev
 
 `sinuelo dev` creates a local tenant and saves its API key to `.sinuelo/dev.json`. Both the SDK and the CLI find that file, so the examples need no configuration.
 
+Most examples need no model key: their agents use `model="script:..."`, a scripted model that replays a fixed list of replies (tool calls included). Everything else is real: the journal, the workers, the tools, the crashes. Swap in `anthropic:claude-opus-5-5` and drop the `script` to run them against a real model.
+
 | Example | Needs | Shows |
 |---|---|---|
 | [hello](hello/hello.py) | nothing | a run that survives the server being killed |
-| [support](support/support.py) | `ANTHROPIC_API_KEY` | Python tools, an approval, a worker that can crash |
+| [refund](refund/refund.py) | nothing | a tool that needs a person's OK; approve or reject in the UI or CLI |
+| [payments](payments/payments.py) | nothing | crashes mid-payment: an idempotent charge is retried without charging twice; a wire with no idempotency key waits for a person to say what happened |
+| [pipeline](pipeline/pipeline.py) | nothing | a run that sleeps; stop everything during the sleep and it still wakes on time |
+| [polyglot](polyglot/onboarding.py) | Node 20+ | one agent with Python and TypeScript tools, each served by its own process |
+| [support](support/support.py) | `ANTHROPIC_API_KEY` | a real model with Python tools and an approval |
 | [support-ts](support-ts/support.ts) | `ANTHROPIC_API_KEY`, Node 20+ | the same agent with TypeScript tools (`npm install && npm start` here) |
 
-While they run:
+While they run, open the web UI at http://localhost:8090, or:
 
 ```sh
 sinuelo runs list            # what is happening

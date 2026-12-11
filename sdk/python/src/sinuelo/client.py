@@ -115,6 +115,14 @@ class Runs:
         self._c = client
 
     async def get(self, run_id: str) -> Run:
+        """A run by its id, or by the short id the CLI and UI show (like git)."""
+        if len(run_id.replace("-", "")) < 32:
+            found = (await self._c._request("GET", "/v1/runs", params={"id": run_id, "limit": 2}))["data"]
+            if len(found) != 1:
+                err = NotFound(404, "not_found", f"{len(found) or 'no'} runs match {run_id!r}")
+                err.hint = "use more characters of the id" if found else "`sinuelo runs list` shows recent runs"
+                raise err
+            return Run(self._c, found[0])
         return Run(self._c, await self._c._request("GET", f"/v1/runs/{run_id}"))
 
     async def reconcile(self, run_id: str, step: str, outcome: str, output: Any = None, message: str = "") -> Run:

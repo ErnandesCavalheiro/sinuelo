@@ -43,6 +43,8 @@ type LLMConfig struct {
 	Tools        []ToolConfig  `json:"tools"`
 	Retry        *retry.Policy `json:"retry,omitempty"`
 	Pricing      *llm.Price    `json:"pricing,omitempty"`
+	// Script holds the replies of a "script:<name>" model (see llm.Script).
+	Script []llm.ScriptReply `json:"script,omitempty"`
 }
 
 var toolName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
@@ -55,6 +57,9 @@ func ParseLLMConfig(raw json.RawMessage) (LLMConfig, error) {
 	provider, model, ok := strings.Cut(c.Model, ":")
 	if !ok || provider == "" || model == "" {
 		return c, fmt.Errorf(`model must be "provider:model", got %q`, c.Model)
+	}
+	if provider == "script" && len(c.Script) == 0 {
+		return c, fmt.Errorf(`model %q needs a "script": a list of replies like {"text": "...", "tool_calls": [{"name": "...", "input": {...}}]}`, c.Model)
 	}
 	switch c.Effort {
 	case "", "low", "medium", "high", "xhigh", "max":
@@ -140,11 +145,21 @@ func LLMFactory(p llm.Provider) Factory {
 
 // Registry with the fake agent and one LLM agent per provider.
 func NewRegistry(providers ...llm.Provider) Registry {
-	r := Registry{"fake": NewFake}
+	r := Registry{"fake": NewFake, "script": scriptFactory}
 	for _, p := range providers {
 		r[p.Name()] = LLMFactory(p)
 	}
 	return r
+}
+
+// scriptFactory builds an LLM agent whose model is the script in its own
+// configuration: the full agent loop, with no provider behind it.
+func scriptFactory(raw json.RawMessage) (Agent, error) {
+	cfg, err := ParseLLMConfig(raw)
+	if err != nil {
+		return nil, err
+	}
+	return LLMFactory(&llm.Script{Replies: cfg.Script})(raw)
 }
 
 type toolStepInput struct {

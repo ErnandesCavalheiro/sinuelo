@@ -45,6 +45,9 @@ type LLMConfig struct {
 	Pricing      *llm.Price    `json:"pricing,omitempty"`
 	// Script holds the replies of a "script:<name>" model (see llm.Script).
 	Script []llm.ScriptReply `json:"script,omitempty"`
+	// Conversation keeps the run open after each reply, waiting for the
+	// next message (POST /v1/runs/{id}/messages) until it is ended.
+	Conversation bool `json:"conversation,omitempty"`
 }
 
 var toolName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
@@ -217,6 +220,14 @@ func (a *LLMAgent) Next(state *events.RunState) (Action, error) {
 	if len(resp.ToolCalls) > 0 {
 		return Action{Kind: ActionStep, Step: StepSpec{Key: fmt.Sprintf("llm:%d", n+1), Type: domain.StepLLMCall, Name: a.model}}, nil
 	}
+	if a.cfg.Conversation {
+		if messagesAfter(state, n) != "" {
+			return Action{Kind: ActionStep, Step: StepSpec{Key: fmt.Sprintf("llm:%d", n+1), Type: domain.StepLLMCall, Name: a.model}}, nil
+		}
+		if !state.ConversationEnded {
+			return Action{Kind: ActionAwaitMessage, Reply: &events.AgentRepliedPayload{StepKey: last.Key, Text: resp.Text}}, nil
+		}
+	}
 	out, _ := json.Marshal(map[string]any{"text": resp.Text, "stop_reason": resp.StopReason})
 	return Action{Kind: ActionComplete, Output: out}, nil
 }
@@ -260,6 +271,10 @@ func (a *LLMAgent) conversation(state *events.RunState, upTo *events.StepState) 
 		}
 		turns = append(turns, llm.Turn{Role: llm.TurnAssistant, Native: resp.Native})
 		if len(resp.ToolCalls) == 0 {
+			// In a conversation, the user's next message follows the reply.
+			if text := messagesAfter(state, i+1); text != "" {
+				turns = append(turns, llm.Turn{Role: llm.TurnUser, Text: text})
+			}
 			continue
 		}
 		results := make([]llm.ToolResult, 0, len(resp.ToolCalls))
@@ -281,6 +296,18 @@ func (a *LLMAgent) conversation(state *events.RunState, upTo *events.StepState) 
 		turns = append(turns, llm.Turn{Role: llm.TurnToolResults, Results: results})
 	}
 	return turns, nil
+}
+
+// messagesAfter joins the messages that arrived after the reply of the
+// n-th model call (normally one; several are sent as one turn).
+func messagesAfter(state *events.RunState, n int) string {
+	var parts []string
+	for _, m := range state.Messages {
+		if m.AfterLLM == n {
+			parts = append(parts, m.Text)
+		}
+	}
+	return strings.Join(parts, "\n\n")
 }
 
 func userText(input json.RawMessage) string {

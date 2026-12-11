@@ -19,6 +19,8 @@ class Agent:
     max_steps: int | None = None
     max_cost: float | None = None
     max_duration_seconds: int | None = None
+    # Keep each run open after a reply: send more with run.send(), end with run.end().
+    conversation: bool = False
     extra: dict[str, Any] = field(default_factory=dict)  # passed through to the configuration
 
     def configuration(self) -> dict[str, Any]:
@@ -33,6 +35,8 @@ class Agent:
             cfg["effort"] = self.effort
         if self.retry:
             cfg["retry"] = self.retry
+        if self.conversation:
+            cfg["conversation"] = True
         return cfg
 
     def limits(self) -> dict[str, Any]:

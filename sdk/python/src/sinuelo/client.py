@@ -103,6 +103,37 @@ class Run:
         self.data = await self._client._request("POST", f"/v1/runs/{self.id}/resume", json=body)
         return self
 
+    # ---- Conversations (agents with conversation=True) ----
+
+    @property
+    def awaiting_message(self) -> bool:
+        return self.status == "WAITING" and self.data.get("suspend_reason") == "message"
+
+    async def reply(self, poll_interval: float = 0.5, timeout: float | None = None) -> str | None:
+        """Wait for the agent's reply: until it waits for the next message or
+        the run ends. A run SUSPENDED for an approval keeps waiting."""
+        loop = asyncio.get_running_loop()
+        deadline = None if timeout is None else loop.time() + timeout
+        while True:
+            await self.refresh()
+            if self.awaiting_message or self.status in TERMINAL:
+                out = self.data.get("output")
+                return out.get("text") if isinstance(out, dict) else None
+            if deadline is not None and loop.time() >= deadline:
+                raise TimeoutError(f"run {self.id} still {self.status}")
+            await asyncio.sleep(poll_interval)
+
+    async def send(self, message: str, *, by: str = "") -> "Run":
+        """Send the next message. Call it after reply(): the agent must be waiting."""
+        self.data = await self._client._request("POST", f"/v1/runs/{self.id}/messages",
+                                                json={"message": message, "from": by})
+        return self
+
+    async def end(self) -> "Run":
+        """End the conversation: the run completes after the current reply."""
+        self.data = await self._client._request("POST", f"/v1/runs/{self.id}/end")
+        return self
+
     async def events(self, after: int = 0) -> list[dict[str, Any]]:
         return (await self._client._request("GET", f"/v1/runs/{self.id}/events", params={"after": after}))["data"]
 

@@ -26,6 +26,10 @@ type RunState struct {
 	Error           *ErrorInfo
 	Limits          Limits
 	SuspendReason   string
+	// Messages sent after the first one (the run's input), in order.
+	Messages []Message
+	// ConversationEnded: complete after the current reply instead of waiting.
+	ConversationEnded bool
 	WaitUntil       *time.Time
 	CancelRequested bool
 	CostUSD         float64
@@ -37,6 +41,15 @@ type RunState struct {
 	Steps []*StepState
 	byKey map[string]*StepState
 	dirty map[string]struct{}
+}
+
+// Message is a user message of a conversation. AfterLLM is how many model
+// calls had been made when it arrived: it follows that call's reply.
+type Message struct {
+	Text     string
+	From     string
+	AfterLLM int
+	At       time.Time
 }
 
 type StepState struct {
@@ -426,6 +439,35 @@ func (s *RunState) Apply(e Event) error {
 			return invalid("%s while run is %s", e.Type, s.Status)
 		}
 		s.Limits = p.Limits
+
+	case AgentReplied:
+		p, err := decode[AgentRepliedPayload](e)
+		if err != nil {
+			return err
+		}
+		s.Output, _ = json.Marshal(map[string]string{"text": p.Text})
+
+	case MessageReceived:
+		p, err := decode[MessageReceivedPayload](e)
+		if err != nil {
+			return err
+		}
+		if s.Status != domain.RunWaiting || s.SuspendReason != WaitingForMessage {
+			return invalid("%s while run is %s (%s)", e.Type, s.Status, s.SuspendReason)
+		}
+		if s.ConversationEnded {
+			return invalid("%s after the conversation ended", e.Type)
+		}
+		llm := 0
+		for _, st := range s.Steps {
+			if st.Type == domain.StepLLMCall {
+				llm++
+			}
+		}
+		s.Messages = append(s.Messages, Message{Text: p.Text, From: p.From, AfterLLM: llm, At: at})
+
+	case ConversationEnded:
+		s.ConversationEnded = true
 
 	default:
 		return invalid("unknown event type %q", e.Type)

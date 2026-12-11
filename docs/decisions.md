@@ -209,6 +209,14 @@ The spec's endpoints, plus these:
 - **Scripted model (`script:`):** the examples must run with no key and no cost while still showing real tools, approvals and crashes, and `fake:echo` does not call tools. The script lives in the agent's configuration, so it is part of the version. The reply depends only on the conversation in the journal, so replay is exact.
 - **Short ids everywhere:** the CLI, the UI and now the SDKs' `runs.get` accept the short id. `approvals approve/reject` accepts the run id, which is the id the user has at hand.
 
+## Conversations
+
+- **One run per conversation, opt-in per agent.** `"conversation": true` turns "reply and complete" into "reply and wait". A conversation needs everything a run already has (approvals, crashes, limits, cost), so a new kind of object would duplicate all of it.
+- **Waiting is `RUN_WAITING` with reason `message` and no deadline,** like a tool wait: the reaper never wakes it, and `POST /messages` appends `MESSAGE_RECEIVED` + `RUN_RESUMED` in one transaction. A message is accepted only while the agent waits for one (409 otherwise), so a retried request can never duplicate a message, and the ordering of the conversation is the journal's.
+- **Each message records `AfterLLM`,** the number of model calls made when it arrived; the conversation is rebuilt from the journal by placing it after that call's reply. Replay is exact, and the projection needs no new columns: `output` holds the last reply (`AGENT_REPLIED`).
+- **`end`** completes after the current reply, or at once if the agent is waiting. Ending is an event, not a status, so an in-flight reply is never lost.
+- **Not yet:** token streaming (a reply arrives whole) and a cap on conversation length (limits still apply: `max_steps` counts every model call of the conversation).
+
 ## Open questions (to decide during testing)
 
 - The default policy for an uncertain LLM call (repeat vs. suspend).

@@ -58,6 +58,8 @@ func (s *Server) Handler() http.Handler {
 	v1.HandleFunc("GET /v1/workers", s.listWorkers)
 	v1.HandleFunc("POST /v1/runs/{id}/resume", s.resumeRun)
 	v1.HandleFunc("POST /v1/runs/{id}/approvals/{aid}", s.decideApproval)
+	v1.HandleFunc("POST /v1/runs/{id}/messages", s.sendMessage)
+	v1.HandleFunc("POST /v1/runs/{id}/end", s.endConversation)
 	v1.HandleFunc("POST /v1/runs/{id}/steps/{key}/reconcile", s.reconcileStep)
 	v1.HandleFunc("GET /v1/approvals", s.listApprovals)
 	v1.HandleFunc("POST /v1/tasks/poll", s.pollTask)

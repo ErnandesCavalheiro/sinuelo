@@ -106,6 +106,7 @@ export function nowSentence(run: Run, events: RunEvent[], steps: Step[]): string
       const w = last("RUN_WAITING");
       const reason: string = w?.payload.reason ?? "";
       const at = w?.payload.until as string | undefined;
+      if (reason === "message") return "Replied; waiting for the next message.";
       if (reason.startsWith("tool:")) {
         const s = steps.find((x) => x.step_key === reason.slice(5));
         return `Waiting for a tool worker to run ${s?.name ?? "a tool"}.` + (s && s.attempt > 1 ? ` Attempt ${s.attempt}.` : "");

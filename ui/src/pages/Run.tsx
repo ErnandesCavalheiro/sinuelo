@@ -233,6 +233,7 @@ function CancelButton({ run, onDone }: { run: Run; onDone: () => void }) {
 /* ------------------------------------------------------------------ */
 
 function Attention({ run, steps, approvals, onDone }: { run: Run; steps: Step[]; approvals: Approval[]; onDone: () => void }) {
+  if (run.status === "WAITING" && run.suspend_reason === "message") return <MessageCard run={run} onDone={onDone} />;
   if (run.status !== "SUSPENDED") return null;
   const pending = approvals.filter((a) => a.status === "PENDING");
   const unknown = steps.filter((s) => s.status === "UNKNOWN");
@@ -257,6 +258,45 @@ function AttentionShell({ icon, title, label, lead, children }: { icon: "hand" |
         </div>
       </div>
       <div className="attention-body">{children}</div>
+    </section>
+  );
+}
+
+function MessageCard({ run, onDone }: { run: Run; onDone: () => void }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const act = async (f: () => Promise<unknown>, done: string) => {
+    setBusy(true);
+    try {
+      await f();
+      toast(done);
+      setText("");
+      onDone();
+    } catch (e) {
+      toast((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const reply = (run.output as { text?: string } | null)?.text;
+  return (
+    <section className="attention" aria-label="Conversation">
+      <div className="attention-head">
+        <span className="attention-icon"><Icon name="send" /></span>
+        <div className="grow">
+          <div className="eyebrow">Conversation</div>
+          <h2>The agent replied and is waiting</h2>
+          <p>Nothing holds a worker while it waits. Send the next message, or end the conversation to complete the run.</p>
+        </div>
+      </div>
+      <div className="attention-body">
+        {reply && <div className="what"><div className="label">Last reply</div><p style={{ whiteSpace: "pre-wrap", margin: 0 }}>{reply}</p></div>}
+        <form className="attention-actions" onSubmit={(e) => { e.preventDefault(); if (text.trim()) act(() => api.sendMessage(run.id, text, localStorage.getItem("sinuelo.name") ?? "web"), "Message sent"); }}>
+          <input className="input grow" style={{ minWidth: 200 }} placeholder="Next message" value={text} onChange={(e) => setText(e.target.value)} aria-label="Message" />
+          <button className="btn primary" type="submit" disabled={busy || !text.trim()}><Icon name="send" size={15} />Send</button>
+          <button className="btn" type="button" disabled={busy} onClick={() => act(() => api.endConversation(run.id), "Conversation ended")}><Icon name="flag" size={15} />End</button>
+        </form>
+      </div>
     </section>
   );
 }

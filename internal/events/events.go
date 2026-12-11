@@ -35,7 +35,17 @@ const (
 	ApprovalRequested Type = "APPROVAL_REQUESTED"
 	ApprovalDecided   Type = "APPROVAL_DECIDED"
 	RunLimitsUpdated  Type = "RUN_LIMITS_UPDATED"
+
+	// Conversations: a run of an agent with "conversation": true stays open
+	// between messages instead of completing after each reply.
+	AgentReplied        Type = "AGENT_REPLIED"
+	MessageReceived     Type = "MESSAGE_RECEIVED"
+	ConversationEnded   Type = "CONVERSATION_ENDED"
 )
+
+// WaitingForMessage is the RUN_WAITING reason of a conversation that has
+// replied and waits for the next message.
+const WaitingForMessage = "message"
 
 // Event is one immutable journal entry. Sequence is per run, starting at 1.
 type Event struct {
@@ -97,6 +107,16 @@ type RunRecoveredPayload struct {
 	PreviousWorker string `json:"previous_worker"`
 	FencingToken   int64  `json:"fencing_token"`
 	Reason         string `json:"reason,omitempty"`
+}
+
+type AgentRepliedPayload struct {
+	StepKey string `json:"step_key"`
+	Text    string `json:"text"`
+}
+
+type MessageReceivedPayload struct {
+	Text string `json:"text"`
+	From string `json:"from,omitempty"`
 }
 
 type RunCompletedPayload struct {

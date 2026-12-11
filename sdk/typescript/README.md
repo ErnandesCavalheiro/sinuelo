@@ -80,6 +80,18 @@ await run.resume({ max_steps: 30 }); // after a limit
 
 The CLI does the same: `sinuelo approvals`, `sinuelo reconcile`, `sinuelo runs resume`.
 
+## Conversations
+
+With `conversation: true`, one run is a whole conversation: after each reply it waits for the next message, holding no worker.
+
+```ts
+const run = await sinuelo.run(assistant, "Hi");
+console.log(await run.reply());        // an approval along the way pauses it
+await run.send("Refund order A-1001");
+console.log(await run.reply());
+await run.end();                       // completes with the last reply
+```
+
 ## Errors
 
 Every error is a `SinueloError` with a `hint` saying what to do: `ConfigError`, `ConnectionFailed`, `Unauthorized`, `NotFound`, `Conflict`, `Unavailable` (database down; retry), `WaitTimeout`. API errors carry a stable `code`.

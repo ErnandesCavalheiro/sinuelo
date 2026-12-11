@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Refund chat · Sinuelo example</title>
+<style>
+  :root { --bg: #f6f5f2; --card: #fff; --ink: #1d1b18; --muted: #6f6a62; --line: #e6e2da; --accent: #c4552b; --ok: #2f7d4f; --bad: #b03a2e; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  .app { max-width: 640px; margin: 0 auto; height: 100vh; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 10px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 16px; margin: 0; flex: 1; }
+  header .id { font: 12px ui-monospace, monospace; color: var(--muted); }
+  .log { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 10px; }
+  .msg { max-width: 80%; padding: 9px 13px; border-radius: 14px; white-space: pre-wrap; }
+  .user { align-self: flex-end; background: var(--ink); color: #fff; border-bottom-right-radius: 4px; }
+  .agent { align-self: flex-start; background: var(--card); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+  .note { align-self: center; color: var(--muted); font-size: 13px; }
+  .approval { align-self: stretch; background: var(--card); border: 1px solid var(--accent); border-radius: 12px; padding: 14px; }
+  .approval h3 { margin: 0 0 4px; font-size: 14px; }
+  .approval pre { margin: 8px 0 12px; padding: 8px 10px; background: var(--bg); border-radius: 8px; font-size: 13px; overflow-x: auto; }
+  .approval .actions { display: flex; gap: 8px; }
+  .approval.done { border-color: var(--line); opacity: .8; }
+  .approval .result { font-weight: 600; }
+  .typing { align-self: flex-start; color: var(--muted); font-size: 13px; }
+  .typing::after { content: "…"; animation: blink 1s infinite; }
+  @keyframes blink { 50% { opacity: .2; } }
+  form { display: flex; gap: 8px; padding: 14px 20px 20px; border-top: 1px solid var(--line); }
+  input { flex: 1; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font: inherit; background: var(--card); }
+  button { padding: 9px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); font: inherit; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.ok { background: var(--ok); border-color: var(--ok); color: #fff; }
+  button:disabled, input:disabled { opacity: .5; cursor: default; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>Refund assistant</h1>
+    <span class="id" id="chat-id"></span>
+    <button id="new" type="button">New chat</button>
+    <button id="end" type="button" disabled>End</button>
+  </header>
+  <div class="log" id="log" aria-live="polite"></div>
+  <form id="form">
+    <input id="text" placeholder="Say hi to start" autocomplete="off" aria-label="Message">
+    <button class="primary" id="send" type="submit">Send</button>
+  </form>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const log = $("log"), text = $("text"), send = $("send"), endBtn = $("end");
+let chatId = location.hash.slice(1) || null;
+let source = null, typing = null, busy = false, over = false;
+
+function add(cls, content) {
+  const el = document.createElement("div");
+  el.className = cls;
+  if (typeof content === "string") el.textContent = content; else el.append(content);
+  log.append(el);
+  log.scrollTop = log.scrollHeight;
+  return el;
+}
+
+function setTyping(label) {
+  typing?.remove();
+  typing = label ? add("typing", label) : null;
+}
+
+function setBusy(b) {
+  busy = b;
+  text.disabled = send.disabled = b || over;
+  endBtn.disabled = !chatId || over;
+  if (!b && !over) text.focus();
+}
+
+async function api(method, path, body) {
+  const r = await fetch(path, { method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.detail || r.statusText);
+  return data;
+}
+
+function approvalCard(a) {
+  const box = document.createElement("div");
+  box.innerHTML = `<h3></h3><div>Nothing has happened yet. It will run with:</div><pre></pre>
+    <div class="actions"><button class="ok">Approve</button><button>Decline</button></div>`;
+  box.querySelector("h3").textContent = `The assistant wants to run ${a.tool}`;
+  box.querySelector("pre").textContent = JSON.stringify(a.input, null, 2);
+  const el = add("approval", box);
+  el.id = "approval-" + a.id;
+  const [yes, no] = el.querySelectorAll("button");
+  const decide = async (approve) => {
+    yes.disabled = no.disabled = true;
+    try {
+      await api("POST", `/api/chats/${chatId}/approvals/${a.id}`, { approve, reason: approve ? "" : "I changed my mind" });
+    } catch (e) { add("note", e.message); yes.disabled = no.disabled = false; }
+  };
+  yes.onclick = () => decide(true);
+  no.onclick = () => decide(false);
+  setTyping(null);
+}
+
+function follow() {
+  source?.close();
+  log.innerHTML = "";
+  $("chat-id").textContent = chatId.slice(-8);
+  text.placeholder = "Message";
+  // A fresh EventSource replays the conversation from the start; after a
+  // dropped connection it resumes with Last-Event-ID, so nothing repeats.
+  source = new EventSource(`/api/chats/${chatId}/events`);
+  const on = (kind, f) => source.addEventListener(kind, (e) => f(JSON.parse(e.data)));
+  on("user", (d) => { add("msg user", d.text); setTyping("Assistant is typing"); setBusy(true); });
+  on("working", (d) => setTyping(`Running ${d.tool}`));
+  on("reply", (d) => { setTyping(null); add("msg agent", d.text); setBusy(false); });
+  on("approval", approvalCard);
+  on("decided", (d) => {
+    const el = document.getElementById("approval-" + d.id);
+    if (!el) return;
+    el.classList.add("done");
+    el.querySelector(".actions").innerHTML = `<span class="result">${d.decision === "APPROVED" ? "Approved" : "Declined"}</span>`;
+    setTyping("Assistant is typing");
+  });
+  on("done", () => finish("Chat ended."));
+  on("failed", (d) => finish("The assistant stopped: " + d.message));
+}
+
+function finish(note) {
+  over = true;
+  setTyping(null);
+  add("note", note);
+  setBusy(false);
+  source.close(); // the server closes the stream too; don't let the browser reconnect
+}
+
+$("form").onsubmit = async (e) => {
+  e.preventDefault();
+  const msg = text.value.trim();
+  if (!msg || busy) return;
+  text.value = "";
+  setBusy(true);
+  try {
+    if (!chatId) {
+      chatId = (await api("POST", "/api/chats", { text: msg })).id;
+      history.replaceState(null, "", "#" + chatId);
+      follow();
+    } else {
+      await api("POST", `/api/chats/${chatId}/messages`, { text: msg }); // 202; the reply comes over SSE
+    }
+  } catch (err) {
+    add("note", err.message);
+    setBusy(false);
+  }
+};
+
+endBtn.onclick = () => api("POST", `/api/chats/${chatId}/end`).catch((e) => add("note", e.message));
+$("new").onclick = () => { location.hash = ""; location.reload(); };
+
+if (chatId) follow(); else { add("note", "Say something to start a conversation."); setBusy(false); }
+</script>
+</body>
+</html>

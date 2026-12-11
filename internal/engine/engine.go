@@ -85,6 +85,11 @@ func (e *Engine) Execute(ctx context.Context, lease *store.Lease) error {
 					x.log.Debug("run completed", "steps", len(state.Steps), "cost_usd", state.CostUSD)
 				}
 				return err
+			case agent.ActionAwaitMessage:
+				_, err := x.append(ctx,
+					events.MustNew(events.AgentReplied, *action.Reply),
+					events.MustNew(events.RunWaiting, events.ReasonPayload{Reason: events.WaitingForMessage}))
+				return err
 			case agent.ActionFail:
 				_, err := x.append(ctx, events.MustNew(events.RunFailed, events.RunFailedPayload{Error: *action.Error}))
 				return err

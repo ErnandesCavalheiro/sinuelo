@@ -35,6 +35,9 @@ export const EVENT: Record<string, { label: string; icon: IconName; tone: Tone }
   STEP_REQUEUED: { label: "Step sent back to the queue", icon: "retry", tone: "wait" },
   APPROVAL_REQUESTED: { label: "Approval requested", icon: "hand", tone: "you" },
   APPROVAL_DECIDED: { label: "Approval decided", icon: "check", tone: "ok" },
+  AGENT_REPLIED: { label: "Agent replied", icon: "send", tone: "ok" },
+  MESSAGE_RECEIVED: { label: "Message received", icon: "send", tone: "run" },
+  CONVERSATION_ENDED: { label: "Conversation ended", icon: "flag", tone: "muted" },
 };
 
 export const eventMeta = (type: string) => EVENT[type] ?? { label: type.toLowerCase().replace(/_/g, " "), icon: "plus" as IconName, tone: "muted" as Tone };
@@ -108,12 +111,19 @@ export function summarize(e: RunEvent, names: Map<string, StepRef>, startAttempt
       return `Task: ${brief(inputText(p.input), 160)}`;
     case "RUN_STARTED":
       return `Worker ${p.worker_id ?? "?"}`;
+    case "AGENT_REPLIED":
+      return `“${brief(p.text, 180)}”`;
+    case "MESSAGE_RECEIVED":
+      return `${p.from ? p.from + ": " : ""}“${brief(p.text, 180)}”`;
+    case "CONVERSATION_ENDED":
+      return "Completes after the current reply";
     case "RUN_WAITING":
+      if (p.reason === "message") return "Waiting for the next message";
       return "Waiting " + waitReason(p.reason ?? "", p.until, names);
     case "RUN_SUSPENDED":
       return SUSPEND[p.reason] ? capital(SUSPEND[p.reason]!) : p.reason ?? "";
     case "RUN_RESUMED":
-      return ({ tool_completed: "A tool finished", timer_due: "Timer fired", approval_decided: "Approval decided", reconciled: "Someone reconciled a step", limits_raised: "Limits raised" } as Record<string, string>)[p.reason] ?? p.reason ?? "";
+      return ({ tool_completed: "A tool finished", timer_due: "Timer fired", message: "A message arrived", conversation_ended: "Conversation ended", approval_decided: "Approval decided", reconciled: "Someone reconciled a step", limits_raised: "Limits raised" } as Record<string, string>)[p.reason] ?? p.reason ?? "";
     case "RUN_RECOVERED":
       return `Previous worker ${p.previous_worker ?? "?"} stopped responding${p.reason ? ` (${p.reason})` : ""}; another took over`;
     case "RUN_COMPLETED":

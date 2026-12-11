@@ -14,6 +14,8 @@ export interface AgentOptions {
   maxSteps?: number;
   maxCost?: number;
   maxDurationSeconds?: number;
+  /** Keep each run open after a reply: `run.send()` more, `run.end()` to finish. */
+  conversation?: boolean;
   /** Passed through to the configuration as is. */
   extra?: Record<string, unknown>;
 }
@@ -34,6 +36,7 @@ export class Agent {
     if (o.maxTokens) cfg.max_tokens = o.maxTokens;
     if (o.effort) cfg.effort = o.effort;
     if (o.retry) cfg.retry = o.retry;
+    if (o.conversation) cfg.conversation = true;
     return cfg;
   }
 

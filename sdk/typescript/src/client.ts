@@ -157,6 +157,43 @@ export class Run {
     return this;
   }
 
+  // ---- Conversations (agents with `conversation: true`) ----
+
+  get awaitingMessage(): boolean {
+    return this.status === "WAITING" && this.data.suspend_reason === "message";
+  }
+
+  /**
+   * Wait for the agent's reply: until it waits for the next message or the
+   * run ends. A run SUSPENDED for an approval keeps waiting.
+   */
+  async reply(opts: { pollMs?: number; timeoutMs?: number; signal?: AbortSignal } = {}): Promise<string | undefined> {
+    const deadline = opts.timeoutMs === undefined ? Infinity : Date.now() + opts.timeoutMs;
+    for (;;) {
+      await this.refresh();
+      if (this.awaitingMessage || TERMINAL.has(this.status)) {
+        const out = this.data.output as { text?: string } | null | undefined;
+        return typeof out?.text === "string" ? out.text : undefined;
+      }
+      if (Date.now() >= deadline) throw new WaitTimeout(this.id, this.status);
+      await sleep(opts.pollMs ?? 500, opts.signal);
+    }
+  }
+
+  /** Send the next message. Call it after `reply()`: the agent must be waiting. */
+  async send(message: string, opts: { by?: string } = {}): Promise<this> {
+    this.data = await this.client.request<RunData>("POST", `/v1/runs/${this.id}/messages`, {
+      body: { message, from: opts.by ?? "" },
+    });
+    return this;
+  }
+
+  /** End the conversation: the run completes after the current reply. */
+  async end(): Promise<this> {
+    this.data = await this.client.request<RunData>("POST", `/v1/runs/${this.id}/end`);
+    return this;
+  }
+
   async events(after = 0): Promise<RunEvent[]> {
     return (await this.client.request<{ data: RunEvent[] }>("GET", `/v1/runs/${this.id}/events`, { query: { after } })).data;
   }

@@ -314,3 +314,40 @@ func (s *Server) failTask(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// sendMessage: the next user message of a conversation.
+func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Message string `json:"message"`
+		From    string `json:"from"`
+	}
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	if strings.TrimSpace(req.Message) == "" {
+		writeError(w, http.StatusBadRequest, "invalid_request", "message is required")
+		return
+	}
+	if err := s.Store.SendMessage(r.Context(), tenant(r), id, req.Message, req.From); err != nil {
+		s.storeError(w, r, err)
+		return
+	}
+	s.getRun(w, r)
+}
+
+// endConversation: complete the run after the agent's current reply.
+func (s *Server) endConversation(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	if err := s.Store.EndConversation(r.Context(), tenant(r), id); err != nil {
+		s.storeError(w, r, err)
+		return
+	}
+	s.getRun(w, r)
+}

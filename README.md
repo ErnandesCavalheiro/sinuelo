@@ -89,7 +89,8 @@ curl -X POST localhost:8090/v1/runs -H "Authorization: Bearer $KEY" \
 - a payment that survives crashes without charging twice;
 - reconciling a call whose outcome is unknown;
 - a pipeline that sleeps through a full shutdown;
-- one agent with tools in Python and TypeScript.
+- one agent with tools in Python and TypeScript;
+- a chat where the person approves actions mid-conversation, in a terminal and on a web page (the reply arrives over SSE).
 
 They use the scripted model `script:<name>`. The agent's configuration carries `"script": [...]`, a list of replies: text and tool calls, which can use `{{message}}` and `{{result}}`. The Nth model call gets the Nth reply. Everything else is the real runtime. The scripted model also works for tests and demos that cost nothing.
 
@@ -170,6 +171,18 @@ How tool failures are handled:
 - `GET /v1/approvals` and `POST /v1/runs/{id}/approvals/{aid}`.
 - `POST /v1/runs/{id}/steps/{key}/reconcile` and `POST /v1/runs/{id}/resume`.
 - `GET /v1/runs/{id}/events` with `Accept: text/event-stream`.
+
+**Conversations:** with `conversation=True` (`"conversation": true` in the configuration), one run is a whole conversation. After each reply the run is `WAITING` with reason `message`, holding no worker, for as long as it takes:
+
+```python
+run = await client.run(assistant, "Hi")
+print(await run.reply())          # waits; an approval along the way pauses it
+await run.send("Refund order A-1001")
+print(await run.reply())
+await run.end()                   # completes with the last reply
+```
+
+Over HTTP: `POST /v1/runs/{id}/messages {"message": "..."}` (409 unless the agent is waiting for one) and `POST /v1/runs/{id}/end`. The journal records `AGENT_REPLIED`, `MESSAGE_RECEIVED` and `CONVERSATION_ENDED`; the model gets the whole conversation rebuilt from it.
 
 Runs can be created by `agent_name`. Registering an agent with the same configuration does not create a new version.
 

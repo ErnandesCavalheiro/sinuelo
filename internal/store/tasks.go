@@ -464,3 +464,53 @@ func rebuildTx(ctx context.Context, tx pgx.Tx, tenantID, runID uuid.UUID) (*even
 	}
 	return events.Reduce(runID, evs)
 }
+
+// ---- Conversations ----
+
+// SendMessage adds the next user message to a conversation that is waiting
+// for one, and puts the run back in the queue. A retried request after a
+// success gets a conflict, never a duplicate message.
+func (s *Store) SendMessage(ctx context.Context, tenantID, runID uuid.UUID, text, from string) error {
+	return s.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		cur, err := rebuildTx(ctx, tx, tenantID, runID)
+		if err != nil {
+			return err
+		}
+		switch {
+		case cur.Status.Terminal():
+			return fmt.Errorf("%w: the conversation is over (run is %s)", ErrConflict, cur.Status)
+		case cur.ConversationEnded:
+			return fmt.Errorf("%w: the conversation was ended", ErrConflict)
+		case cur.Status != domain.RunWaiting || cur.SuspendReason != events.WaitingForMessage:
+			return fmt.Errorf("%w: the agent is not waiting for a message (run is %s); send it after the agent replies (AGENT_REPLIED), and only to agents with \"conversation\": true", ErrConflict, cur.Status)
+		}
+		_, err = appendTx(ctx, tx, tenantID, runID, nil, []events.Event{
+			events.MustNew(events.MessageReceived, events.MessageReceivedPayload{Text: text, From: from}),
+			events.MustNew(events.RunResumed, events.ReasonPayload{Reason: "message"}),
+		})
+		return err
+	})
+}
+
+// EndConversation completes the run after the agent's current reply. A
+// conversation waiting for a message completes right away.
+func (s *Store) EndConversation(ctx context.Context, tenantID, runID uuid.UUID) error {
+	return s.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		cur, err := rebuildTx(ctx, tx, tenantID, runID)
+		if err != nil {
+			return err
+		}
+		if cur.Status.Terminal() {
+			return fmt.Errorf("%w: run is %s", ErrConflict, cur.Status)
+		}
+		if cur.ConversationEnded {
+			return nil
+		}
+		evs := []events.Event{events.MustNew(events.ConversationEnded, events.ReasonPayload{})}
+		if cur.Status == domain.RunWaiting && cur.SuspendReason == events.WaitingForMessage {
+			evs = append(evs, events.MustNew(events.RunResumed, events.ReasonPayload{Reason: "conversation_ended"}))
+		}
+		_, err = appendTx(ctx, tx, tenantID, runID, nil, evs)
+		return err
+	})
+}

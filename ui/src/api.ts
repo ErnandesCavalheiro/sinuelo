@@ -139,6 +139,8 @@ export const api = {
     request<Run>("POST", `/v1/runs/${a.run_id}/approvals/${a.id}`, { decision, comment, decided_by: by }),
   reconcile: (runId: string, stepKey: string, outcome: "completed" | "failed" | "retry", output?: unknown, message?: string) =>
     request<Run>("POST", `/v1/runs/${runId}/steps/${encodeURIComponent(stepKey)}/reconcile`, { outcome, output, message }),
+  sendMessage: (id: string, message: string, from: string) => request<Run>("POST", `/v1/runs/${id}/messages`, { message, from }),
+  endConversation: (id: string) => request<Run>("POST", `/v1/runs/${id}/end`),
   agents: () => request<{ data: Agent[] }>("GET", "/v1/agents").then((r) => r.data),
   workers: () => request<{ data: Worker[] }>("GET", "/v1/workers").then((r) => r.data),
 };

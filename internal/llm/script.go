@@ -9,7 +9,7 @@ import (
 )
 
 // ScriptReply is one scripted model answer. Text may use {{message}} (the
-// run's input message) and {{result}} (the tool results the model just got).
+// latest user message) and {{result}} (the tool results the model just got).
 type ScriptReply struct {
 	Text      string       `json:"text,omitempty"`
 	ToolCalls []ScriptCall `json:"tool_calls,omitempty"`
@@ -34,9 +34,7 @@ func (s *Script) Complete(ctx context.Context, req Request) (*Response, error) {
 	for _, t := range req.Turns {
 		switch t.Role {
 		case TurnUser:
-			if message == "" {
-				message = t.Text
-			}
+			message = t.Text // the latest user message
 		case TurnAssistant:
 			n++
 			results = results[:0]

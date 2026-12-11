@@ -20,6 +20,9 @@ const (
 	ActionStep ActionKind = iota + 1
 	ActionComplete
 	ActionFail
+	// ActionAwaitMessage: a conversation replied (Reply) and waits for the
+	// next message. No process holds the run meanwhile.
+	ActionAwaitMessage
 )
 
 type StepSpec struct {
@@ -35,6 +38,7 @@ type Action struct {
 	Step   StepSpec          // ActionStep
 	Output json.RawMessage   // ActionComplete
 	Error  *events.ErrorInfo // ActionFail
+	Reply  *events.AgentRepliedPayload // ActionAwaitMessage
 }
 
 // StepPolicy tells the engine how to retry and recover a step.

@@ -21,12 +21,15 @@ A durable runtime for AI agents: persistent, recoverable and observable runs, wi
 
 ## Running locally
 
-Requires Go 1.24+ and Docker.
+Requires Go 1.27.4+ and Docker.
 
 ```sh
+go install ./cmd/sinuelo           # puts `sinuelo` in $(go env GOPATH)/bin
 docker compose up -d --wait        # Postgres 17 on localhost:55432
-go run ./cmd/sinuelo dev           # API on :8090 + a worker in the same process
+sinuelo dev                        # API on :8090 + a worker in the same process
 ```
+
+`go install` puts the binary in `$(go env GOPATH)/bin` (`~/go/bin` by default); that folder must be on your `PATH` for the `sinuelo` commands below to work. Without installing, use `go run ./cmd/sinuelo <command>` from the repo root instead.
 
 Open **http://localhost:8090** for the web UI. It shows live runs, a timeline of every step, and one-click approvals and reconciliation.
 

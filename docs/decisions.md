@@ -89,7 +89,7 @@ Cooperative. `POST /cancel` writes `cancel_requested_at`. The worker checks it o
 
 | Item | Choice |
 |---|---|
-| Go | 1.24+ |
+| Go | 1.27.4+ |
 | PostgreSQL | 17 |
 | Driver / SQL | pgx v5 + sqlc |
 | Migrations | golang-migrate (`migrations/`) |

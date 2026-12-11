@@ -4,7 +4,7 @@ import asyncio
 import logging
 import os
 import socket
-import traceback
+import time
 import uuid
 from typing import Any
 
@@ -13,6 +13,7 @@ import httpx
 from .agent import Agent
 from .client import Sinuelo
 from .errors import ApiError, LeaseLost, ToolError
+from ._console import human_duration
 from .tools import Tool, ToolContext
 
 log = logging.getLogger("sinuelo.worker")
@@ -41,18 +42,20 @@ class ToolWorker:
         self._stop.set()
 
     async def run(self) -> None:
+        versions: dict[str, Any] = {}
         if self.register:
             for a in self.agents:
                 info = await self.client.register(a)
-                log.info("agent registered", extra={"agent": a.name, "version": info.get("version")})
+                versions[a.name] = info.get("version")
+        self._banner(versions)
         if not self.tools:
-            log.info("no Python tools to serve")
+            log.warning("these agents have no Python tools, so there is nothing for this worker to run")
             return
-        log.info("tool worker started", extra={"worker_id": self.worker_id, "tools": list(self.tools)})
         slots = asyncio.Semaphore(self.concurrency)
         running: set[asyncio.Task[None]] = set()
         # A separate connection pool for long polls keeps them from starving completions.
         poller = self.client._new_http()
+        down_since = 0.0
         try:
             while not self._stop.is_set():
                 await slots.acquire()
@@ -60,9 +63,14 @@ class ToolWorker:
                     task = await self._poll(poller)
                 except (httpx.HTTPError, ApiError) as e:
                     slots.release()
-                    log.warning("poll failed: %s", e)
+                    if not down_since:
+                        down_since = time.monotonic()
+                        log.warning("lost the Sinuelo server (%s); retrying every 2s", _short(e))
                     await self._sleep(2)
                     continue
+                if down_since:
+                    log.info("server is back after %s", human_duration(time.monotonic() - down_since))
+                    down_since = 0.0
                 if task is None:
                     slots.release()
                     continue
@@ -72,7 +80,22 @@ class ToolWorker:
         finally:
             await poller.aclose()
             if running:
+                log.info("stopping: waiting for %d running tool call(s)", len(running))
                 await asyncio.gather(*running, return_exceptions=True)
+            log.info("tool worker stopped")
+
+    def _banner(self, versions: dict[str, Any]) -> None:
+        agents = ", ".join(f"{a.name} v{versions[a.name]}" if versions.get(a.name) else a.name for a in self.agents)
+        tools = ", ".join(sorted(self.tools)) or "none"
+        plain = {"extra": {"plain": True}}
+        log.info("sinuelo tool worker · %s", self.worker_id, **plain)
+        log.info("", **plain)
+        log.info("  Server   %s  (key from %s)", self.client.url, self.client.credentials_from, **plain)
+        log.info("  Agents   %s", agents or "none", **plain)
+        log.info("  Tools    %s · queues %s · %d slots", tools, ", ".join(self.queues), self.concurrency, **plain)
+        log.info("", **plain)
+        log.info("  Ctrl+C stops after the calls in flight finish.", **plain)
+        log.info("", **plain)
 
     async def _sleep(self, s: float) -> None:
         try:
@@ -103,6 +126,10 @@ class ToolWorker:
                           attempt=task["attempt"], task_id=tid)
         lost = asyncio.Event()
         hb = asyncio.create_task(self._heartbeat(tid, token, lost))
+        line = {"run": task["run_id"].replace("-", ""), "subject": tool.name}
+        attempt = f"attempt {task['attempt']}" if task.get("attempt", 1) > 1 else None
+        log.debug("started", extra={**line, "symbol": "▶", "tone": "info", "detail": attempt})
+        started = time.monotonic()
         try:
             call = asyncio.create_task(tool.invoke(task["input"], ctx))
             lost_wait = asyncio.create_task(lost.wait())
@@ -110,21 +137,28 @@ class ToolWorker:
             lost_wait.cancel()
             if call not in done:
                 call.cancel()
-                log.warning("lease lost; abandoning task %s", tid)
+                log.warning("lease lost", extra={**line, "symbol": "!", "tone": "warn",
+                                                 "detail": "another worker owns this call now; abandoned"})
                 return
             try:
                 output = call.result()
             except ToolError as e:
+                log.warning("failed", extra={**line, "symbol": "✗", "tone": "bad",
+                                             "detail": f"{e.kind}: {e.message} · {human_duration(time.monotonic() - started)}"})
                 await self._report(tid, "fail", {"fencing_token": token, "kind": e.kind,
                                                  "error": {"code": e.code, "message": e.message},
                                                  "retry_after_seconds": e.retry_after or 0})
                 return
             except Exception as e:  # unknown failure: may have had effects
-                log.error("tool %s raised: %s", tool.name, traceback.format_exc())
                 kind = "permanent" if _is_validation(e) else "ambiguous"
+                what = "bad input" if kind == "permanent" else "raised; treated as ambiguous"
+                log.error("failed", exc_info=kind == "ambiguous", extra={
+                    **line, "symbol": "✗", "tone": "bad", "detail": f"{type(e).__name__}: {_short(e)} ({what})"})
                 await self._report(tid, "fail", {"fencing_token": token, "kind": kind,
                                                  "error": {"code": type(e).__name__, "message": str(e)}})
                 return
+            log.info("done", extra={**line, "symbol": "✓", "tone": "ok",
+                                    "detail": human_duration(time.monotonic() - started)})
             await self._report(tid, "complete", {"fencing_token": token, "output": output})
         finally:
             hb.cancel()
@@ -158,6 +192,11 @@ class ToolWorker:
             except httpx.HTTPError as e:
                 log.warning("task %s: %s failed (%s), retrying", tid, what, e)
             await asyncio.sleep(min(2 ** attempt, 10))
+
+
+def _short(e: Exception, n: int = 160) -> str:
+    s = " ".join(str(e).split())
+    return s if len(s) <= n else s[: n - 1] + "…"
 
 
 def _is_validation(e: Exception) -> bool:

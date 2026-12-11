@@ -152,6 +152,16 @@ Endpoints da spec, mais estes:
 - **Achados e correções**: com o Postgres fora, a API respondia 500 `internal`; agora responde **503 `unavailable` + `Retry-After: 1`** (`store.Unavailable` classifica erros de conexão, SQLSTATE 08/57P e `conn closed`), e requisições cujo cliente já saiu (long-poll, SSE) não são logadas como erro. Nenhuma violação de consistência apareceu nas sessões rodadas.
 - Fora do escopo por ora: pausar processos (zumbi real com SIGSTOP; coberto por teste de integração com fencing), partição de rede parcial e relógio dessincronizado entre máquinas.
 
+## Notas de implementação (Fase 6)
+
+- **Uma fonte para logs, métricas e traces**: o store chama um `Observer` depois de cada commit com os eventos gravados e o estado da run. A linha no terminal, os contadores e os spans saem todos do journal, então nunca contam algo que fez rollback e não precisam de instrumentação espalhada pelo engine. Os logs internos do engine viraram `debug`.
+- **Saída para pessoas e para máquinas**: no terminal, uma linha por acontecimento com id curto, sujeito (`model #2`, `close_account #3`) e, quando há algo a fazer, o comando exato. Fora do terminal, JSON com os mesmos campos estruturados. Retries viram uma linha só; falha de passo que derruba a run aparece uma vez.
+- **CLI de operação** (`runs`, `approvals`, `reconcile`, `agents`, `workers`, `doctor`) usa a mesma API pública do SDK. Ids curtos por prefixo, como no git. Saída em inglês, por ser a convenção de ferramentas abertas.
+- **`sinuelo dev` sem configuração**: cria o tenant e salva a chave em `.sinuelo/dev.json` (com um `.gitignore` que ignora a pasta); CLI e SDK procuram esse arquivo subindo a partir do diretório atual. Em dev, o lease cai para 10 s para que a recuperação após matar um worker apareça em segundos; o heartbeat passou a ser um terço do lease (antes era fixo em 10 s, o que quebraria leases curtos).
+- **Métricas sem dependência**: o formato de texto do Prometheus é pequeno e estável. Contadores por processo (cada processo conta o que gravou, então a soma entre processos conta uma vez); gauges de fila lidos do Postgres no scrape. Rótulos nunca usam id de run.
+- **Trace id = id da run**: spans montados depois do fato a partir dos timestamps do journal, com ids derivados da run e do passo. Processos diferentes contribuem para o mesmo trace sem propagar contexto, e uma tentativa interrompida por crash vira um span irmão da que concluiu. O span da run só é exportado quando ela termina.
+- **Testes e caos em bancos próprios** (`sinuelo_test`, `sinuelo_chaos`): workers atendem todos os tenants do banco, então um `sinuelo dev` aberto pegaria as runs dos testes.
+
 ## Pendências (decidir nos testes)
 - Política padrão para LLM incerto (repetir vs. suspender).
 - Fazer ou não streaming de tokens do LLM via SSE no MVP.

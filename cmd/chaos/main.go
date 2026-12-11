@@ -22,7 +22,6 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -36,7 +35,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/ErnandesCavalheiro/sinuelo/internal/chaos"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/store"
@@ -80,7 +78,7 @@ func main() {
 	h.modelURL = serve(model)
 	h.effectsURL = serve(fx)
 
-	must(ensureDatabase(ctx, *dbURL))
+	must(store.EnsureDatabase(ctx, *dbURL))
 	st, err := store.Open(ctx, *dbURL)
 	must(err)
 	must(store.Migrate(*dbURL))
@@ -514,26 +512,4 @@ func fatal(v ...any) {
 func fatalf(f string, v ...any) {
 	cleanup()
 	log.Fatalf(f, v...)
-}
-
-// ensureDatabase creates the chaos database if it does not exist yet.
-func ensureDatabase(ctx context.Context, dbURL string) error {
-	u, err := url.Parse(dbURL)
-	if err != nil {
-		return err
-	}
-	name := strings.TrimPrefix(u.Path, "/")
-	admin := *u
-	admin.Path = "/postgres"
-	conn, err := pgx.Connect(ctx, admin.String())
-	if err != nil {
-		return err
-	}
-	defer conn.Close(ctx)
-	var exists bool
-	if err := conn.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)`, name).Scan(&exists); err != nil || exists {
-		return err
-	}
-	_, err = conn.Exec(ctx, "CREATE DATABASE "+pgx.Identifier{name}.Sanitize())
-	return err
 }

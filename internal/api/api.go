@@ -26,6 +26,19 @@ type Server struct {
 	Logger *slog.Logger
 	// TaskLease is how long a tool worker holds a task between heartbeats (default 30s).
 	TaskLease time.Duration
+
+	routes []*http.ServeMux
+}
+
+// Route names the pattern a request matches, like "GET /v1/runs/{id}":
+// a label for metrics that does not grow with the number of runs.
+func (s *Server) Route(r *http.Request) string {
+	for i := len(s.routes) - 1; i >= 0; i-- {
+		if _, p := s.routes[i].Handler(r); p != "" && p != "/v1/" {
+			return p
+		}
+	}
+	return "unmatched"
 }
 
 func (s *Server) Handler() http.Handler {
@@ -52,6 +65,7 @@ func (s *Server) Handler() http.Handler {
 	v1.HandleFunc("POST /v1/tasks/{id}/complete", s.completeTask)
 	v1.HandleFunc("POST /v1/tasks/{id}/fail", s.failTask)
 	mux.Handle("/v1/", s.auth(v1))
+	s.routes = []*http.ServeMux{mux, v1}
 
 	return s.logRequests(mux)
 }
@@ -103,7 +117,7 @@ func (s *Server) logRequests(next http.Handler) http.Handler {
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w, status: 200}
 		next.ServeHTTP(rec, r)
-		s.Logger.Info("http", "method", r.Method, "path", r.URL.Path, "status", rec.status,
+		s.Logger.Debug("http", "method", r.Method, "path", r.URL.Path, "status", rec.status,
 			"duration_ms", time.Since(start).Milliseconds())
 	})
 }
@@ -291,7 +305,12 @@ func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	p := store.ListRunsParams{Status: domain.RunStatus(q.Get("status")), Limit: limitParam(r, 50, 200)}
+	p := store.ListRunsParams{Status: domain.RunStatus(strings.ToUpper(q.Get("status"))), Limit: limitParam(r, 50, 200),
+		IDMatch: strings.ReplaceAll(q.Get("id"), "-", "")}
+	if p.IDMatch != "" && !isHex(p.IDMatch) {
+		writeError(w, http.StatusBadRequest, "invalid_request", "id must be hex digits (a full or short run id)")
+		return
+	}
 	if p.Status != "" && !p.Status.Valid() {
 		writeError(w, http.StatusBadRequest, "invalid_request", "unknown status")
 		return
@@ -403,4 +422,13 @@ func (s *Server) listWorkers(w http.ResponseWriter, r *http.Request) {
 		workers = []store.WorkerInfo{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": workers})
+}
+
+func isHex(s string) bool {
+	for _, c := range strings.ToLower(s) {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return len(s) > 0 && len(s) <= 32
 }

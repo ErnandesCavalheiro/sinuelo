@@ -26,7 +26,7 @@ type Lease struct {
 // a fresh fencing token and appends RUN_STARTED. Returns nil when idle.
 func (s *Store) ClaimRun(ctx context.Context, workerID string, leaseFor time.Duration) (*Lease, error) {
 	var lease *Lease
-	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+	err := s.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		var runID, tenantID uuid.UUID
 		err := tx.QueryRow(ctx, `
 			SELECT id, tenant_id FROM runs
@@ -78,7 +78,7 @@ func (s *Store) RenewLease(ctx context.Context, l *Lease, leaseFor time.Duration
 // ReleaseRun gives a run back to the queue (graceful shutdown). The fencing
 // token is bumped so the releasing worker can no longer write.
 func (s *Store) ReleaseRun(ctx context.Context, l *Lease, reason string) error {
-	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+	return s.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
 			UPDATE runs SET fencing_token = fencing_token + 1
 			WHERE id = $1 AND fencing_token = $2 AND status = 'RUNNING'`, l.RunID, l.Token)
@@ -108,7 +108,7 @@ type RecoverStats struct {
 // timer is due.
 func (s *Store) Reap(ctx context.Context, batch int) (RecoverStats, error) {
 	var stats RecoverStats
-	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+	err := s.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		type expired struct {
 			RunID, TenantID uuid.UUID
 			Owner           *string

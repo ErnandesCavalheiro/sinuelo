@@ -6,24 +6,64 @@ Durable runtime para agentes de IA: execuções persistentes, recuperáveis e ob
 
 - Decisões de arquitetura: [docs/decisions.md](docs/decisions.md)
 
-**Status:** Fases 1–5 concluídas: journal de eventos, state machine, API multi-tenant, workers com leases/fencing/heartbeat/recuperação, e agentes reais: Anthropic (SDK oficial) e OpenAI, tools HTTP, retries com backoff e idempotência. Fase 4: SDK Python, tools executadas por workers Python, aprovação humana, reconciliação de steps incertos, retomada após limite e streaming de eventos (SSE). Fase 5: harness de caos que mata processos de verdade e verifica as garantias (veja abaixo). O agente `fake:echo` continua disponível para testes rápidos.
+**Status:** Fases 1–6 concluídas: journal de eventos, state machine, API multi-tenant, workers com leases/fencing/heartbeat/recuperação, e agentes reais: Anthropic (SDK oficial) e OpenAI, tools HTTP, retries com backoff e idempotência. Fase 4: SDK Python, tools executadas por workers Python, aprovação humana, reconciliação de steps incertos, retomada após limite e streaming de eventos (SSE). Fase 5: harness de caos que mata processos de verdade e verifica as garantias (veja abaixo). Fase 6: experiência de desenvolvimento (CLI para operar runs, saída legível, `sinuelo doctor`) e observabilidade (métricas Prometheus, traces OpenTelemetry). O agente `fake:echo` continua disponível para testes rápidos.
 
 ## Rodando localmente
 
 Requer Go 1.24+ e Docker.
 
 ```sh
-docker compose up -d --wait                      # Postgres 17 em localhost:55432
-go run ./cmd/sinuelo tenant create --name dev    # imprime a API key
-go run ./cmd/sinuelo dev                         # API em :8090 + worker no mesmo processo
-# ou separados: `sinuelo server` e quantos `sinuelo worker` quiser
+docker compose up -d --wait        # Postgres 17 em localhost:55432
+go run ./cmd/sinuelo dev           # API em :8090 + worker no mesmo processo
 ```
 
+`sinuelo dev` aplica as migrations, cria um tenant local e salva a API key em `.sinuelo/dev.json`. O CLI e o SDK Python acham esse arquivo sozinhos, então nada precisa ser configurado. Depois, em outro terminal:
+
 ```sh
+python examples/hello/hello.py     # uma run que sobrevive a matar o servidor
+sinuelo runs list                  # o que está acontecendo
+sinuelo runs tail <id>             # acompanhar uma run ao vivo
+sinuelo doctor                     # quando algo parece errado
+```
+
+Em produção, separe os papéis: `sinuelo server` (API) e quantos `sinuelo worker` quiser. Crie tenants com `sinuelo tenant create --name <nome>`. `sinuelo help` lista tudo; `sinuelo help env` lista as variáveis de ambiente.
+
+### O que aparece no terminal
+
+Cada processo descreve o que fez, uma linha por acontecimento, com o id curto da run e, quando você precisa agir, o comando para isso:
+
+```
+00:41:37  3e07bef4  closer v1              ▶ started · on worker-1
+00:41:37  3e07bef4  model #1               ✓ replied · 812ms · 1.2k→48 tok · $0.0061
+00:41:37  3e07bef4  close_account #2       ⏸ needs approval · sinuelo approvals approve ed87fc10
+00:41:37  61fa1e6b  get_customer #2        ✓ done · 485ms
+00:41:37  61fa1e6b  support v1             ■ completed · 3 steps · $0.0003 · 652ms
+```
+
+Fora de um terminal (redirecionado, em container), a saída vira JSON, um objeto por linha. Force com `SINUELO_LOG_FORMAT=pretty|json`; `SINUELO_LOG_LEVEL=debug` mostra os detalhes internos e `NO_COLOR` desliga as cores.
+
+### Operando runs pelo CLI
+
+| Comando | Faz |
+|---|---|
+| `sinuelo runs list [--status suspended] [--agent nome]` | lista runs |
+| `sinuelo runs show <id>` | passos, custo, erro e o que está esperando por você |
+| `sinuelo runs tail <id>` | segue uma run ao vivo (SSE) |
+| `sinuelo runs cancel <id>` / `runs resume <id> --max-steps N` | cancela / retoma após um limite |
+| `sinuelo approvals` / `approvals approve <id>` / `reject` | decisões humanas pendentes |
+| `sinuelo reconcile <run> <step> completed\|failed\|retry` | resolve um passo de resultado incerto |
+| `sinuelo agents` / `sinuelo workers` | agentes registrados / workers e sua saúde |
+
+Ids curtos funcionam como no git: os 8 caracteres que aparecem nos logs, ou qualquer prefixo sem ambiguidade.
+
+### Usando a API diretamente
+
+```sh
+KEY=$(jq -r .api_key .sinuelo/dev.json)
 curl -X POST localhost:8090/v1/agents -H "Authorization: Bearer $KEY" \
   -d '{"name":"demo","configuration":{"model":"fake:echo","fake":{"steps":3,"step_delay_ms":500}}}'
 curl -X POST localhost:8090/v1/runs -H "Authorization: Bearer $KEY" \
-  -d '{"agent_id":"<id>","input":{"message":"oi"}}'
+  -d '{"agent_name":"demo","input":{"message":"oi"}}'
 ```
 
 ## Agente com LLM e tools
@@ -76,7 +116,7 @@ async def close_account(ctx: ToolContext, customer_id: str) -> str:
 support = Agent(name="suporte", model="anthropic:claude-opus-5-5",
                 instructions="Você é o suporte.", tools=[get_customer, close_account], max_steps=15)
 
-sinuelo = Sinuelo()          # SINUELO_API_KEY / SINUELO_URL
+sinuelo = Sinuelo()          # argumentos, SINUELO_API_KEY / SINUELO_URL, ou .sinuelo/dev.json
 sinuelo.serve(support)       # registra o agente e executa as tools (bloqueante)
 ```
 
@@ -89,16 +129,25 @@ for a in await sinuelo.approvals.list(): await sinuelo.approvals.approve(a, by="
 result = await run.wait()
 ```
 
+`serve()` imprime um cabeçalho (servidor, agentes, tools) e uma linha por chamada de tool, a menos que sua aplicação já tenha configurado `logging`. Erros do SDK são tipados (`Unauthorized`, `NotFound`, `Conflict`, `Unavailable`, `ConnectionFailed`, `ConfigError`, todos `SinueloError`) e trazem uma dica do que fazer; o pacote é tipado (`py.typed`).
+
 Falhas de tool: `PermanentToolError` volta ao modelo; `NotProcessed` é retentada sempre; qualquer outra exceção é tratada como incerta (retentada só se `idempotent=True`, senão o step fica `UNKNOWN` e a run suspende até `sinuelo.runs.reconcile(...)`).
 
 Endpoints novos: `POST /v1/tasks/poll|{id}/heartbeat|{id}/complete|{id}/fail` (protocolo dos tool workers), `GET /v1/approvals`, `POST /v1/runs/{id}/approvals/{aid}`, `POST /v1/runs/{id}/steps/{key}/reconcile`, `POST /v1/runs/{id}/resume`, e `GET /v1/runs/{id}/events` com `Accept: text/event-stream`. Runs podem ser criadas por `agent_name`; registrar um agente com a mesma configuração não cria versão nova.
+
+Exemplos completos em [`examples/`](examples).
+
+## Observabilidade
+
+**Métricas.** `GET /metrics` na porta da API, no formato do Prometheus (desligue com `SINUELO_METRICS=off`; workers sem API expõem em `SINUELO_METRICS_ADDR=:9464`). Os contadores vêm do journal: runs iniciadas e finalizadas por agente e status, passos por tipo, nome e resultado (incluindo `unknown`), duração de passos e runs, retries, tokens e custo por modelo, requisições HTTP por rota. Os gauges leem o Postgres no scrape, então todo processo reporta o mesmo valor: runs por status, runs prontas e há quanto tempo a mais antiga espera, aprovações pendentes, passos a reconciliar, tarefas de tools na fila e workers ativos.
+
+**Traces.** Com `OTEL_EXPORTER_OTLP_ENDPOINT` definido, cada run vira um trace OpenTelemetry (OTLP/HTTP; as variáveis `OTEL_*` padrão valem). O trace id **é** o id da run, então os spans de processos diferentes (API, workers, um worker que morreu no meio) caem no mesmo trace sem propagar contexto: o journal já diz a qual run cada evento pertence. Cada tentativa de cada passo é um span (com modelo, tokens e custo nos atributos `gen_ai.*`), e esperas por aprovação também.
 
 ## Testes
 
 ```sh
 go test ./internal/...                                       # unitários
-SINUELO_TEST_DATABASE_URL=postgres://sinuelo:sinuelo@localhost:55432/sinuelo?sslmode=disable \
-  go test -count=1 ./tests/integration/...                   # integração (Postgres real)
+go test -count=1 ./tests/integration/...                     # integração (Postgres real, banco sinuelo_test)
 cd sdk/python && python -m venv .venv && .venv/Scripts/pip install -e ".[dev]"
 .venv/Scripts/python -m pytest                               # SDK (unitários)
 SINUELO_E2E=1 .venv/Scripts/python -m pytest                 # SDK ponta a ponta: binário real + Anthropic falso

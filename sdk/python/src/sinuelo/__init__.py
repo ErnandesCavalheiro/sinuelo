@@ -4,6 +4,12 @@ from .agent import Agent
 from .client import Run, RunResult, Sinuelo
 from .errors import (
     ApiError,
+    ConfigError,
+    Conflict,
+    ConnectionFailed,
+    NotFound,
+    Unauthorized,
+    Unavailable,
     LeaseLost,
     NotProcessed,
     PermanentToolError,
@@ -13,6 +19,7 @@ from .errors import (
 from .tools import Tool, ToolContext, http_tool, sleep_tool, tool
 
 __all__ = [
-    "Agent", "ApiError", "LeaseLost", "NotProcessed", "PermanentToolError", "Run", "RunResult",
+    "Agent", "ApiError", "ConfigError", "Conflict", "ConnectionFailed", "LeaseLost", "NotFound",
+    "Unauthorized", "Unavailable", "NotProcessed", "PermanentToolError", "Run", "RunResult",
     "Sinuelo", "SinueloError", "Tool", "ToolContext", "ToolError", "http_tool", "sleep_tool", "tool",
 ]

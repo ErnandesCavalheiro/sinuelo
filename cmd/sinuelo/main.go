@@ -1,45 +1,202 @@
-// Command sinuelo is the single runtime binary: server, worker, dev, migrate, tenant.
+// Command sinuelo is the single binary: it runs the runtime (server, worker,
+// dev) and is the operator's tool (runs, approvals, reconcile, doctor).
 package main
 
 import (
-	"context"
 	"errors"
 	"flag"
 	"fmt"
-	"log/slog"
-	"net/http"
 	"os"
-	"os/signal"
-	"strconv"
-	"sync"
-	"syscall"
-	"time"
-
-	"github.com/ErnandesCavalheiro/sinuelo/internal/agent"
-	"github.com/ErnandesCavalheiro/sinuelo/internal/api"
-	"github.com/ErnandesCavalheiro/sinuelo/internal/engine"
-	"github.com/ErnandesCavalheiro/sinuelo/internal/llm"
-	"github.com/ErnandesCavalheiro/sinuelo/internal/store"
-	"github.com/ErnandesCavalheiro/sinuelo/internal/worker"
+	"sort"
+	"strings"
 )
 
-const usage = `usage: sinuelo <command> [flags]
+var version = "0.1.0-dev" // set with -ldflags "-X main.version=..."
 
-commands:
-  server          run the HTTP API (runs migrations first)
-  worker          run a worker that executes runs
-  dev             run server and worker in one process
-  migrate         apply database migrations
-  tenant create   create a tenant and print its API key
+type command struct {
+	name, group, args, summary, help string
+	run                              func(args []string) error
+}
 
-env:
-  SINUELO_DATABASE_URL  postgres URL (default postgres://sinuelo:sinuelo@localhost:55432/sinuelo?sslmode=disable)
-  SINUELO_HTTP_ADDR     listen address (default :8090)
-  SINUELO_WORKER_ID, SINUELO_WORKER_CONCURRENCY (10), SINUELO_LEASE_DURATION (30s),
-  SINUELO_HEARTBEAT_INTERVAL (10s), SINUELO_POLL_INTERVAL (500ms), SINUELO_SHUTDOWN_GRACE (20s),
-  SINUELO_TASK_LEASE (30s, tool worker lease between heartbeats)
-  ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL, OPENAI_API_KEY, OPENAI_BASE_URL  (worker: model providers)
+var commands []*command
+
+func register(c *command) { commands = append(commands, c) }
+
+func find(name string) *command {
+	for _, c := range commands {
+		if c.name == name {
+			return c
+		}
+	}
+	return nil
+}
+
+var groups = []string{"Run Sinuelo", "Operate", "Admin"}
+
+// order is how commands are listed in help, most used first.
+var order = []string{"dev", "server", "worker", "doctor", "runs", "approvals", "reconcile", "agents", "workers", "migrate", "tenant"}
+
+func usage(u *ui) {
+	u.printf("%s %s\n\n", u.bold("sinuelo"), u.dim("— durable runtime for AI agents · "+version))
+	u.printf("%s sinuelo <command> [flags]\n", u.dim("usage:"))
+	for _, g := range groups {
+		u.printf("\n%s\n", u.bold(g))
+		for _, name := range order {
+			if c := find(name); c != nil && c.group == g {
+				u.printf("  %s %s\n", padRight(c.name, 11), c.summary)
+			}
+		}
+	}
+	u.printf("\n%s\n", u.dim("Run `sinuelo help <command>` for details, `sinuelo help env` for environment variables."))
+	u.printf("%s\n", u.dim("Getting started: `docker compose up -d`, then `sinuelo dev`."))
+}
+
+const envHelp = `Environment variables
+
+Runtime (dev, server, worker)
+  SINUELO_DATABASE_URL        Postgres URL
+                              default postgres://sinuelo:sinuelo@localhost:55432/sinuelo?sslmode=disable
+  SINUELO_HTTP_ADDR           API listen address (default :8090)
+  SINUELO_LOG_FORMAT          auto | pretty | json  (auto: pretty on a terminal, json otherwise)
+  SINUELO_LOG_LEVEL           debug | info | warn | error (default info)
+  NO_COLOR                    disable colors
+  SINUELO_METRICS             off disables /metrics (default on)
+  OTEL_EXPORTER_OTLP_ENDPOINT send traces over OTLP/HTTP (e.g. http://localhost:4318)
+
+Worker
+  ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL   Anthropic models ("anthropic:claude-opus-5-5")
+  OPENAI_API_KEY, OPENAI_BASE_URL         OpenAI models ("openai:gpt-4.1")
+  SINUELO_WORKER_ID                       default <hostname>-<random>
+  SINUELO_WORKER_CONCURRENCY              runs in parallel (default 10)
+  SINUELO_LEASE_DURATION                  how long a run stays owned without heartbeats (30s)
+  SINUELO_HEARTBEAT_INTERVAL              (10s)
+  SINUELO_POLL_INTERVAL                   idle polling, besides LISTEN/NOTIFY (500ms)
+  SINUELO_SHUTDOWN_GRACE                  time to finish steps on Ctrl+C before handing runs back (20s)
+  SINUELO_TASK_LEASE                      tool worker lease between heartbeats (30s)
+
+Operator commands (runs, approvals, reconcile, agents, workers)
+  SINUELO_URL                 API address (default from .sinuelo/dev.json, else http://localhost:8090)
+  SINUELO_API_KEY             API key (default from .sinuelo/dev.json, written by ` + "`sinuelo dev`" + `)
 `
+
+func main() {
+	u := newUI()
+	args := os.Args[1:]
+	if len(args) == 0 {
+		usage(u)
+		return
+	}
+	switch args[0] {
+	case "-h", "--help", "help":
+		if len(args) > 1 {
+			if args[1] == "env" {
+				u.printf("%s", envHelp)
+				return
+			}
+			if c := find(args[1]); c != nil {
+				commandHelp(u, c)
+				return
+			}
+		}
+		usage(u)
+		return
+	case "-v", "--version", "version":
+		u.printf("sinuelo %s\n", version)
+		return
+	}
+	c := find(args[0])
+	if c == nil {
+		fmt.Fprintf(os.Stderr, "%s unknown command %q\n", u.red("error:"), args[0])
+		if s := suggest(args[0]); s != "" {
+			fmt.Fprintf(os.Stderr, "  did you mean %s?\n", u.bold(s))
+		}
+		fmt.Fprintln(os.Stderr, u.dim("  run `sinuelo help` for the list of commands"))
+		os.Exit(2)
+	}
+	if err := c.run(args[1:]); err != nil {
+		os.Exit(report(u, err))
+	}
+}
+
+func commandHelp(u *ui, c *command) {
+	u.printf("%s %s\n\n%s\n", u.bold("sinuelo "+c.name), c.args, c.summary)
+	if c.help != "" {
+		u.printf("\n%s\n", strings.TrimRight(c.help, "\n"))
+	}
+}
+
+// report prints err for a person and returns the exit code.
+func report(u *ui, err error) int {
+	if errors.Is(err, flag.ErrHelp) {
+		return 0
+	}
+	var ue userError
+	if errors.As(err, &ue) {
+		fmt.Fprintf(os.Stderr, "%s %s\n", u.red("error:"), ue.msg)
+		for _, h := range ue.hints {
+			fmt.Fprintf(os.Stderr, "  %s %s\n", u.dim("→"), h)
+		}
+		return 1
+	}
+	var ae *apiError
+	if errors.As(err, &ae) {
+		fmt.Fprintf(os.Stderr, "%s %s %s\n", u.red("error:"), ae.Message, u.dim(fmt.Sprintf("(%d %s)", ae.Status, ae.Code)))
+		return 1
+	}
+	fmt.Fprintf(os.Stderr, "%s %v\n", u.red("error:"), err)
+	return 1
+}
+
+// suggest finds the closest command name, for typos.
+func suggest(s string) string {
+	best, bestD := "", 3
+	names := make([]string, 0, len(commands))
+	for _, c := range commands {
+		names = append(names, c.name)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		if d := levenshtein(s, n); d < bestD {
+			best, bestD = n, d
+		}
+	}
+	return best
+}
+
+func levenshtein(a, b string) int {
+	prev := make([]int, len(b)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		cur := make([]int, len(b)+1)
+		cur[0] = i
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+		}
+		prev = cur
+	}
+	return prev[len(b)]
+}
+
+// flags builds a FlagSet whose -h prints the command's help.
+func flags(u *ui, c string) *flag.FlagSet {
+	fs := flag.NewFlagSet(c, flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	fs.Usage = func() {
+		if cmd := find(c); cmd != nil {
+			commandHelp(u, cmd)
+		}
+		u.printf("\n%s\n", u.bold("Flags"))
+		fs.SetOutput(u.out)
+		fs.PrintDefaults()
+	}
+	return fs
+}
 
 func env(key, def string) string {
 	if v := os.Getenv(key); v != "" {
@@ -48,141 +205,19 @@ func env(key, def string) string {
 	return def
 }
 
-func main() {
-	if len(os.Args) < 2 {
-		fmt.Fprint(os.Stderr, usage)
-		os.Exit(2)
-	}
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
-	dbURL := env("SINUELO_DATABASE_URL", "postgres://sinuelo:sinuelo@localhost:55432/sinuelo?sslmode=disable")
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
-	var err error
-	switch os.Args[1] {
-	case "migrate":
-		err = store.Migrate(dbURL)
-	case "server", "worker", "dev":
-		err = runtime(ctx, logger, dbURL, os.Args[1])
-	case "tenant":
-		err = tenantCmd(ctx, dbURL, os.Args[2:])
-	default:
-		fmt.Fprint(os.Stderr, usage)
-		os.Exit(2)
-	}
-	if err != nil {
-		logger.Error("fatal", "err", err)
-		os.Exit(1)
-	}
-}
-
-func envDuration(key string, def time.Duration) time.Duration {
-	d, err := time.ParseDuration(os.Getenv(key))
-	if err != nil {
-		return def
-	}
-	return d
-}
-
-func runtime(ctx context.Context, logger *slog.Logger, dbURL, mode string) error {
-	if err := store.Migrate(dbURL); err != nil {
-		return fmt.Errorf("migrate: %w", err)
-	}
-	st, err := store.Open(ctx, dbURL)
-	if err != nil {
-		return err
-	}
-	defer st.Close()
-
-	var (
-		wg   sync.WaitGroup
-		errs = make(chan error, 2)
-	)
-	start := func(f func() error) {
-		wg.Add(1)
-		go func() { defer wg.Done(); errs <- f() }()
-	}
-	if mode == "server" || mode == "dev" {
-		start(func() error { return runServer(ctx, logger, st) })
-	}
-	if mode == "worker" || mode == "dev" {
-		start(func() error { return runWorker(ctx, logger, st) })
-	}
-	wg.Wait()
-	close(errs)
-	for err := range errs {
-		if err != nil {
-			return err
+// flagsParse parses flags that may come before or after positional
+// arguments ("runs show abc --json" and "runs show --json abc").
+func flagsParse(fs *flag.FlagSet, args []string) ([]string, error) {
+	var pos []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			return nil, err
 		}
+		args = fs.Args()
+		if len(args) == 0 {
+			return pos, nil
+		}
+		pos = append(pos, args[0])
+		args = args[1:]
 	}
-	return nil
-}
-
-func runWorker(ctx context.Context, logger *slog.Logger, st *store.Store) error {
-	conc, _ := strconv.Atoi(os.Getenv("SINUELO_WORKER_CONCURRENCY"))
-	cfg := worker.Config{
-		ID:                os.Getenv("SINUELO_WORKER_ID"),
-		Concurrency:       conc,
-		PollInterval:      envDuration("SINUELO_POLL_INTERVAL", 0),
-		LeaseDuration:     envDuration("SINUELO_LEASE_DURATION", 0),
-		HeartbeatInterval: envDuration("SINUELO_HEARTBEAT_INTERVAL", 0),
-		ShutdownGrace:     envDuration("SINUELO_SHUTDOWN_GRACE", 0),
-	}
-	eng := &engine.Engine{Store: st, Agents: agent.NewRegistry(
-		llm.NewAnthropic(os.Getenv("ANTHROPIC_API_KEY"), os.Getenv("ANTHROPIC_BASE_URL")),
-		llm.NewOpenAI(os.Getenv("OPENAI_API_KEY"), os.Getenv("OPENAI_BASE_URL")),
-	), Logger: logger}
-	return worker.New(cfg, st, eng, logger).Run(ctx)
-}
-
-func runServer(ctx context.Context, logger *slog.Logger, st *store.Store) error {
-	srv := &http.Server{
-		Addr:              env("SINUELO_HTTP_ADDR", ":8090"),
-		Handler:           (&api.Server{Store: st, Logger: logger, TaskLease: envDuration("SINUELO_TASK_LEASE", 0)}).Handler(),
-		ReadHeaderTimeout: 10 * time.Second,
-	}
-	errc := make(chan error, 1)
-	go func() { errc <- srv.ListenAndServe() }()
-	logger.Info("server listening", "addr", srv.Addr)
-
-	select {
-	case err := <-errc:
-		return err
-	case <-ctx.Done():
-	}
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	if err := srv.Shutdown(shutdownCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		return err
-	}
-	logger.Info("server stopped")
-	return nil
-}
-
-func tenantCmd(ctx context.Context, dbURL string, args []string) error {
-	if len(args) == 0 || args[0] != "create" {
-		return errors.New("usage: sinuelo tenant create --name NAME")
-	}
-	fs := flag.NewFlagSet("tenant create", flag.ExitOnError)
-	name := fs.String("name", "default", "tenant name")
-	_ = fs.Parse(args[1:])
-
-	if err := store.Migrate(dbURL); err != nil {
-		return err
-	}
-	st, err := store.Open(ctx, dbURL)
-	if err != nil {
-		return err
-	}
-	defer st.Close()
-	t, err := st.CreateTenant(ctx, *name)
-	if err != nil {
-		return err
-	}
-	key, err := st.CreateAPIKey(ctx, t.ID)
-	if err != nil {
-		return err
-	}
-	fmt.Printf("tenant_id: %s\napi_key:   %s\n(store the key now; it is not shown again)\n", t.ID, key)
-	return nil
 }

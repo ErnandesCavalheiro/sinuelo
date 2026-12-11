@@ -7,7 +7,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ErnandesCavalheiro/sinuelo/internal/events"
@@ -83,7 +85,36 @@ type Error struct {
 }
 
 func (e *Error) Error() string {
-	return fmt.Sprintf("%s: %s (status %d): %s", e.Provider, e.Code, e.Status, e.Message)
+	if e.Status == 0 {
+		return fmt.Sprintf("can't reach %s: %s", e.Provider, netCause(e.Message))
+	}
+	return fmt.Sprintf("%s returned %d %s: %s", e.Provider, e.Status, e.Code, e.Message)
+}
+
+var dialAddr = regexp.MustCompile(`dial tcp ([^ ]+?):? `)
+
+// netCause shortens Go's network errors ("Post \"https://...\": dial tcp
+// 127.0.0.1:8199: connectex: No connection could be made...") to what a
+// person needs: what failed and where.
+func netCause(msg string) string {
+	where := ""
+	if m := dialAddr.FindStringSubmatch(msg); m != nil {
+		where = " (" + strings.TrimSuffix(m[1], ":") + ")"
+	}
+	low := strings.ToLower(msg)
+	switch {
+	case strings.Contains(low, "refused") || strings.Contains(low, "no connection could be made"):
+		return "connection refused" + where
+	case strings.Contains(low, "no such host"):
+		return "unknown host" + where
+	case strings.Contains(low, "timeout") || strings.Contains(low, "deadline exceeded"):
+		return "timed out" + where
+	case strings.Contains(low, "connection reset") || strings.Contains(low, "forcibly closed"):
+		return "connection reset" + where
+	case strings.Contains(low, "eof"):
+		return "connection closed unexpectedly" + where
+	}
+	return msg
 }
 
 // Classify maps an HTTP status to retryability.

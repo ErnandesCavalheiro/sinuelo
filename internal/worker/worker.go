@@ -28,7 +28,7 @@ type Config struct {
 	ShutdownGrace     time.Duration // time in-flight runs get to finish on shutdown
 }
 
-func (c Config) withDefaults() Config {
+func (c Config) WithDefaults() Config {
 	if c.ID == "" {
 		host, _ := os.Hostname()
 		c.ID = host + "-" + uuid.NewString()[:8]
@@ -44,7 +44,8 @@ func (c Config) withDefaults() Config {
 	def(&c.PollInterval, 500*time.Millisecond)
 	def(&c.MaxPollInterval, 5*time.Second)
 	def(&c.LeaseDuration, 30*time.Second)
-	def(&c.HeartbeatInterval, 10*time.Second)
+	// A third of the lease: two heartbeats can be lost before it expires.
+	def(&c.HeartbeatInterval, c.LeaseDuration/3)
 	def(&c.ReaperInterval, 5*time.Second)
 	def(&c.ShutdownGrace, 20*time.Second)
 	return c
@@ -71,7 +72,7 @@ type Worker struct {
 }
 
 func New(cfg Config, st *store.Store, eng *engine.Engine, log *slog.Logger) *Worker {
-	cfg = cfg.withDefaults()
+	cfg = cfg.WithDefaults()
 	killCtx, kill := context.WithCancelCause(context.Background())
 	return &Worker{
 		cfg: cfg, store: st, engine: eng, log: log.With("worker_id", cfg.ID),
@@ -127,7 +128,7 @@ claimLoop:
 		if err != nil || lease == nil {
 			<-slots
 			if err != nil && bgCtx.Err() == nil {
-				w.log.Error("claim failed", "err", err)
+				w.logDBError("claim failed", err)
 			}
 			if !w.idle(bgCtx, backoff) {
 				break claimLoop
@@ -281,12 +282,12 @@ func (w *Worker) reapLoop(ctx context.Context) {
 		stats, err := w.store.Reap(ctx, 100)
 		if err != nil {
 			if ctx.Err() == nil {
-				w.log.Error("reaper failed", "err", err)
+				w.logDBError("reaper failed", err)
 			}
 			continue
 		}
 		if stats.Recovered > 0 || stats.Resumed > 0 || stats.TasksExpired > 0 {
-			w.log.Info("reaper pass", "recovered", stats.Recovered, "resumed", stats.Resumed, "tasks_expired", stats.TasksExpired)
+			w.log.Debug("reaper pass", "recovered", stats.Recovered, "resumed", stats.Resumed, "tasks_expired", stats.TasksExpired)
 		}
 	}
 }
@@ -339,4 +340,14 @@ func (w *Worker) listenOnce(ctx context.Context) error {
 		default:
 		}
 	}
+}
+
+// logDBError logs a database outage as a warning (the worker retries on its
+// own) and anything else as an error.
+func (w *Worker) logDBError(msg string, err error) {
+	if store.Unavailable(err) {
+		w.log.Warn("database unavailable; retrying", "during", msg, "err", err)
+		return
+	}
+	w.log.Error(msg, "err", err)
 }

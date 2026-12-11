@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"strings"
 	"time"
 
@@ -34,7 +35,9 @@ var (
 )
 
 type Store struct {
-	Pool *pgxpool.Pool
+	// Observer, if set, sees every committed journal append.
+	Observer Observer
+	Pool     *pgxpool.Pool
 }
 
 func Open(ctx context.Context, url string) (*Store, error) {
@@ -51,11 +54,35 @@ func Open(ctx context.Context, url string) (*Store, error) {
 
 func (s *Store) Close() { s.Pool.Close() }
 
-// Migrate applies all pending migrations.
-func Migrate(url string) error {
+// MigrationStatus reports the database's schema version and the latest one
+// this binary ships.
+func MigrationStatus(url string) (current, latest uint, dirty bool, err error) {
+	entries, err := fs.Glob(migrations.FS, "*.up.sql")
+	if err != nil {
+		return 0, 0, false, err
+	}
+	for _, e := range entries {
+		var n uint
+		if _, err := fmt.Sscanf(e, "%d_", &n); err == nil && n > latest {
+			latest = n
+		}
+	}
+	m, err := newMigrate(url)
+	if err != nil {
+		return 0, latest, false, err
+	}
+	defer m.Close()
+	current, dirty, err = m.Version()
+	if errors.Is(err, migrate.ErrNilVersion) {
+		return 0, latest, false, nil
+	}
+	return current, latest, dirty, err
+}
+
+func newMigrate(url string) (*migrate.Migrate, error) {
 	src, err := iofs.New(migrations.FS, ".")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	dbURL := url
 	for _, p := range []string{"postgres://", "postgresql://"} {
@@ -63,7 +90,12 @@ func Migrate(url string) error {
 			dbURL = "pgx5://" + strings.TrimPrefix(dbURL, p)
 		}
 	}
-	m, err := migrate.NewWithSourceInstance("iofs", src, dbURL)
+	return migrate.NewWithSourceInstance("iofs", src, dbURL)
+}
+
+// Migrate applies all pending migrations.
+func Migrate(url string) error {
+	m, err := newMigrate(url)
 	if err != nil {
 		return err
 	}
@@ -140,7 +172,7 @@ type Agent struct {
 func (s *Store) CreateAgent(ctx context.Context, tenantID uuid.UUID, name string, config json.RawMessage) (Agent, bool, error) {
 	a := Agent{ID: newID(), Name: name, Configuration: config}
 	created := false
-	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+	err := s.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		// Serialize version assignment per (tenant, name).
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1::text || '/' || $2))`, tenantID, name); err != nil {
 			return err
@@ -198,6 +230,7 @@ func (s *Store) ListAgents(ctx context.Context, tenantID uuid.UUID, limit int) (
 type Run struct {
 	ID              uuid.UUID        `json:"id"`
 	AgentID         uuid.UUID        `json:"agent_id"`
+	AgentName       string           `json:"agent_name"`
 	AgentVersion    int              `json:"agent_version"`
 	Status          domain.RunStatus `json:"status"`
 	SuspendReason   *string          `json:"suspend_reason,omitempty"`
@@ -216,13 +249,13 @@ type Run struct {
 	CompletedAt     *time.Time       `json:"completed_at,omitempty"`
 }
 
-const runColumns = `id, agent_id, agent_version, status, suspend_reason, input, output, error,
+const runColumns = `id, agent_id, (SELECT name FROM agents a WHERE a.id = runs.agent_id), agent_version, status, suspend_reason, input, output, error,
 	steps_completed, steps_total, cost_usd::float8, max_steps, max_cost::float8, max_duration_seconds,
 	fencing_token, last_event_sequence, cancel_requested_at IS NOT NULL, created_at, started_at, completed_at`
 
 func scanRun(row pgx.Row) (Run, error) {
 	var r Run
-	err := row.Scan(&r.ID, &r.AgentID, &r.AgentVersion, &r.Status, &r.SuspendReason, &r.Input, &r.Output, &r.Error,
+	err := row.Scan(&r.ID, &r.AgentID, &r.AgentName, &r.AgentVersion, &r.Status, &r.SuspendReason, &r.Input, &r.Output, &r.Error,
 		&r.StepsCompleted, &r.StepsTotal, &r.CostUSD, &r.Limits.MaxSteps, &r.Limits.MaxCost, &r.Limits.MaxDurationSeconds,
 		&r.FencingToken, &r.LastSequence, &r.CancelRequested, &r.CreatedAt, &r.StartedAt, &r.CompletedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -246,7 +279,7 @@ func (s *Store) CreateRun(ctx context.Context, tenantID uuid.UUID, p CreateRunPa
 		run     Run
 		created bool
 	)
-	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+	err := s.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		if p.IdempotencyKey != "" {
 			existing, err := scanRun(tx.QueryRow(ctx, `SELECT `+runColumns+` FROM runs
 				WHERE tenant_id = $1 AND idempotency_key = $2`, tenantID, p.IdempotencyKey))
@@ -322,12 +355,22 @@ type ListRunsParams struct {
 	Status  domain.RunStatus
 	AgentID uuid.UUID
 	Before  uuid.UUID // cursor: runs with id < Before (UUIDv7 is time-ordered)
+	// IDMatch finds runs from what a person typed: the start of the short id
+	// shown in logs (its last 8 hex digits), or the start or end of the full
+	// id. Dashes are ignored.
+	IDMatch string
 	Limit   int
 }
 
 func (s *Store) ListRuns(ctx context.Context, tenantID uuid.UUID, p ListRunsParams) ([]Run, error) {
 	q := `SELECT ` + runColumns + ` FROM runs WHERE tenant_id = $1`
 	args := []any{tenantID}
+	if p.IDMatch != "" {
+		args = append(args, strings.ToLower(p.IDMatch))
+		n := len(args)
+		q += fmt.Sprintf(` AND (right(replace(id::text, '-', ''), 8) LIKE $%d || '%%'
+			OR replace(id::text, '-', '') LIKE $%d || '%%' OR replace(id::text, '-', '') LIKE '%%' || $%d)`, n, n, n)
+	}
 	if p.Status != "" {
 		args = append(args, p.Status)
 		q += fmt.Sprintf(" AND status = $%d", len(args))
@@ -356,7 +399,7 @@ func (s *Store) ListRuns(ctx context.Context, tenantID uuid.UUID, p ListRunsPara
 // the append only succeeds while the caller still holds the current lease.
 func (s *Store) AppendEvents(ctx context.Context, tenantID, runID uuid.UUID, fencingToken *int64, evs []events.Event) (*events.RunState, error) {
 	var state *events.RunState
-	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+	err := s.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
 		state, err = appendTx(ctx, tx, tenantID, runID, fencingToken, evs)
 		return err
@@ -411,6 +454,7 @@ func appendTx(ctx context.Context, tx pgx.Tx, tenantID, runID uuid.UUID, fencing
 	if err := writeProjection(ctx, tx, tenantID, state); err != nil {
 		return nil, err
 	}
+	recordAppend(ctx, Appended{TenantID: tenantID, State: state, Events: evs})
 	return state, nil
 }
 
@@ -584,7 +628,7 @@ func (s *Store) ListSteps(ctx context.Context, tenantID, runID uuid.UUID) ([]Ste
 // RequestCancel cancels idle runs immediately and flags running ones for
 // cooperative cancellation by their worker (D9).
 func (s *Store) RequestCancel(ctx context.Context, tenantID, runID uuid.UUID, reason string) (Run, error) {
-	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+	err := s.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		var status domain.RunStatus
 		var requested bool
 		err := tx.QueryRow(ctx, `SELECT status, cancel_requested_at IS NOT NULL FROM runs

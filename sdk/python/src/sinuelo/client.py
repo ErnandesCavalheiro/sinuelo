@@ -9,7 +9,7 @@ from typing import Any, AsyncIterator
 import httpx
 
 from .agent import Agent
-from .errors import ApiError, LeaseLost
+from .errors import ConfigError, ConnectionFailed, NotFound, api_error
 
 TERMINAL = {"COMPLETED", "FAILED", "CANCELLED"}
 
@@ -143,7 +143,7 @@ class Approvals:
             if run_id is None:
                 match = [a for a in await self.list(status=None) if a["id"] == approval_id]
                 if not match:
-                    raise ApiError(404, "not_found", f"approval {approval_id} not found")
+                    raise NotFound(404, "not_found", f"approval {approval_id} not found")
                 run_id = match[0]["run_id"]
         body = {"decision": decision, "comment": comment, "decided_by": by}
         return Run(self._c, await self._c._request("POST", f"/v1/runs/{run_id}/approvals/{approval_id}", json=body))
@@ -155,17 +155,46 @@ class Approvals:
         return await self._decide(approval, run_id, "reject", comment, by)
 
 
+DEV_FILE = os.path.join(".sinuelo", "dev.json")
+
+
+def find_dev_credentials(start: str | None = None) -> tuple[dict[str, Any], str] | None:
+    """Find the credentials `sinuelo dev` saved, looking up from ``start`` (cwd)."""
+    d = os.path.abspath(start or os.getcwd())
+    while True:
+        path = os.path.join(d, DEV_FILE)
+        if os.path.isfile(path):
+            with open(path, encoding="utf-8") as f:
+                return json.load(f), path
+        parent = os.path.dirname(d)
+        if parent == d:
+            return None
+        d = parent
+
+
 class Sinuelo:
     """Client for a Sinuelo server.
 
-    Defaults come from SINUELO_API_KEY and SINUELO_URL.
+    Credentials come from, in order: the arguments, SINUELO_API_KEY /
+    SINUELO_URL, and the .sinuelo/dev.json that `sinuelo dev` writes (found
+    from the current directory upwards). So in local development
+    ``Sinuelo()`` just works.
     """
 
     def __init__(self, api_key: str | None = None, url: str | None = None, timeout: float = 30.0):
         api_key = api_key or os.environ.get("SINUELO_API_KEY")
+        url = url or os.environ.get("SINUELO_URL")
+        self.credentials_from = "arguments or environment"
         if not api_key:
-            raise ValueError("api_key is required (or set SINUELO_API_KEY)")
-        self.url = (url or os.environ.get("SINUELO_URL") or "http://localhost:8090").rstrip("/")
+            found = find_dev_credentials()
+            if found:
+                dev, path = found
+                api_key, url = dev.get("api_key"), url or dev.get("url")
+                self.credentials_from = path
+        if not api_key:
+            raise ConfigError("no Sinuelo API key",
+                              "pass api_key=, set SINUELO_API_KEY, or run `sinuelo dev` (it saves one to .sinuelo/dev.json)")
+        self.url = (url or "http://localhost:8090").rstrip("/")
         self._api_key, self._timeout = api_key, timeout
         self._http = self._new_http()
         self.runs = Runs(self)
@@ -192,8 +221,7 @@ class Sinuelo:
             code, msg = err.get("code", "error"), err.get("message", "")
         except Exception:
             code, msg = "error", resp.text
-        cls = LeaseLost if code == "lease_lost" else ApiError
-        raise cls(resp.status_code, code, msg)
+        raise api_error(resp.status_code, code, msg)
 
     async def _request(self, method: str, path: str, *, json: Any = None, params: Any = None,
                        headers: dict[str, str] | None = None, timeout: float | None = None) -> Any:
@@ -202,7 +230,10 @@ class Sinuelo:
             kw["json"] = json
         if timeout is not None:
             kw["timeout"] = timeout
-        resp = await self._http.request(method, path, **kw)
+        try:
+            resp = await self._http.request(method, path, **kw)
+        except (httpx.ConnectError, httpx.ConnectTimeout) as e:
+            raise ConnectionFailed(self.url, e) from None  # the httpx chain is noise; kept on .cause
         if resp.status_code >= 400:
             self._raise(resp)
         if resp.status_code == 204 or not resp.content:
@@ -249,7 +280,10 @@ class Sinuelo:
 
     def serve(self, *agents: Agent, **kwargs: Any) -> None:
         """Blocking: register the agents and run their Python tools until Ctrl+C."""
+        from ._console import install
         from .worker import ToolWorker
+
+        install()
 
         async def main() -> None:
             worker = ToolWorker(self, list(agents), **kwargs)
@@ -258,7 +292,7 @@ class Sinuelo:
         try:
             asyncio.run(main())
         except KeyboardInterrupt:
-            pass
+            pass  # the worker already said goodbye
 
     async def serve_async(self, *agents: Agent, **kwargs: Any) -> None:
         from .worker import ToolWorker

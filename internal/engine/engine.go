@@ -82,7 +82,7 @@ func (e *Engine) Execute(ctx context.Context, lease *store.Lease) error {
 			case agent.ActionComplete:
 				_, err := x.append(ctx, events.MustNew(events.RunCompleted, events.RunCompletedPayload{Output: action.Output}))
 				if err == nil {
-					x.log.Info("run completed", "steps", len(state.Steps), "cost_usd", state.CostUSD)
+					x.log.Debug("run completed", "steps", len(state.Steps), "cost_usd", state.CostUSD)
 				}
 				return err
 			case agent.ActionFail:
@@ -148,7 +148,7 @@ func (x *execution) checkApproval(ctx context.Context, state *events.RunState, k
 		if err != nil {
 			return state, false, x.interrupted(ctx, err)
 		}
-		x.log.Info("approval requested", "step_key", key)
+		x.log.Debug("approval requested", "step_key", key)
 		return st, false, nil
 	case ap.Status == events.ApprovalApproved:
 		return state, true, nil
@@ -239,7 +239,7 @@ func (x *execution) recoverInterrupted(ctx context.Context, ag agent.Agent, stat
 	if len(evs) == 0 {
 		return state, nil
 	}
-	x.log.Info("recovering interrupted steps", "events", len(evs), "suspend", suspend)
+	x.log.Debug("recovering interrupted steps", "events", len(evs), "suspend", suspend)
 	st, err := x.append(ctx, evs...)
 	if err != nil {
 		return state, x.interrupted(ctx, err)
@@ -261,7 +261,7 @@ func (x *execution) dispatch(ctx context.Context, ag agent.Agent, state *events.
 	if err != nil {
 		return state, x.interrupted(ctx, err)
 	}
-	x.log.Info("tool dispatched to workers", "step_key", step.Key, "queue", d.Queue, "tool", d.Tool)
+	x.log.Debug("tool dispatched to workers", "step_key", step.Key, "queue", d.Queue, "tool", d.Tool)
 	return st, nil
 }
 
@@ -280,7 +280,7 @@ func (x *execution) stepFailed(ctx context.Context, ag agent.Agent, state *event
 
 	switch {
 	case se.Ambiguous && !pol.Idempotent:
-		log.Warn("non-idempotent step outcome unknown; suspending for reconciliation", "err", err)
+		log.Debug("non-idempotent step outcome unknown; suspending for reconciliation", "err", err)
 		state, err = x.append(ctx,
 			events.MustNew(events.StepUnknown, events.StepRefPayload{StepKey: key, Reason: se.Info.Message}),
 			events.MustNew(events.RunSuspended, events.ReasonPayload{Reason: "reconciliation_required"}))
@@ -292,7 +292,7 @@ func (x *execution) stepFailed(ctx context.Context, ag agent.Agent, state *event
 	case se.Retryable && !pol.Retry.Exhausted(step.Attempt):
 		delay := pol.Retry.Delay(step.Attempt, se.RetryAfter)
 		retryAt := time.Now().Add(delay).UTC()
-		log.Info("step failed; retry scheduled", "delay_ms", delay.Milliseconds(), "err", err)
+		log.Debug("step failed; retry scheduled", "delay_ms", delay.Milliseconds(), "err", err)
 		state, err = x.append(ctx, events.MustNew(events.StepRetryScheduled, events.StepRetryScheduledPayload{
 			StepKey: key, RetryAt: retryAt, Error: se.Info}))
 		if err != nil {
@@ -319,7 +319,7 @@ func (x *execution) stepFailed(ctx context.Context, ag agent.Agent, state *event
 		return state, nil
 
 	default:
-		log.Warn("step failed", "fail_run", se.FailRun, "err", err)
+		log.Debug("step failed", "fail_run", se.FailRun, "err", err)
 		evs := []events.Event{events.MustNew(events.StepFailed, events.StepFailedPayload{StepKey: key, Error: se.Info})}
 		if se.FailRun {
 			evs = append(evs, events.MustNew(events.RunFailed, events.RunFailedPayload{Error: se.Info}))
@@ -348,7 +348,7 @@ func (x *execution) interrupted(ctx context.Context, err error) error {
 		if aerr != nil {
 			return aerr
 		}
-		x.log.Info("run cancelled")
+		x.log.Debug("run cancelled")
 		return nil
 	}
 	return cause

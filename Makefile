@@ -1,10 +1,12 @@
 DB_URL ?= postgres://sinuelo:sinuelo@localhost:55432/sinuelo?sslmode=disable
-# The chaos harness gets a database of its own: its workers serve every tenant.
+# Tests and the chaos harness get databases of their own: workers serve every
+# tenant in a database, so a running `sinuelo dev` would pick up their runs.
+TEST_DB_URL ?= postgres://sinuelo:sinuelo@localhost:55432/sinuelo_test?sslmode=disable
 CHAOS_DB_URL ?= postgres://sinuelo:sinuelo@localhost:55432/sinuelo_chaos?sslmode=disable
 
 EXE := $(if $(filter Windows_NT,$(OS)),.exe,)
 
-.PHONY: build up down test test-unit test-integration server tenant chaos chaos-demo chaos-sabotage
+.PHONY: dev doctor build up down test test-unit test-integration server tenant chaos chaos-demo chaos-sabotage
 
 build:
 	go build -o bin/sinuelo$(EXE) ./cmd/sinuelo
@@ -20,9 +22,16 @@ test-unit:
 	go test ./internal/...
 
 test-integration: up
-	SINUELO_TEST_DATABASE_URL="$(DB_URL)" go test -count=1 ./tests/integration/...
+	SINUELO_TEST_DATABASE_URL="$(TEST_DB_URL)" go test -count=1 ./tests/integration/...
 
 test: test-unit test-integration
+
+# Everything local in one process; creates a dev API key in .sinuelo/dev.json.
+dev: up
+	SINUELO_DATABASE_URL="$(DB_URL)" go run ./cmd/sinuelo dev
+
+doctor:
+	SINUELO_DATABASE_URL="$(DB_URL)" go run ./cmd/sinuelo doctor
 
 server: up
 	SINUELO_DATABASE_URL="$(DB_URL)" go run ./cmd/sinuelo server

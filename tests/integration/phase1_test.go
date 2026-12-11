@@ -29,9 +29,15 @@ import (
 var st *store.Store
 
 func TestMain(m *testing.M) {
+	// A database of their own: a `sinuelo dev` running against the main
+	// database must not pick up the tests' runs (its workers serve every tenant).
 	url := os.Getenv("SINUELO_TEST_DATABASE_URL")
 	if url == "" {
-		println("SINUELO_TEST_DATABASE_URL not set; skipping integration tests")
+		url = "postgres://sinuelo:sinuelo@localhost:55432/sinuelo_test?sslmode=disable"
+	}
+	if err := store.EnsureDatabase(context.Background(), url); err != nil {
+		println("integration tests skipped: can't reach Postgres (" + err.Error() + ")")
+		println("start it with: docker compose up -d")
 		os.Exit(0)
 	}
 	if err := store.Migrate(url); err != nil {

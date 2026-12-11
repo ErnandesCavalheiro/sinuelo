@@ -31,7 +31,7 @@ type NewTask struct {
 // dispatched tool call is never lost or duplicated.
 func (s *Store) AppendWithTask(ctx context.Context, tenantID, runID uuid.UUID, fencingToken *int64, evs []events.Event, t NewTask) (*events.RunState, error) {
 	var state *events.RunState
-	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+	err := s.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
 		if state, err = appendTx(ctx, tx, tenantID, runID, fencingToken, evs); err != nil {
 			return err
@@ -63,7 +63,7 @@ type Task struct {
 // ClaimTask leases the oldest due task for one of the given tools.
 func (s *Store) ClaimTask(ctx context.Context, tenantID uuid.UUID, workerID string, queues, tools []string, leaseFor time.Duration) (*Task, error) {
 	var task *Task
-	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+	err := s.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		var t Task
 		var needsStart bool
 		err := tx.QueryRow(ctx, `
@@ -153,7 +153,7 @@ func runActive(ctx context.Context, tx pgx.Tx, runID uuid.UUID) (bool, error) {
 
 // CompleteTask records the tool result and wakes the run.
 func (s *Store) CompleteTask(ctx context.Context, tenantID, taskID uuid.UUID, token int64, output json.RawMessage) error {
-	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+	return s.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		t, err := lockTask(ctx, tx, tenantID, taskID, token)
 		if err != nil {
 			return err
@@ -186,7 +186,7 @@ const (
 )
 
 func (s *Store) FailTask(ctx context.Context, tenantID, taskID uuid.UUID, token int64, kind TaskFailure, info events.ErrorInfo, retryAfter time.Duration) error {
-	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+	return s.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		t, err := lockTask(ctx, tx, tenantID, taskID, token)
 		if err != nil {
 			return err
@@ -312,7 +312,7 @@ func (s *Store) ListApprovals(ctx context.Context, tenantID uuid.UUID, status st
 
 // DecideApproval records a human decision and wakes the run.
 func (s *Store) DecideApproval(ctx context.Context, tenantID, runID, approvalID uuid.UUID, approve bool, comment, by string) error {
-	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+	return s.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		var stepKey, status string
 		err := tx.QueryRow(ctx, `SELECT step_key, status FROM approvals WHERE tenant_id = $1 AND run_id = $2 AND id = $3`,
 			tenantID, runID, approvalID).Scan(&stepKey, &status)
@@ -351,7 +351,7 @@ const (
 // Reconcile resolves a step left UNKNOWN; the run resumes once no unknown steps remain.
 func (s *Store) Reconcile(ctx context.Context, tenantID, runID uuid.UUID, stepKey string, outcome ReconcileOutcome, output json.RawMessage, message string) (*events.RunState, error) {
 	var state *events.RunState
-	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+	err := s.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		cur, err := rebuildTx(ctx, tx, tenantID, runID)
 		if err != nil {
 			return err
@@ -399,7 +399,7 @@ func (s *Store) Reconcile(ctx context.Context, tenantID, runID uuid.UUID, stepKe
 // Resume continues a run suspended by a limit, optionally with new limits.
 func (s *Store) Resume(ctx context.Context, tenantID, runID uuid.UUID, limits *events.Limits) (*events.RunState, error) {
 	var state *events.RunState
-	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+	err := s.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		cur, err := rebuildTx(ctx, tx, tenantID, runID)
 		if err != nil {
 			return err

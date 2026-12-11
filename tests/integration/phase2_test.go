@@ -41,7 +41,7 @@ type runningWorker struct {
 
 func startWorker(t *testing.T, cfg worker.Config) *runningWorker {
 	t.Helper()
-	eng := &engine.Engine{Store: st, Agents: agent.DefaultRegistry(), Logger: quiet}
+	eng := &engine.Engine{Store: st, Agents: agent.NewRegistry(), Logger: quiet}
 	w := worker.New(cfg, st, eng, quiet)
 	ctx, cancel := context.WithCancel(context.Background())
 	rw := &runningWorker{w: w, cancel: cancel, done: make(chan struct{})}

@@ -1,0 +1,330 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+
+	"github.com/ErnandesCavalheiro/sinuelo/internal/domain"
+	"github.com/ErnandesCavalheiro/sinuelo/internal/events"
+	"github.com/ErnandesCavalheiro/sinuelo/internal/llm"
+	"github.com/ErnandesCavalheiro/sinuelo/internal/retry"
+	"github.com/ErnandesCavalheiro/sinuelo/internal/tools"
+)
+
+// ToolConfig declares a tool the model may call and how the runtime runs it.
+type ToolConfig struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	InputSchema json.RawMessage `json:"input_schema"`
+	Executor    tools.Executor  `json:"executor"`
+	Idempotent  bool            `json:"idempotent"` // default false: never blindly retried (D5)
+	Retry       *retry.Policy   `json:"retry,omitempty"`
+}
+
+// LLMConfig is the configuration of a model-driven agent:
+//
+//	{"model": "anthropic:claude-opus-5-5", "instructions": "...", "effort": "medium",
+//	 "max_tokens": 16000, "tools": [...], "retry": {...}, "pricing": {...}}
+type LLMConfig struct {
+	Model        string        `json:"model"`
+	Instructions string        `json:"instructions"`
+	MaxTokens    int           `json:"max_tokens"`
+	Effort       string        `json:"effort"`
+	Tools        []ToolConfig  `json:"tools"`
+	Retry        *retry.Policy `json:"retry,omitempty"`
+	Pricing      *llm.Price    `json:"pricing,omitempty"`
+}
+
+var toolName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
+
+func ParseLLMConfig(raw json.RawMessage) (LLMConfig, error) {
+	var c LLMConfig
+	if err := json.Unmarshal(raw, &c); err != nil {
+		return c, fmt.Errorf("agent config: %w", err)
+	}
+	provider, model, ok := strings.Cut(c.Model, ":")
+	if !ok || provider == "" || model == "" {
+		return c, fmt.Errorf(`model must be "provider:model", got %q`, c.Model)
+	}
+	switch c.Effort {
+	case "", "low", "medium", "high", "xhigh", "max":
+	default:
+		return c, fmt.Errorf("unknown effort %q", c.Effort)
+	}
+	seen := map[string]bool{}
+	for _, t := range c.Tools {
+		if !toolName.MatchString(t.Name) {
+			return c, fmt.Errorf("invalid tool name %q", t.Name)
+		}
+		if seen[t.Name] {
+			return c, fmt.Errorf("duplicate tool %q", t.Name)
+		}
+		seen[t.Name] = true
+		var schema map[string]any
+		if json.Unmarshal(t.InputSchema, &schema) != nil || schema["type"] != "object" {
+			return c, fmt.Errorf("tool %s: input_schema must be a JSON Schema object with type \"object\"", t.Name)
+		}
+		if t.Executor.Type != "http" || !strings.HasPrefix(t.Executor.URL, "http") {
+			return c, fmt.Errorf("tool %s: executor must be {\"type\":\"http\",\"url\":...}", t.Name)
+		}
+	}
+	return c, nil
+}
+
+// ValidateConfig checks an agent configuration at registration time.
+func ValidateConfig(raw json.RawMessage) error {
+	var head struct {
+		Model string `json:"model"`
+	}
+	if err := json.Unmarshal(raw, &head); err != nil {
+		return err
+	}
+	if strings.HasPrefix(head.Model, "fake:") {
+		_, err := NewFake(raw)
+		return err
+	}
+	_, err := ParseLLMConfig(raw)
+	return err
+}
+
+// LLMAgent runs the standard loop: model call, then each requested tool call
+// as its own step, then the next model call with the results, until the model
+// answers without tool calls.
+type LLMAgent struct {
+	cfg      LLMConfig
+	model    string
+	provider llm.Provider
+	tools    map[string]ToolConfig
+}
+
+func LLMFactory(p llm.Provider) Factory {
+	return func(raw json.RawMessage) (Agent, error) {
+		cfg, err := ParseLLMConfig(raw)
+		if err != nil {
+			return nil, err
+		}
+		_, model, _ := strings.Cut(cfg.Model, ":")
+		a := &LLMAgent{cfg: cfg, model: model, provider: p, tools: map[string]ToolConfig{}}
+		for _, t := range cfg.Tools {
+			a.tools[t.Name] = t
+		}
+		return a, nil
+	}
+}
+
+// Registry with the fake agent and one LLM agent per provider.
+func NewRegistry(providers ...llm.Provider) Registry {
+	r := Registry{"fake": NewFake}
+	for _, p := range providers {
+		r[p.Name()] = LLMFactory(p)
+	}
+	return r
+}
+
+type toolStepInput struct {
+	CallID string          `json:"call_id"`
+	Tool   string          `json:"tool"`
+	Input  json.RawMessage `json:"input"`
+}
+
+func llmSteps(s *events.RunState) []*events.StepState {
+	var out []*events.StepState
+	for _, st := range s.Steps {
+		if st.Type == domain.StepLLMCall {
+			out = append(out, st)
+		}
+	}
+	return out
+}
+
+func toolKey(llmIndex int, callID string) string { return fmt.Sprintf("tool:%d:%s", llmIndex, callID) }
+
+func decodeResponse(st *events.StepState) (llm.Response, error) {
+	var r llm.Response
+	err := json.Unmarshal(st.Output, &r)
+	return r, err
+}
+
+func (a *LLMAgent) Next(state *events.RunState) (Action, error) {
+	calls := llmSteps(state)
+	if len(calls) == 0 {
+		return Action{Kind: ActionStep, Step: StepSpec{Key: "llm:1", Type: domain.StepLLMCall, Name: a.model}}, nil
+	}
+	n := len(calls)
+	last := calls[n-1]
+	if last.Status == domain.StepFailed {
+		return Action{Kind: ActionFail, Error: last.Error}, nil
+	}
+	if last.Status != domain.StepCompleted {
+		return Action{}, fmt.Errorf("llm step %s is %s", last.Key, last.Status)
+	}
+	resp, err := decodeResponse(last)
+	if err != nil {
+		return Action{}, fmt.Errorf("decode %s output: %w", last.Key, err)
+	}
+	for _, call := range resp.ToolCalls {
+		key := toolKey(n, call.ID)
+		st, ok := state.Step(key)
+		if !ok {
+			in, _ := json.Marshal(toolStepInput{CallID: call.ID, Tool: call.Name, Input: call.Input})
+			return Action{Kind: ActionStep, Step: StepSpec{Key: key, Type: domain.StepToolCall, Name: call.Name, Input: in}}, nil
+		}
+		if !st.Status.Terminal() {
+			return Action{}, fmt.Errorf("tool step %s is %s", key, st.Status)
+		}
+	}
+	if len(resp.ToolCalls) > 0 {
+		return Action{Kind: ActionStep, Step: StepSpec{Key: fmt.Sprintf("llm:%d", n+1), Type: domain.StepLLMCall, Name: a.model}}, nil
+	}
+	out, _ := json.Marshal(map[string]any{"text": resp.Text, "stop_reason": resp.StopReason})
+	return Action{Kind: ActionComplete, Output: out}, nil
+}
+
+func (a *LLMAgent) Policy(step *events.StepState) StepPolicy {
+	if step.Type == domain.StepToolCall {
+		if t, ok := a.tools[step.Name]; ok {
+			p := StepPolicy{Retry: retry.Default(), Idempotent: t.Idempotent}
+			if t.Retry != nil {
+				p.Retry = *t.Retry
+			}
+			return p
+		}
+		return StepPolicy{Retry: retry.Default()}
+	}
+	p := StepPolicy{Retry: retry.Default(), Idempotent: true} // model calls have no external side effects
+	if a.cfg.Retry != nil {
+		p.Retry = *a.cfg.Retry
+	}
+	return p
+}
+
+func (a *LLMAgent) RunStep(ctx context.Context, state *events.RunState, step *events.StepState) (json.RawMessage, *events.Usage, error) {
+	if step.Type == domain.StepToolCall {
+		return a.runTool(ctx, state, step)
+	}
+	return a.runModel(ctx, state, step)
+}
+
+// conversation rebuilds the model conversation from the journal, up to (not
+// including) the LLM step `upTo`.
+func (a *LLMAgent) conversation(state *events.RunState, upTo *events.StepState) ([]llm.Turn, error) {
+	turns := []llm.Turn{{Role: llm.TurnUser, Text: userText(state.Input)}}
+	for i, st := range llmSteps(state) {
+		if st.Key == upTo.Key {
+			break
+		}
+		resp, err := decodeResponse(st)
+		if err != nil {
+			return nil, fmt.Errorf("decode %s: %w", st.Key, err)
+		}
+		turns = append(turns, llm.Turn{Role: llm.TurnAssistant, Native: resp.Native})
+		if len(resp.ToolCalls) == 0 {
+			continue
+		}
+		results := make([]llm.ToolResult, 0, len(resp.ToolCalls))
+		for _, call := range resp.ToolCalls {
+			ts, ok := state.Step(toolKey(i+1, call.ID))
+			switch {
+			case !ok:
+				return nil, fmt.Errorf("missing tool step for call %s", call.ID)
+			case ts.Status == domain.StepCompleted:
+				results = append(results, llm.ToolResult{CallID: call.ID, Content: string(ts.Output)})
+			default:
+				msg := "tool call did not complete"
+				if ts.Error != nil {
+					msg = ts.Error.Message
+				}
+				results = append(results, llm.ToolResult{CallID: call.ID, Content: msg, IsError: true})
+			}
+		}
+		turns = append(turns, llm.Turn{Role: llm.TurnToolResults, Results: results})
+	}
+	return turns, nil
+}
+
+func userText(input json.RawMessage) string {
+	var in struct {
+		Message *string `json:"message"`
+	}
+	if json.Unmarshal(input, &in) == nil && in.Message != nil {
+		return *in.Message
+	}
+	return string(input)
+}
+
+func (a *LLMAgent) runModel(ctx context.Context, state *events.RunState, step *events.StepState) (json.RawMessage, *events.Usage, error) {
+	turns, err := a.conversation(state, step)
+	if err != nil {
+		return nil, nil, &StepError{Info: events.ErrorInfo{Code: "corrupt_conversation", Message: err.Error()}, FailRun: true}
+	}
+	defs := make([]llm.ToolDef, 0, len(a.cfg.Tools))
+	for _, t := range a.cfg.Tools {
+		defs = append(defs, llm.ToolDef{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema})
+	}
+	resp, err := a.provider.Complete(ctx, llm.Request{
+		Model: a.model, System: a.cfg.Instructions, Tools: defs, Turns: turns,
+		MaxTokens: a.cfg.MaxTokens, Effort: a.cfg.Effort,
+	})
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, nil, ctx.Err()
+		}
+		var le *llm.Error
+		if errors.As(err, &le) {
+			return nil, nil, &StepError{
+				Info:      events.ErrorInfo{Code: le.Code, Message: le.Error(), Retryable: le.Retryable},
+				Retryable: le.Retryable, RetryAfter: le.RetryAfter, FailRun: true,
+			}
+		}
+		return nil, nil, &StepError{Info: events.ErrorInfo{Code: "llm_error", Message: err.Error()}, FailRun: true}
+	}
+	if a.cfg.Pricing != nil {
+		resp.Usage.CostUSD = a.cfg.Pricing.Cost(resp.Usage.InputTokens, resp.Usage.OutputTokens)
+	}
+	out, err := json.Marshal(resp)
+	if err != nil {
+		return nil, nil, err
+	}
+	return out, &resp.Usage, nil
+}
+
+func (a *LLMAgent) runTool(ctx context.Context, state *events.RunState, step *events.StepState) (json.RawMessage, *events.Usage, error) {
+	var in toolStepInput
+	if err := json.Unmarshal(step.Input, &in); err != nil {
+		return nil, nil, &StepError{Info: events.ErrorInfo{Code: "bad_tool_input", Message: err.Error()}}
+	}
+	t, ok := a.tools[in.Tool]
+	if !ok {
+		// Reported back to the model as a failed tool call.
+		return nil, nil, &StepError{Info: events.ErrorInfo{Code: "unknown_tool", Message: fmt.Sprintf("tool %q is not available", in.Tool)}}
+	}
+	out, err := t.Executor.Execute(ctx, tools.Call{
+		RunID: state.RunID.String(), StepKey: step.Key, IdempotencyKey: step.IdempotencyKey,
+		Tool: in.Tool, Input: in.Input,
+	})
+	if err == nil {
+		return out, nil, nil
+	}
+	if ctx.Err() != nil {
+		return nil, nil, ctx.Err()
+	}
+	var te *tools.Error
+	if !errors.As(err, &te) {
+		return nil, nil, &StepError{Info: events.ErrorInfo{Code: "tool_error", Message: err.Error()}, Retryable: true, Ambiguous: true}
+	}
+	se := &StepError{Info: events.ErrorInfo{Message: te.Message}, RetryAfter: te.RetryAfter}
+	switch te.Kind {
+	case tools.Permanent:
+		se.Info.Code = "tool_rejected"
+	case tools.NotProcessed:
+		se.Info.Code, se.Retryable = "tool_unavailable", true
+	case tools.Ambiguous:
+		se.Info.Code, se.Retryable, se.Ambiguous = "tool_outcome_unknown", true, true
+	}
+	se.Info.Retryable = se.Retryable
+	return nil, nil, se
+}

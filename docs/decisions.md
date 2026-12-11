@@ -126,6 +126,13 @@ Endpoints da spec, mais estes:
 7. **Hardening e publicação**: benchmarks com 100, 500 e 1000 runs.
 8. **DAG**: `step_dependencies` e scheduler de steps `READY` em paralelo. O desenho de `tasks` já suporta isso.
 
+## Notas de implementação (Fase 3)
+- O turno do assistente é guardado no formato nativo do provider (output do step LLM) e reenviado sem alteração; isso preserva thinking blocks e ids de tool call.
+- O retry do SDK da Anthropic está desligado (`WithMaxRetries(0)`): o runtime faz os retries para que cada tentativa fique no journal.
+- Retry curto (≤ 2s) acontece no worker; retry longo coloca a run em `WAITING` com `available_at` e o reaper a retoma.
+- Falhas de tool têm três classes: definitiva (4xx, volta para o modelo), não processada (429/503/conexão recusada, sempre retentável) e incerta (timeout/5xx, retentável só se `idempotent`).
+- `refusal` do modelo é falha definitiva da run. O fallback de modelo do lado do servidor da Anthropic não está ligado.
+
 ## Pendências (decidir nos testes)
 - Política padrão para LLM incerto (repetir vs. suspender).
 - Fazer ou não streaming de tokens do LLM via SSE no MVP.

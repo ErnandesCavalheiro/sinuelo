@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/ErnandesCavalheiro/sinuelo/internal/domain"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/events"
+	"github.com/ErnandesCavalheiro/sinuelo/internal/retry"
 )
 
 type ActionKind int
@@ -35,23 +37,35 @@ type Action struct {
 	Error  *events.ErrorInfo // ActionFail
 }
 
+// StepPolicy tells the engine how to retry and recover a step.
+type StepPolicy struct {
+	Retry retry.Policy
+	// Idempotent steps may be repeated after an ambiguous failure or a crash.
+	Idempotent bool
+}
+
 // Agent must be a pure function of the persisted state in Next: after a
 // crash, the same state must lead to the same decision.
 type Agent interface {
 	Next(state *events.RunState) (Action, error)
 	RunStep(ctx context.Context, state *events.RunState, step *events.StepState) (json.RawMessage, *events.Usage, error)
+	Policy(step *events.StepState) StepPolicy
 }
 
 // StepError is a step failure the agent classified.
 type StepError struct {
-	Info events.ErrorInfo
+	Info       events.ErrorInfo
+	Retryable  bool          // transient: retry within the policy
+	Ambiguous  bool          // may have taken effect; retry only if idempotent
+	RetryAfter time.Duration // server-provided floor for the next attempt
+	FailRun    bool          // when not retried, fail the whole run (otherwise the agent sees the failed step)
 }
 
 func (e *StepError) Error() string { return e.Info.Code + ": " + e.Info.Message }
 
 type Factory func(config json.RawMessage) (Agent, error)
 
-// Registry maps a model provider prefix ("fake" in "fake:echo") to a factory.
+// Registry maps a model provider prefix ("anthropic" in "anthropic:claude-opus-5-5") to a factory.
 type Registry map[string]Factory
 
 func (r Registry) Build(config json.RawMessage) (Agent, error) {
@@ -67,8 +81,4 @@ func (r Registry) Build(config json.RawMessage) (Agent, error) {
 		return nil, fmt.Errorf("no agent provider for model %q", cfg.Model)
 	}
 	return f(config)
-}
-
-func DefaultRegistry() Registry {
-	return Registry{"fake": NewFake}
 }

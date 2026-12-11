@@ -8,6 +8,7 @@ import (
 
 	"github.com/ErnandesCavalheiro/sinuelo/internal/domain"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/events"
+	"github.com/ErnandesCavalheiro/sinuelo/internal/retry"
 )
 
 // Fake is a deterministic agent for tests and demos. Config:
@@ -66,8 +67,12 @@ func (f *Fake) RunStep(ctx context.Context, _ *events.RunState, step *events.Ste
 		}
 	}
 	if step.Sequence == f.FailAtStep {
-		return nil, nil, &StepError{Info: events.ErrorInfo{Code: "fake_failure", Message: "configured to fail"}}
+		return nil, nil, &StepError{Info: events.ErrorInfo{Code: "fake_failure", Message: "configured to fail"}, FailRun: true}
 	}
 	out, _ := json.Marshal(map[string]any{"step": step.Sequence, "attempt": step.Attempt})
 	return out, &events.Usage{Provider: "fake", Model: "echo", InputTokens: 10, OutputTokens: 5, CostUSD: 0.001}, nil
+}
+
+func (f *Fake) Policy(*events.StepState) StepPolicy {
+	return StepPolicy{Retry: retry.Default(), Idempotent: true}
 }

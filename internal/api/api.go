@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ErnandesCavalheiro/sinuelo/internal/agent"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/domain"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/events"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/store"
@@ -163,10 +164,6 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
-type agentConfig struct {
-	Model string `json:"model"`
-}
-
 func (s *Server) createAgent(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name          string          `json:"name"`
@@ -179,9 +176,12 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "name is required")
 		return
 	}
-	var cfg agentConfig
-	if !isJSONObject(req.Configuration) || json.Unmarshal(req.Configuration, &cfg) != nil || cfg.Model == "" {
-		writeError(w, http.StatusBadRequest, "invalid_request", "configuration must be an object with a model")
+	if !isJSONObject(req.Configuration) {
+		writeError(w, http.StatusBadRequest, "invalid_request", "configuration must be a JSON object")
+		return
+	}
+	if err := agent.ValidateConfig(req.Configuration); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_configuration", err.Error())
 		return
 	}
 	a, err := s.Store.CreateAgent(r.Context(), tenant(r), req.Name, req.Configuration)

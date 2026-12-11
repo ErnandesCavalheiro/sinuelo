@@ -1,0 +1,151 @@
+// Package llm is the provider-neutral model interface. Each adapter keeps the
+// assistant turn in its provider-native JSON so a conversation can be replayed
+// byte-for-byte from the journal (thinking blocks, tool-call ids, etc).
+package llm
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"time"
+
+	"github.com/ErnandesCavalheiro/sinuelo/internal/events"
+)
+
+type ToolDef struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	InputSchema json.RawMessage `json:"input_schema"`
+}
+
+type ToolCall struct {
+	ID    string          `json:"id"`
+	Name  string          `json:"name"`
+	Input json.RawMessage `json:"input"`
+}
+
+type ToolResult struct {
+	CallID  string `json:"call_id"`
+	Content string `json:"content"`
+	IsError bool   `json:"is_error,omitempty"`
+}
+
+type TurnRole string
+
+const (
+	TurnUser        TurnRole = "user"
+	TurnAssistant   TurnRole = "assistant"
+	TurnToolResults TurnRole = "tool_results"
+)
+
+// Turn is one entry of the conversation rebuilt from the journal.
+type Turn struct {
+	Role    TurnRole
+	Text    string          // user
+	Native  json.RawMessage // assistant, provider-native
+	Results []ToolResult    // tool_results
+}
+
+type Request struct {
+	Model     string
+	System    string
+	Tools     []ToolDef
+	Turns     []Turn
+	MaxTokens int
+	Effort    string
+}
+
+// Response is journaled as the LLM step's output.
+type Response struct {
+	Native     json.RawMessage `json:"native"`
+	Text       string          `json:"text"`
+	ToolCalls  []ToolCall      `json:"tool_calls,omitempty"`
+	StopReason string          `json:"stop_reason"`
+	RequestID  string          `json:"request_id,omitempty"`
+	Usage      events.Usage    `json:"usage"`
+}
+
+type Provider interface {
+	Name() string
+	Complete(ctx context.Context, req Request) (*Response, error)
+}
+
+// Error is a classified provider failure (spec section 9).
+type Error struct {
+	Provider   string
+	Status     int
+	Code       string
+	Message    string
+	Retryable  bool
+	RetryAfter time.Duration
+	RequestID  string
+}
+
+func (e *Error) Error() string {
+	return fmt.Sprintf("%s: %s (status %d): %s", e.Provider, e.Code, e.Status, e.Message)
+}
+
+// Classify maps an HTTP status to retryability.
+func Classify(status int) (code string, retryable bool) {
+	switch {
+	case status == 429:
+		return "rate_limited", true
+	case status == 408:
+		return "timeout", true
+	case status == 409:
+		return "conflict", true
+	case status == 529:
+		return "overloaded", true
+	case status >= 500:
+		return "server_error", true
+	case status == 401 || status == 403:
+		return "authentication_error", false
+	case status == 400 || status == 404 || status == 413 || status == 422:
+		return "invalid_request", false
+	default:
+		return "http_" + strconv.Itoa(status), false
+	}
+}
+
+// ParseRetryAfter reads a Retry-After header (seconds or HTTP date).
+func ParseRetryAfter(v string) time.Duration {
+	if v == "" {
+		return 0
+	}
+	if s, err := strconv.ParseFloat(v, 64); err == nil && s > 0 {
+		return time.Duration(s * float64(time.Second))
+	}
+	if t, err := time.Parse(time.RFC1123, v); err == nil {
+		if d := time.Until(t); d > 0 {
+			return d
+		}
+	}
+	return 0
+}
+
+// Price is USD per million tokens.
+type Price struct {
+	InputPerMTok  float64 `json:"input_per_mtok"`
+	OutputPerMTok float64 `json:"output_per_mtok"`
+}
+
+// Prices are list prices; agents can override them in their configuration.
+var Prices = map[string]Price{
+	"claude-fable-5-2":  {8, 40},
+	"claude-opus-5-5":   {4, 20},
+	"claude-opus-5":     {5, 25},
+	"claude-opus-4-8":   {5, 25},
+	"claude-sonnet-5-5": {2, 10},
+	"claude-sonnet-5":   {2, 10},
+	"claude-sonnet-4-6": {3, 15},
+	"claude-haiku-5-5":  {0.10, 0.50},
+	"claude-haiku-4-5":  {1, 5},
+	"gpt-4.1":           {2, 8},
+	"gpt-4.1-mini":      {0.4, 1.6},
+	"gpt-4.1-nano":      {0.1, 0.4},
+}
+
+func (p Price) Cost(in, out int) float64 {
+	return (float64(in)*p.InputPerMTok + float64(out)*p.OutputPerMTok) / 1e6
+}

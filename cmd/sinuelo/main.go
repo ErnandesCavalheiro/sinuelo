@@ -18,6 +18,7 @@ import (
 	"github.com/ErnandesCavalheiro/sinuelo/internal/agent"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/api"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/engine"
+	"github.com/ErnandesCavalheiro/sinuelo/internal/llm"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/store"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/worker"
 )
@@ -36,6 +37,7 @@ env:
   SINUELO_HTTP_ADDR     listen address (default :8090)
   SINUELO_WORKER_ID, SINUELO_WORKER_CONCURRENCY (10), SINUELO_LEASE_DURATION (30s),
   SINUELO_HEARTBEAT_INTERVAL (10s), SINUELO_POLL_INTERVAL (500ms), SINUELO_SHUTDOWN_GRACE (20s)
+  ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL, OPENAI_API_KEY, OPENAI_BASE_URL  (worker: model providers)
 `
 
 func env(key, def string) string {
@@ -125,7 +127,10 @@ func runWorker(ctx context.Context, logger *slog.Logger, st *store.Store) error 
 		HeartbeatInterval: envDuration("SINUELO_HEARTBEAT_INTERVAL", 0),
 		ShutdownGrace:     envDuration("SINUELO_SHUTDOWN_GRACE", 0),
 	}
-	eng := &engine.Engine{Store: st, Agents: agent.DefaultRegistry(), Logger: logger}
+	eng := &engine.Engine{Store: st, Agents: agent.NewRegistry(
+		llm.NewAnthropic(os.Getenv("ANTHROPIC_API_KEY"), os.Getenv("ANTHROPIC_BASE_URL")),
+		llm.NewOpenAI(os.Getenv("OPENAI_API_KEY"), os.Getenv("OPENAI_BASE_URL")),
+	), Logger: logger}
 	return worker.New(cfg, st, eng, logger).Run(ctx)
 }
 

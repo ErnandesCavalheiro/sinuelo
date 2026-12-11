@@ -56,7 +56,7 @@ func (e *Engine) Execute(ctx context.Context, lease *store.Lease) error {
 		return aerr
 	}
 
-	if state, err = x.recoverInterrupted(ctx, state); err != nil || state.Status != domain.RunRunning {
+	if state, err = x.recoverInterrupted(ctx, ag, state); err != nil || state.Status != domain.RunRunning {
 		return err
 	}
 
@@ -128,19 +128,7 @@ func (x *execution) runStep(ctx context.Context, ag agent.Agent, state *events.R
 			// is unknown to the journal; recovery decides on the next claim.
 			return state, x.interrupted(ctx, err)
 		}
-		info := events.ErrorInfo{Code: "step_error", Message: err.Error()}
-		var se *agent.StepError
-		if errors.As(err, &se) {
-			info = se.Info
-		}
-		log.Warn("step failed", "error_code", info.Code, "err", err)
-		state, err = x.append(ctx,
-			events.MustNew(events.StepFailed, events.StepFailedPayload{StepKey: key, Error: info}),
-			events.MustNew(events.RunFailed, events.RunFailedPayload{Error: info}))
-		if err != nil {
-			return state, x.interrupted(ctx, err)
-		}
-		return state, nil
+		return x.stepFailed(ctx, ag, state, step, err)
 	}
 	if usage != nil && usage.LatencyMS == 0 {
 		usage.LatencyMS = time.Since(start).Milliseconds()
@@ -154,16 +142,21 @@ func (x *execution) runStep(ctx context.Context, ag agent.Agent, state *events.R
 }
 
 // recoverInterrupted applies D5 to steps a previous owner left RUNNING:
-// repeatable steps are requeued; tool calls (not known to be idempotent yet)
-// are marked UNKNOWN and the run is suspended for reconciliation.
-func (x *execution) recoverInterrupted(ctx context.Context, state *events.RunState) (*events.RunState, error) {
+// idempotent steps are requeued; the others are marked UNKNOWN and the run is
+// suspended for reconciliation. Steps waiting on a retry are requeued.
+func (x *execution) recoverInterrupted(ctx context.Context, ag agent.Agent, state *events.RunState) (*events.RunState, error) {
 	var evs []events.Event
 	suspend := false
 	for _, st := range state.Steps {
+		if st.Status == domain.StepRetrying {
+			// The retry timer that woke this run is due.
+			evs = append(evs, events.MustNew(events.StepRequeued, events.StepRefPayload{StepKey: st.Key, Reason: "retry_due"}))
+			continue
+		}
 		if st.Status != domain.StepRunning {
 			continue
 		}
-		if st.Type == domain.StepToolCall {
+		if !ag.Policy(st).Idempotent {
 			evs = append(evs, events.MustNew(events.StepUnknown, events.StepRefPayload{StepKey: st.Key, Reason: "interrupted_non_idempotent"}))
 			suspend = true
 			continue
@@ -182,6 +175,73 @@ func (x *execution) recoverInterrupted(ctx context.Context, state *events.RunSta
 		return state, x.interrupted(ctx, err)
 	}
 	return st, nil
+}
+
+// inlineRetryMax is the longest retry delay a worker sleeps through while
+// holding the lease; longer delays park the run in WAITING.
+const inlineRetryMax = 2 * time.Second
+
+// stepFailed applies the retry/idempotency rules (D5, D6) to a failed step.
+// It returns the state with the run still RUNNING when execution should go on.
+func (x *execution) stepFailed(ctx context.Context, ag agent.Agent, state *events.RunState, step *events.StepState, err error) (*events.RunState, error) {
+	key := step.Key
+	se := &agent.StepError{Info: events.ErrorInfo{Code: "step_error", Message: err.Error()}, FailRun: true}
+	errors.As(err, &se)
+	pol := ag.Policy(step)
+	log := x.log.With("step_key", key, "attempt", step.Attempt, "error_code", se.Info.Code)
+
+	switch {
+	case se.Ambiguous && !pol.Idempotent:
+		log.Warn("non-idempotent step outcome unknown; suspending for reconciliation", "err", err)
+		state, err = x.append(ctx,
+			events.MustNew(events.StepUnknown, events.StepRefPayload{StepKey: key, Reason: se.Info.Message}),
+			events.MustNew(events.RunSuspended, events.ReasonPayload{Reason: "reconciliation_required"}))
+		if err != nil {
+			return state, x.interrupted(ctx, err)
+		}
+		return state, nil
+
+	case se.Retryable && !pol.Retry.Exhausted(step.Attempt):
+		delay := pol.Retry.Delay(step.Attempt, se.RetryAfter)
+		retryAt := time.Now().Add(delay).UTC()
+		log.Info("step failed; retry scheduled", "delay_ms", delay.Milliseconds(), "err", err)
+		state, err = x.append(ctx, events.MustNew(events.StepRetryScheduled, events.StepRetryScheduledPayload{
+			StepKey: key, RetryAt: retryAt, Error: se.Info}))
+		if err != nil {
+			return state, x.interrupted(ctx, err)
+		}
+		if delay > inlineRetryMax {
+			state, err = x.append(ctx, events.MustNew(events.RunWaiting, events.ReasonPayload{Reason: "retry:" + key, Until: &retryAt}))
+			if err != nil {
+				return state, x.interrupted(ctx, err)
+			}
+			return state, nil
+		}
+		t := time.NewTimer(delay)
+		defer t.Stop()
+		select {
+		case <-ctx.Done():
+			return state, x.interrupted(ctx, ctx.Err())
+		case <-t.C:
+		}
+		state, err = x.append(ctx, events.MustNew(events.StepRequeued, events.StepRefPayload{StepKey: key, Reason: "retry"}))
+		if err != nil {
+			return state, x.interrupted(ctx, err)
+		}
+		return state, nil
+
+	default:
+		log.Warn("step failed", "fail_run", se.FailRun, "err", err)
+		evs := []events.Event{events.MustNew(events.StepFailed, events.StepFailedPayload{StepKey: key, Error: se.Info})}
+		if se.FailRun {
+			evs = append(evs, events.MustNew(events.RunFailed, events.RunFailedPayload{Error: se.Info}))
+		}
+		state, err = x.append(ctx, evs...)
+		if err != nil {
+			return state, x.interrupted(ctx, err)
+		}
+		return state, nil
+	}
 }
 
 func (x *execution) append(ctx context.Context, evs ...events.Event) (*events.RunState, error) {

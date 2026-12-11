@@ -137,3 +137,13 @@ def http_tool(
         executor["timeout_ms"] = timeout_ms
     return Tool(name=name, description=description, input_schema=input_schema, idempotent=idempotent,
                 requires_approval=requires_approval, retry=retry, executor=executor)
+
+
+def sleep_tool(name: str = "sleep", description: str | None = None) -> Tool:
+    """Built-in tool that lets the model pause the run (minutes, days).
+
+    The run is parked in the database while it sleeps; no process holds it.
+    """
+    return Tool(name=name, description=description or "Pause this task for the given number of seconds, then continue.",
+                input_schema={"type": "object", "properties": {"seconds": {"type": "number"}}, "required": ["seconds"]},
+                idempotent=True, executor={"type": "sleep"})

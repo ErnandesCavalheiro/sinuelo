@@ -184,6 +184,16 @@ func (x *execution) runStep(ctx context.Context, ag agent.Agent, state *events.R
 			// is unknown to the journal; recovery decides on the next claim.
 			return state, x.interrupted(ctx, err)
 		}
+		var sl *agent.Sleep
+		if errors.As(err, &sl) {
+			st, err := x.append(ctx,
+				events.MustNew(events.StepCompleted, events.StepCompletedPayload{StepKey: step.Key, Output: sl.Output}),
+				events.MustNew(events.RunWaiting, events.ReasonPayload{Reason: "sleep:" + step.Key, Until: &sl.Until}))
+			if err != nil {
+				return state, x.interrupted(ctx, err)
+			}
+			return st, nil
+		}
 		var d *agent.Deferred
 		if errors.As(err, &d) {
 			return x.dispatch(ctx, ag, state, step, d)

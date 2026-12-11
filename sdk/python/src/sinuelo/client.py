@@ -235,6 +235,18 @@ class Sinuelo:
         headers = {"Idempotency-Key": idempotency_key} if idempotency_key else None
         return Run(self, await self._request("POST", "/v1/runs", json=body, headers=headers))
 
+    def run_sync(self, agent: Agent | str, input: str | dict[str, Any], *, timeout: float | None = None,
+                 **kwargs: Any) -> RunResult:
+        """Blocking helper for scripts: start a run and wait for it to end."""
+
+        async def main() -> RunResult:
+            client = Sinuelo(api_key=self._api_key, url=self.url, timeout=self._timeout)
+            async with client:
+                run = await client.run(agent, input, **kwargs)
+                return await run.wait(timeout=timeout)
+
+        return asyncio.run(main())
+
     def serve(self, *agents: Agent, **kwargs: Any) -> None:
         """Blocking: register the agents and run their Python tools until Ctrl+C."""
         from .worker import ToolWorker

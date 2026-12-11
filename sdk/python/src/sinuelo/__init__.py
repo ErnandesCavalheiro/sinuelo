@@ -10,9 +10,9 @@ from .errors import (
     SinueloError,
     ToolError,
 )
-from .tools import Tool, ToolContext, http_tool, tool
+from .tools import Tool, ToolContext, http_tool, sleep_tool, tool
 
 __all__ = [
     "Agent", "ApiError", "LeaseLost", "NotProcessed", "PermanentToolError", "Run", "RunResult",
-    "Sinuelo", "SinueloError", "Tool", "ToolContext", "ToolError", "http_tool", "tool",
+    "Sinuelo", "SinueloError", "Tool", "ToolContext", "ToolError", "http_tool", "sleep_tool", "tool",
 ]

@@ -36,7 +36,8 @@ env:
   SINUELO_DATABASE_URL  postgres URL (default postgres://sinuelo:sinuelo@localhost:55432/sinuelo?sslmode=disable)
   SINUELO_HTTP_ADDR     listen address (default :8090)
   SINUELO_WORKER_ID, SINUELO_WORKER_CONCURRENCY (10), SINUELO_LEASE_DURATION (30s),
-  SINUELO_HEARTBEAT_INTERVAL (10s), SINUELO_POLL_INTERVAL (500ms), SINUELO_SHUTDOWN_GRACE (20s)
+  SINUELO_HEARTBEAT_INTERVAL (10s), SINUELO_POLL_INTERVAL (500ms), SINUELO_SHUTDOWN_GRACE (20s),
+  SINUELO_TASK_LEASE (30s, tool worker lease between heartbeats)
   ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL, OPENAI_API_KEY, OPENAI_BASE_URL  (worker: model providers)
 `
 
@@ -137,7 +138,7 @@ func runWorker(ctx context.Context, logger *slog.Logger, st *store.Store) error 
 func runServer(ctx context.Context, logger *slog.Logger, st *store.Store) error {
 	srv := &http.Server{
 		Addr:              env("SINUELO_HTTP_ADDR", ":8090"),
-		Handler:           (&api.Server{Store: st, Logger: logger}).Handler(),
+		Handler:           (&api.Server{Store: st, Logger: logger, TaskLease: envDuration("SINUELO_TASK_LEASE", 0)}).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	errc := make(chan error, 1)

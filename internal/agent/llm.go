@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/ErnandesCavalheiro/sinuelo/internal/domain"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/events"
@@ -16,6 +17,9 @@ import (
 )
 
 // ToolConfig declares a tool the model may call and how the runtime runs it.
+// maxSleepSeconds caps the built-in sleep tool (30 days).
+const maxSleepSeconds = 30 * 24 * 3600
+
 type ToolConfig struct {
 	Name        string          `json:"name"`
 	Description string          `json:"description"`
@@ -58,7 +62,7 @@ func ParseLLMConfig(raw json.RawMessage) (LLMConfig, error) {
 		return c, fmt.Errorf("unknown effort %q", c.Effort)
 	}
 	seen := map[string]bool{}
-	for _, t := range c.Tools {
+	for i, t := range c.Tools {
 		if !toolName.MatchString(t.Name) {
 			return c, fmt.Errorf("invalid tool name %q", t.Name)
 		}
@@ -66,6 +70,15 @@ func ParseLLMConfig(raw json.RawMessage) (LLMConfig, error) {
 			return c, fmt.Errorf("duplicate tool %q", t.Name)
 		}
 		seen[t.Name] = true
+		if t.Executor.Type == "sleep" {
+			if len(t.InputSchema) == 0 {
+				t.InputSchema = json.RawMessage(`{"type":"object","properties":{"seconds":{"type":"number","description":"How long to wait, in seconds"}},"required":["seconds"]}`)
+			}
+			if t.Description == "" {
+				t.Description = "Pause this task for the given number of seconds, then continue."
+			}
+			c.Tools[i] = t
+		}
 		var schema map[string]any
 		if json.Unmarshal(t.InputSchema, &schema) != nil || schema["type"] != "object" {
 			return c, fmt.Errorf("tool %s: input_schema must be a JSON Schema object with type \"object\"", t.Name)
@@ -76,8 +89,9 @@ func ParseLLMConfig(raw json.RawMessage) (LLMConfig, error) {
 				return c, fmt.Errorf("tool %s: http executor needs a url", t.Name)
 			}
 		case "worker":
+		case "sleep":
 		default:
-			return c, fmt.Errorf("tool %s: executor type must be \"http\" or \"worker\"", t.Name)
+			return c, fmt.Errorf("tool %s: executor type must be \"http\", \"worker\" or \"sleep\"", t.Name)
 		}
 	}
 	return c, nil
@@ -309,6 +323,18 @@ func (a *LLMAgent) runTool(ctx context.Context, state *events.RunState, step *ev
 	if !ok {
 		// Reported back to the model as a failed tool call.
 		return nil, nil, &StepError{Info: events.ErrorInfo{Code: "unknown_tool", Message: fmt.Sprintf("tool %q is not available", in.Tool)}}
+	}
+	if t.Executor.Type == "sleep" {
+		var in2 struct {
+			Seconds float64 `json:"seconds"`
+		}
+		if err := json.Unmarshal(in.Input, &in2); err != nil || in2.Seconds < 0 || in2.Seconds > maxSleepSeconds {
+			return nil, nil, &StepError{Info: events.ErrorInfo{Code: "bad_tool_input",
+				Message: fmt.Sprintf("seconds must be a number between 0 and %d", maxSleepSeconds)}}
+		}
+		until := time.Now().Add(time.Duration(in2.Seconds * float64(time.Second))).UTC()
+		out, _ := json.Marshal(map[string]any{"slept_until": until})
+		return nil, nil, &Sleep{Until: until, Output: out}
 	}
 	if t.Executor.Type == "worker" {
 		queue := t.Executor.Queue

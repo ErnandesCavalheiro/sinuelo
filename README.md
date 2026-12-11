@@ -6,7 +6,7 @@ Durable runtime para agentes de IA: execuções persistentes, recuperáveis e ob
 
 - Decisões de arquitetura: [docs/decisions.md](docs/decisions.md)
 
-**Status:** Fases 1–4 concluídas: journal de eventos, state machine, API multi-tenant, workers com leases/fencing/heartbeat/recuperação, e agentes reais: Anthropic (SDK oficial) e OpenAI, tools HTTP, retries com backoff e idempotência. Fase 4: SDK Python, tools executadas por workers Python, aprovação humana, reconciliação de steps incertos, retomada após limite e streaming de eventos (SSE). O agente `fake:echo` continua disponível para testes rápidos.
+**Status:** Fases 1–5 concluídas: journal de eventos, state machine, API multi-tenant, workers com leases/fencing/heartbeat/recuperação, e agentes reais: Anthropic (SDK oficial) e OpenAI, tools HTTP, retries com backoff e idempotência. Fase 4: SDK Python, tools executadas por workers Python, aprovação humana, reconciliação de steps incertos, retomada após limite e streaming de eventos (SSE). Fase 5: harness de caos que mata processos de verdade e verifica as garantias (veja abaixo). O agente `fake:echo` continua disponível para testes rápidos.
 
 ## Rodando localmente
 
@@ -104,6 +104,29 @@ cd sdk/python && python -m venv .venv && .venv/Scripts/pip install -e ".[dev]"
 SINUELO_E2E=1 .venv/Scripts/python -m pytest                 # SDK ponta a ponta: binário real + Anthropic falso
 ```
 
+## Caos: provando as garantias
+
+`cmd/chaos` sobe o servidor, 3 workers Go e 2 tool workers como **processos separados**, cria runs com planos aleatórios de tools (HTTP e worker, idempotentes ou não, mais `sleep`) e, durante alguns minutos:
+
+- mata processos com `kill -9` / `TerminateProcess` (workers, tool workers e o próprio servidor);
+- reinicia o Postgres (`-pg-restart-every`);
+- injeta falhas no modelo falso (429, 529) e no "mundo externo" (503 sem efeito, 500 **depois** de aplicar o efeito, timeout depois de aplicar).
+
+Depois espera tudo assentar. Os steps que ficaram `UNKNOWN` são reconciliados consultando o ledger do sistema externo, como faria um operador. Aí ele verifica:
+
+- o journal não tem buracos, faz replay sem erro e bate com as projeções (`runs`, `steps`);
+- nenhum step foi concluído duas vezes e nenhuma tool não idempotente aplicou o efeito duas vezes;
+- só runs `RUNNING` têm lease, os fencing tokens não voltam atrás e não sobra task órfã;
+- toda run terminou e retries de criação com `Idempotency-Key` não duplicaram runs.
+
+```sh
+make chaos            # 3 min, 150 runs; sai com 1 se houver qualquer violação
+make chaos-demo       # 30 s, para mostrar ao vivo
+make chaos-sabotage   # declara tools não idempotentes como idempotentes: o harness TEM que acusar
+```
+
+Relatório da última execução: [`docs/chaos-report.md`](docs/chaos-report.md). O mesmo verificador (`internal/chaos`) roda ao final de cada teste de integração.
+
 ## Estrutura
 
 | Caminho | Conteúdo |
@@ -119,6 +142,7 @@ SINUELO_E2E=1 .venv/Scripts/python -m pytest                 # SDK ponta a ponta
 | `internal/engine` | executa uma run com lease: recuperação de steps, loop de decisão |
 | `internal/worker` | pool, claim, heartbeat, reaper, LISTEN/NOTIFY, shutdown |
 | `internal/api` | API HTTP v1, protocolo de tasks, SSE |
+| `internal/chaos` | verificador de invariantes (journal, projeções, leases, tasks) |
+| `cmd/chaos` | harness de caos com processos reais |
 | `sdk/python` | SDK Python: `Agent`, `@tool`, `http_tool`, cliente async e tool worker |
-| `internal/api` | HTTP/JSON v1 |
 | `migrations` | SQL embutido no binário |

@@ -448,3 +448,6 @@ func (s *RunState) cancelOpenSteps(at time.Time) {
 		}
 	}
 }
+
+// Decode parses an event's payload.
+func Decode[T any](e Event) (T, error) { return decode[T](e) }

@@ -44,7 +44,7 @@ class FakeAnthropic(BaseHTTPRequestHandler):
         else:
             t = req["tools"][0]
             blocks = [{"type": "tool_use", "id": "toolu_" + uuid.uuid4().hex[:8], "name": t["name"],
-                       "input": {"customer_id": "42"}}]
+                       "input": {"seconds": 1} if t["name"] == "sleep" else {"customer_id": "42"}}]
             stop = "tool_use"
         body = json.dumps({"id": "msg_x", "type": "message", "role": "assistant", "model": req["model"],
                            "content": blocks, "stop_reason": stop, "stop_sequence": None,
@@ -201,3 +201,12 @@ async def test_cancel(server):
         assert await s.approvals.list(run_id=run.id) == []  # pending approval was cancelled
 
     await with_worker(server, [a], body)
+
+
+def test_run_sync(server):
+    from sinuelo import sleep_tool
+
+    a = Agent(name="sync-" + uuid.uuid4().hex[:6], model="anthropic:claude-opus-5-5", tools=[sleep_tool()])
+    s = Sinuelo(api_key=server, url=f"http://127.0.0.1:{PORT}")
+    res = s.run_sync(a, "take a nap", timeout=30)
+    assert res.status == "COMPLETED" and "slept_until" in json.dumps(res.output)

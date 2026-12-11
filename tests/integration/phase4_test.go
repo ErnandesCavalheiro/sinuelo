@@ -2,6 +2,7 @@ package integration
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -281,5 +282,29 @@ func TestSSEStreamsUntilTerminal(t *testing.T) {
 	}
 	if lastID != "9" {
 		t.Fatalf("last id = %s (types %v)", lastID, types)
+	}
+}
+
+func TestSleepToolParksRunWithoutLease(t *testing.T) {
+	drainQueue(t)
+	e := newEnv(t)
+	model := newScripted(t, anthropicToolUse("toolu_s", "sleep", `{"seconds":2}`), anthropicText("awake"))
+	startLLMWorker(t, model.URL, "")
+	runID := e.startRun(e.llmAgent(map[string]any{
+		"model": "anthropic:claude-opus-5-5",
+		"tools": []any{map[string]any{"name": "sleep", "executor": map[string]any{"type": "sleep"}}},
+	}))
+	r := e.waitStatus(runID, domain.RunWaiting, 10*time.Second)
+	if r.CompletedAt != nil || model.calls() != 1 {
+		t.Fatalf("run = %+v calls=%d", r, model.calls())
+	}
+	var owner *string
+	if err := st.Pool.QueryRow(context.Background(), `SELECT lease_owner FROM runs WHERE id = $1`, runID).Scan(&owner); err != nil || owner != nil {
+		t.Fatalf("lease held while sleeping: %v %v", owner, err)
+	}
+	start := time.Now()
+	e.waitStatus(runID, domain.RunCompleted, 15*time.Second)
+	if time.Since(start) < time.Second || !strings.Contains(model.body(1), "slept_until") {
+		t.Fatalf("woke too early (%s) or no result: %s", time.Since(start), model.body(1))
 	}
 }

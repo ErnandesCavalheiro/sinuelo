@@ -142,7 +142,15 @@ Endpoints da spec, mais estes:
 - **Resume** vale só para runs suspensas por limite; aceita limites novos (`RUN_LIMITS_UPDATED`).
 - **SSE**: polling interno de 250 ms sobre o journal, `id` = sequência (retomada com `Last-Event-ID`), fecha quando a run termina.
 - **Registro de agente idempotente**: mesma configuração que a última versão devolve essa versão (200), para `serve()` poder registrar a cada deploy.
-- Ainda não feito: tool `sleep`/timers definidos pelo usuário, e `asyncio` sync wrappers no SDK.
+- Tool `sleep` (`executor: {"type":"sleep"}`, ou `sleep_tool()` no SDK): grava `STEP_COMPLETED` + `RUN_WAITING until` juntos; a run fica no banco sem lease e o reaper a acorda. Teto de 30 dias. O SDK ganhou `run_sync()` para scripts.
+
+## Notas de implementação (Fase 5)
+
+- **Harness** (`cmd/chaos`): processos reais, `kill -9`, restart do Postgres, falhas injetadas antes e depois do efeito externo. O mundo externo aplica o efeito antes de responder, então "chegou" = "aconteceu", e o ledger serve de fonte de verdade para reconciliar.
+- **Verificador** (`internal/chaos.Check`) roda ao final do caos e de cada teste de integração.
+- **Prova de sensibilidade**: `-sabotage` declara tools não idempotentes como idempotentes; o harness acusa efeitos duplicados e sai com 1. Um teste de caos que nunca falha não prova nada.
+- **Achados e correções**: com o Postgres fora, a API respondia 500 `internal`; agora responde **503 `unavailable` + `Retry-After: 1`** (`store.Unavailable` classifica erros de conexão, SQLSTATE 08/57P e `conn closed`), e requisições cujo cliente já saiu (long-poll, SSE) não são logadas como erro. Nenhuma violação de consistência apareceu nas sessões rodadas.
+- Fora do escopo por ora: pausar processos (zumbi real com SIGSTOP; coberto por teste de integração com fencing), partição de rede parcial e relógio dessincronizado entre máquinas.
 
 ## Pendências (decidir nos testes)
 - Política padrão para LLM incerto (repetir vs. suspender).

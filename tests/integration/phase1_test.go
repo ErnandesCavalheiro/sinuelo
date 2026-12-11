@@ -20,6 +20,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ErnandesCavalheiro/sinuelo/internal/api"
+	"github.com/ErnandesCavalheiro/sinuelo/internal/chaos"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/domain"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/events"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/store"
@@ -47,10 +48,11 @@ func TestMain(m *testing.M) {
 }
 
 type env struct {
-	t      *testing.T
-	srv    *httptest.Server
-	key    string
-	tenant uuid.UUID
+	noWorker bool // events appended without a lease
+	t        *testing.T
+	srv      *httptest.Server
+	key      string
+	tenant   uuid.UUID
 }
 
 func newEnv(t *testing.T) *env {
@@ -67,7 +69,19 @@ func newEnv(t *testing.T) *env {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	srv := httptest.NewServer((&api.Server{Store: st, Logger: logger, TaskLease: 400 * time.Millisecond}).Handler())
 	t.Cleanup(srv.Close)
-	return &env{t: t, srv: srv, key: key, tenant: tn.ID}
+	// Runs after the test's workers stop: whatever the test did, the
+	// journal and projections must still agree.
+	e := &env{t: t, srv: srv, key: key, tenant: tn.ID}
+	t.Cleanup(func() {
+		vs, err := chaos.Check(context.Background(), st, tn.ID, chaos.Options{SkipLeases: e.noWorker})
+		if err != nil {
+			t.Errorf("invariant check: %v", err)
+		}
+		for _, v := range vs {
+			t.Errorf("invariant violated: %s", v)
+		}
+	})
+	return e
 }
 
 func (e *env) do(method, path string, body any, headers map[string]string, out any) int {
@@ -219,6 +233,7 @@ func TestIdempotentCreateUnderConcurrency(t *testing.T) {
 // rebuilt from the journal, matching the persisted projection.
 func TestJournalRebuildMatchesProjection(t *testing.T) {
 	e := newEnv(t)
+	e.noWorker = true
 	ctx := context.Background()
 	run, _ := e.createRun(e.createAgent("rebuild").ID, "")
 
@@ -332,6 +347,7 @@ func TestJournalIsAppendOnly(t *testing.T) {
 
 func TestCancel(t *testing.T) {
 	e := newEnv(t)
+	e.noWorker = true
 	ctx := context.Background()
 	a := e.createAgent("cancel")
 

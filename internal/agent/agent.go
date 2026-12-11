@@ -56,6 +56,15 @@ type Deferred struct {
 
 func (d *Deferred) Error() string { return "step deferred to queue " + d.Queue }
 
+// Sleep is returned by RunStep to complete the step with Output and park the
+// run until Until. No process holds the run while it sleeps.
+type Sleep struct {
+	Until  time.Time
+	Output json.RawMessage
+}
+
+func (s *Sleep) Error() string { return "sleep until " + s.Until.Format(time.RFC3339) }
+
 // Agent must be a pure function of the persisted state in Next: after a
 // crash, the same state must lead to the same decision.
 type Agent interface {

@@ -126,6 +126,15 @@ func writeError(w http.ResponseWriter, status int, code, msg string) {
 }
 
 func (s *Server) internal(w http.ResponseWriter, r *http.Request, err error) {
+	if r.Context().Err() != nil {
+		return // client went away (long poll, SSE); nothing to answer
+	}
+	if store.Unavailable(err) {
+		s.Logger.Warn("database unavailable", "path", r.URL.Path, "err", err)
+		w.Header().Set("Retry-After", "1")
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "database temporarily unavailable; retry")
+		return
+	}
 	s.Logger.Error("internal error", "path", r.URL.Path, "err", err)
 	writeError(w, http.StatusInternalServerError, "internal", "internal error")
 }

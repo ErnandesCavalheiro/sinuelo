@@ -50,7 +50,7 @@ def maybe_crash(w: dict, where: str) -> None:
     if CRASH and where not in w["crashed"]:
         w["crashed"].append(where)
         save(w)
-        print(f"\n  ✗ simulated crash inside {where}, after the effect. Run me again.\n", flush=True)
+        print(f"\n  x simulated crash inside {where}, after the effect. Run me again.\n", flush=True)
         os._exit(1)
 
 

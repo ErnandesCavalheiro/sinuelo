@@ -7,7 +7,7 @@ import { Login } from "./pages/Login";
 import { RunPage } from "./pages/Run";
 import { Runs } from "./pages/Runs";
 import { Workers } from "./pages/Workers";
-import { Icon, Toaster, usePoll } from "./ui";
+import { Icon, theme, Toaster, usePoll } from "./ui";
 
 /** Hash routes: #/runs, #/runs/<id>, #/inbox, #/agents, #/workers. */
 function useRoute(): string[] {
@@ -62,44 +62,52 @@ function Shell() {
     { to: "workers", label: "Workers", icon: "workers" as const },
   ];
 
+  const [mode, setMode] = useState(theme.get());
+
   return (
     <div className="shell">
-      <aside className="side">
-        <a className="brand" href="#/runs">
+      <a className="skip" href="#main">Skip to content</a>
+      <header className="top">
+        <a className="brand" href="#/runs" aria-label="Sinuelo, all runs">
           <span className="brand-mark">
-            <svg width="16" height="16" viewBox="0 0 32 32" aria-hidden>
+            <svg width="15" height="15" viewBox="0 0 32 32" aria-hidden>
               <path d="M7 22c3-7 15-7 18 0" stroke="white" strokeWidth="3.4" fill="none" strokeLinecap="round" />
               <circle cx="16" cy="10" r="3.6" fill="white" />
             </svg>
           </span>
-          <span>Sinuelo</span>
+          <span className="brand-name">Sinuelo</span>
         </a>
-        <nav className="nav stack" style={{ gap: 2 }}>
+        <nav className="nav" aria-label="Main">
           {nav.map((n) => (
-            <a key={n.to} href={`#/${n.to}`} className={page === n.to ? "on" : ""} aria-current={page === n.to ? "page" : undefined}>
+            <a key={n.to} href={`#/${n.to}`} className={page === n.to || (!page && n.to === "runs") ? "on" : ""} aria-current={page === n.to ? "page" : undefined}>
               <Icon name={n.icon} />
-              {n.label}
-              {n.badge ? <span className="badge" title="Runs paused until someone acts">{n.badge}</span> : null}
+              <span>{n.label}</span>
+              {n.badge ? <span className="badge" title={`${n.badge} run${n.badge === 1 ? "" : "s"} paused until someone acts`}>{n.badge}</span> : null}
             </a>
           ))}
         </nav>
-        <div className="side-foot">
-          <span className="conn">
+        <div className="top-end">
+          <span className={`conn ${online ? "" : "off"}`} title={online ? "Connected to the Sinuelo server" : "The server is not answering"}>
             <span className={`dot ${online ? "" : "off"}`} />
-            {online ? "Connected" : "Server unreachable"}
+            <span className="conn-label">{online ? "Connected" : "Server unreachable"}</span>
           </span>
+          <button className="icon-btn" onClick={() => setMode(theme.toggle())} title={mode === "dark" ? "Switch to light mode" : "Switch to dark mode"} aria-label="Toggle dark mode">
+            <Icon name={mode === "dark" ? "sun" : "moon"} size={16} />
+          </button>
           <button
-            className="linkish"
+            className="icon-btn"
+            title="Sign out and use another API key"
+            aria-label="Use another API key"
             onClick={() => {
               auth.clear();
               location.reload();
             }}
           >
-            Use another API key
+            <Icon name="key" size={16} />
           </button>
         </div>
-      </aside>
-      <main className="main">
+      </header>
+      <main className="main" id="main">
         {page === "runs" && id ? (
           <RunPage key={id} id={id} />
         ) : page === "inbox" ? (

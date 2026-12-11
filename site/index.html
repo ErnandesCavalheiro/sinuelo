@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sinuelo: a durable runtime for AI agents</title>
+<meta name="description" content="Sinuelo is an open-source durable runtime for AI agents. Every step is journaled in PostgreSQL, so runs survive crashes and resume where they stopped.">
+<style>
+:root{--accent:#b4532a;--accent-d:#8f3f1e;--accent-l:#fbeee7;--bg:#fbfaf8;--card:#fff;--text:#1f1b18;--muted:#6b625b;--line:#e8e2dc;--code:#1e1a17;--code-t:#f3ece6;--r:12px}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;background:var(--bg);color:var(--text)}
+a{color:var(--accent)}
+code,pre{font-family:ui-monospace,"Cascadia Code",Consolas,Menlo,monospace;font-size:.88em}
+:not(pre)>code{background:var(--accent-l);color:var(--accent-d);padding:.1em .35em;border-radius:5px}
+.wrap{max-width:1080px;margin:0 auto;padding:0 20px}
+header.nav{position:sticky;top:0;background:rgba(251,250,248,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);z-index:10}
+.nav .wrap{display:flex;align-items:center;justify-content:space-between;height:58px}
+.logo{font-weight:700;font-size:1.15rem;color:var(--text);text-decoration:none;display:flex;gap:8px;align-items:center}
+.logo i{width:14px;height:14px;border-radius:4px;background:var(--accent);display:inline-block}
+.nav nav a{color:var(--muted);text-decoration:none;margin-left:22px;font-size:.95rem}
+.nav nav a:hover{color:var(--accent)}
+.hero{padding:72px 0 56px;display:grid;grid-template-columns:1.05fr 1fr;gap:48px;align-items:center}
+h1{font-size:clamp(2rem,4.5vw,3.1rem);line-height:1.12;margin:0 0 18px;letter-spacing:-.02em}
+h1 em{font-style:normal;color:var(--accent)}
+.lead{font-size:1.15rem;color:var(--muted);margin:0 0 28px}
+.hero>*,.grid>*{min-width:0}
+.btns{display:flex;gap:12px;flex-wrap:wrap}
+.btn{display:inline-block;padding:11px 20px;border-radius:9px;text-decoration:none;font-weight:600}
+.btn.p{background:var(--accent);color:#fff}.btn.p:hover{background:var(--accent-d)}
+.btn.s{border:1px solid var(--line);color:var(--text);background:var(--card)}.btn.s:hover{border-color:var(--accent)}
+pre{background:var(--code);color:var(--code-t);padding:18px 20px;border-radius:var(--r);overflow-x:auto;margin:0;line-height:1.55}
+pre .c{color:#9c8f84}pre .k{color:#f0a37f}pre .s{color:#c9d89a}
+.term-h{font-size:.8rem;color:var(--muted);margin:0 0 8px;font-weight:600;text-transform:uppercase;letter-spacing:.06em}
+section{padding:64px 0;border-top:1px solid var(--line)}
+h2{font-size:clamp(1.5rem,3vw,2rem);margin:0 0 12px;letter-spacing:-.01em}
+.sub{color:var(--muted);max-width:680px;margin:0 0 36px}
+.grid{display:grid;gap:18px}
+.g3{grid-template-columns:repeat(3,1fr)}.g2{grid-template-columns:repeat(2,1fr)}.g4{grid-template-columns:repeat(4,1fr)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:22px}
+.card h3{margin:0 0 6px;font-size:1.05rem}.card p{margin:0;color:var(--muted);font-size:.95rem}
+.tag{display:inline-block;font-size:.75rem;font-weight:700;color:var(--accent);text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px}
+.diagram{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:20px;margin-bottom:28px}
+.diagram svg{width:100%;height:auto;display:block}
+.steps{counter-reset:s}
+.steps .card h3::before{counter-increment:s;content:counter(s);display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--accent);color:#fff;font-size:.8rem;margin-right:8px}
+ul.g{list-style:none;padding:0;margin:0}
+ul.g li{padding:10px 0 10px 28px;position:relative;border-bottom:1px solid var(--line)}
+ul.g li:last-child{border:0}
+ul.g li::before{content:"";position:absolute;left:4px;top:18px;width:10px;height:10px;border-radius:50%;background:var(--accent)}
+ul.g.lim li::before{background:transparent;border:2px solid var(--muted)}
+.tabs{display:flex;gap:4px;margin-bottom:-1px}
+.tabs button{font:inherit;font-weight:600;padding:9px 18px;border:1px solid var(--line);border-bottom:0;border-radius:9px 9px 0 0;background:var(--bg);color:var(--muted);cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--code);color:var(--code-t);border-color:var(--code)}
+.panel pre{border-top-left-radius:0}
+.panel[hidden]{display:none}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+th,td{text-align:left;padding:12px 16px;border-bottom:1px solid var(--line);vertical-align:top;font-size:.95rem}
+th{background:#f4efea;font-size:.8rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+tr:last-child td{border-bottom:0}
+footer{border-top:1px solid var(--line);padding:32px 0;color:var(--muted);font-size:.9rem}
+footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px}
+@media (max-width:860px){
+ .hero{grid-template-columns:1fr;padding:44px 0 36px;gap:32px}
+ .g3,.g4{grid-template-columns:repeat(2,1fr)}
+ .nav nav a.opt{display:none}
+}
+@media (max-width:560px){
+ .g2,.g3,.g4{grid-template-columns:1fr}
+ section{padding:48px 0}
+ .nav nav a{margin-left:14px}
+ th:nth-child(2),td:nth-child(2){display:none}
+}
+</style>
+</head>
+<body>
+<header class="nav"><div class="wrap">
+  <a class="logo" href="#"><i></i>Sinuelo</a>
+  <nav>
+    <a class="opt" href="#how">How it works</a>
+    <a class="opt" href="#code">Code</a>
+    <a href="#examples">Examples</a>
+    <a href="https://github.com/ErnandesCavalheiro/sinuelo">GitHub</a>
+  </nav>
+</div></header>
+
+<main class="wrap">
+<div class="hero">
+  <div>
+    <h1>AI agents that <em>finish what they start</em>, even when your servers don't.</h1>
+    <p class="lead">Sinuelo is an open-source durable runtime for AI agents. Every model call and tool call is journaled in PostgreSQL, so runs survive crashes and restarts and resume exactly where they stopped.</p>
+    <div class="btns">
+      <a class="btn p" href="#quickstart">Quickstart</a>
+      <a class="btn s" href="https://github.com/ErnandesCavalheiro/sinuelo">View on GitHub</a>
+    </div>
+  </div>
+  <div id="quickstart">
+    <p class="term-h">Quickstart · no model key needed</p>
+<pre><span class="c"># Postgres (needs Docker)</span>
+docker compose up -d
+
+<span class="c"># the runtime: API, worker and web UI on :8090</span>
+go install github.com/ErnandesCavalheiro/sinuelo/cmd/sinuelo@latest
+sinuelo dev
+
+<span class="c"># in another terminal: a run that survives killing the server</span>
+python examples/hello/hello.py
+sinuelo runs tail &lt;id&gt;</pre>
+  </div>
+</div>
+
+<section id="problem">
+  <h2>Agents fail in the middle of things</h2>
+  <p class="sub">An agent loop is a long chain of model calls and side effects. When the process dies halfway, a plain loop has two bad options: start over, or give up.</p>
+  <div class="grid g3">
+    <div class="card"><span class="tag">Double effects</span><h3>The charge went through. Or did it?</h3><p>A crash right after calling a payment API leaves you not knowing whether it happened. Retrying blindly can charge the customer twice.</p></div>
+    <div class="card"><span class="tag">Lost progress</span><h3>Twenty steps, gone</h3><p>A deploy, an out-of-memory kill or a lost node throws away every model call already paid for, and the run starts from scratch.</p></div>
+    <div class="card"><span class="tag">Waiting is hard</span><h3>Humans and timers don't fit in a process</h3><p>Approvals take hours; a pipeline may need to wait days. Keeping a process alive for that is fragile and expensive.</p></div>
+  </div>
+</section>
+
+<section id="how">
+  <h2>How it works</h2>
+  <p class="sub">A Go core uses PostgreSQL as both the append-only journal and the queue. Workers claim runs with <code>FOR UPDATE SKIP LOCKED</code> and hold a lease with a fencing token, so a worker that lost its lease can never write.</p>
+  <div class="diagram" role="img" aria-label="Diagram: a run is a sequence of journaled steps in PostgreSQL; when a worker crashes, another worker recovers the run and continues from the last recorded step.">
+    <svg viewBox="0 0 920 250" xmlns="http://www.w3.org/2000/svg" font-family="system-ui,Segoe UI,sans-serif" font-size="14">
+      <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#6b625b"/></marker></defs>
+      <rect x="10" y="20" width="900" height="80" rx="12" fill="#fbeee7" stroke="#e3c3b2"/>
+      <text x="28" y="46" font-weight="700" fill="#8f3f1e">PostgreSQL journal (append-only)</text>
+      <g font-size="13">
+        <rect x="28" y="58" width="128" height="30" rx="6" fill="#fff" stroke="#b4532a"/><text x="92" y="78" text-anchor="middle">RUN_STARTED</text>
+        <rect x="168" y="58" width="128" height="30" rx="6" fill="#fff" stroke="#b4532a"/><text x="232" y="78" text-anchor="middle">model #1 ✓</text>
+        <rect x="308" y="58" width="128" height="30" rx="6" fill="#fff" stroke="#b4532a"/><text x="372" y="78" text-anchor="middle">get_order #2 ✓</text>
+        <rect x="448" y="58" width="128" height="30" rx="6" fill="#fff" stroke="#b4532a" stroke-dasharray="4 3"/><text x="512" y="78" text-anchor="middle">charge #3 …</text>
+        <rect x="588" y="58" width="150" height="30" rx="6" fill="#fff" stroke="#b4532a"/><text x="663" y="78" text-anchor="middle">RUN_RECOVERED</text>
+        <rect x="750" y="58" width="140" height="30" rx="6" fill="#b4532a"/><text x="820" y="78" text-anchor="middle" fill="#fff">charge #3 ✓</text>
+      </g>
+      <rect x="120" y="160" width="220" height="64" rx="10" fill="#fff" stroke="#d7cfc8"/>
+      <text x="230" y="186" text-anchor="middle" font-weight="700">worker A</text>
+      <text x="230" y="208" text-anchor="middle" fill="#a33" font-size="13">crashes mid-step</text>
+      <rect x="600" y="160" width="220" height="64" rx="10" fill="#fff" stroke="#d7cfc8"/>
+      <text x="710" y="186" text-anchor="middle" font-weight="700">worker B</text>
+      <text x="710" y="208" text-anchor="middle" fill="#6b625b" font-size="13">lease expired → claims run</text>
+      <path d="M230 158V96" stroke="#6b625b" marker-end="url(#a)" fill="none"/>
+      <text x="240" y="132" fill="#6b625b" font-size="12">writes steps (fenced)</text>
+      <path d="M342 192H596" stroke="#6b625b" stroke-dasharray="5 4" marker-end="url(#a)" fill="none"/>
+      <text x="469" y="184" text-anchor="middle" fill="#6b625b" font-size="12">reaper hands the run over</text>
+      <path d="M710 158V96" stroke="#6b625b" marker-end="url(#a)" fill="none"/>
+      <text x="720" y="132" fill="#6b625b" font-size="12">replays journal, continues</text>
+    </svg>
+  </div>
+  <div class="grid g3 steps">
+    <div class="card"><h3>Journal</h3><p>Before any external operation a worker records <code>STEP_STARTED</code>; after it, the result. The journal is the source of truth for every run.</p></div>
+    <div class="card"><h3>Steps</h3><p>Each model call and tool call is a step with a deterministic key, so its idempotency key (<code>run_id:step_key</code>) is stable across retries.</p></div>
+    <div class="card"><h3>Recovery</h3><p>A step left running without a result is classified: model calls are repeated, idempotent tools are retried with the same key, and non-idempotent tools wait for a person.</p></div>
+  </div>
+</section>
+
+<section id="guarantees">
+  <h2>Guarantees, and their honest limits</h2>
+  <p class="sub">The runtime controls how execution happens, persists progress, and guarantees recoverability within its defined boundaries. Here is where those boundaries are.</p>
+  <div class="grid g2">
+    <div class="card"><h3>What Sinuelo guarantees</h3><ul class="g">
+      <li>Completed steps are never lost or re-run after a crash or restart.</li>
+      <li>Only the worker holding the current lease can write to a run (fencing tokens).</li>
+      <li>A non-idempotent tool with an unknown outcome is never retried blindly: the run suspends with <code>reconciliation_required</code>.</li>
+      <li>Retries are per step, with exponential backoff, never the whole run.</li>
+      <li>Runs stop at the limits you set: steps, cost and duration.</li>
+    </ul></div>
+    <div class="card"><h3>What it does not</h3><ul class="g lim">
+      <li>Exactly-once for your tools: idempotent tools are at-least-once; it is up to the tool to honor the idempotency key.</li>
+      <li>A model call interrupted by a crash is repeated; the duplicate cost is accepted and recorded as <code>DUPLICATE_SUSPECTED</code>.</li>
+      <li>Model output is not deterministic: a replayed step uses the journaled result, but new steps can differ from a previous attempt.</li>
+      <li>Tools default to non-idempotent, the safe choice, so an unclassified failure may need a person.</li>
+    </ul></div>
+  </div>
+</section>
+
+<section id="code">
+  <h2>Define agents and tools in your language</h2>
+  <p class="sub">The agent loop runs in the Go workers; your tools run in your own process, in Python or TypeScript. One agent can mix both.</p>
+  <div class="tabs" role="tablist">
+    <button role="tab" aria-selected="true" aria-controls="py" id="t-py">Python</button>
+    <button role="tab" aria-selected="false" aria-controls="ts" id="t-ts">TypeScript</button>
+  </div>
+  <div class="panel" id="py" role="tabpanel" aria-labelledby="t-py">
+<pre><span class="k">from</span> sinuelo <span class="k">import</span> Agent, Sinuelo, ToolWorker, tool
+
+<span class="k">@tool</span>(idempotent=<span class="k">True</span>)
+<span class="k">async def</span> get_order(order_id: str) -&gt; dict:
+    <span class="s">"""Look up an order."""</span>
+    <span class="k">return</span> ORDERS[order_id]
+
+<span class="k">@tool</span>(requires_approval=<span class="k">True</span>)
+<span class="k">async def</span> issue_refund(order_id: str, amount: float) -&gt; str:
+    <span class="s">"""Refund an order. Moves money: a person must approve."""</span>
+    <span class="k">return</span> f<span class="s">"refunded {amount:.2f} for {order_id}"</span>
+
+refunds = Agent(
+    name=<span class="s">"refunds"</span>,
+    model=<span class="s">"anthropic:claude-opus-5-5"</span>,
+    tools=[get_order, issue_refund],
+)
+
+<span class="k">async def</span> main():
+    <span class="k">async with</span> Sinuelo() <span class="k">as</span> client:  <span class="c"># finds the key `sinuelo dev` saved</span>
+        worker = ToolWorker(client, [refunds])  <span class="c"># runs the tools here</span>
+        serving = asyncio.create_task(worker.run())
+        run = <span class="k">await</span> client.run(refunds, <span class="s">"Order A-1001 arrived broken."</span>)
+        result = <span class="k">await</span> run.wait()
+        print(result.status, result.text)</pre>
+  </div>
+  <div class="panel" id="ts" role="tabpanel" aria-labelledby="t-ts" hidden>
+<pre><span class="k">import</span> { Agent, Sinuelo, tool } <span class="k">from</span> <span class="s">"sinuelo"</span>;
+<span class="k">import</span> { z } <span class="k">from</span> <span class="s">"zod"</span>;
+
+<span class="k">const</span> getCustomer = tool({
+  name: <span class="s">"get_customer"</span>,
+  description: <span class="s">"Look up a customer by id."</span>,
+  input: z.object({ customerId: z.string() }),
+  idempotent: <span class="k">true</span>, <span class="c">// safe to repeat after a crash</span>
+  run: <span class="k">async</span> ({ customerId }, ctx) =&gt;
+    crm.get(customerId, { idempotencyKey: ctx.idempotencyKey }),
+});
+
+<span class="k">const</span> support = <span class="k">new</span> Agent({
+  name: <span class="s">"support"</span>,
+  model: <span class="s">"anthropic:claude-opus-5-5"</span>,
+  instructions: <span class="s">"You help the support team."</span>,
+  tools: [getCustomer],
+  maxSteps: 12,
+});
+
+<span class="k">const</span> sinuelo = <span class="k">new</span> Sinuelo();
+<span class="k">await</span> sinuelo.serve(support); <span class="c">// registers the agent, runs its tools</span>
+
+<span class="c">// in another process</span>
+<span class="k">const</span> run = <span class="k">await</span> sinuelo.run(support, <span class="s">"Is customer 42 on the pro plan?"</span>);
+<span class="k">const</span> result = <span class="k">await</span> run.wait();</pre>
+  </div>
+</section>
+
+<section id="features">
+  <h2>Everything a long-running agent needs</h2>
+  <p class="sub">Shipped as a single binary: <code>sinuelo dev</code> runs the API, a worker and the web UI in one process.</p>
+  <div class="grid g4">
+    <div class="card"><h3>Approvals</h3><p>Mark a tool <code>requires_approval</code>; the run suspends before it executes. A rejection goes back to the model as the tool's result.</p></div>
+    <div class="card"><h3>Reconciliation</h3><p>Failures are classified as permanent, not processed or ambiguous. Unknown outcomes wait for a person: retry, mark completed, or fail.</p></div>
+    <div class="card"><h3>Sleep</h3><p>A built-in sleep tool parks the run in Postgres with a wake-up time. No process is held, for minutes or days.</p></div>
+    <div class="card"><h3>Limits</h3><p><code>max_steps</code>, <code>max_cost</code> and <code>max_duration</code>. Hitting one suspends the run; raise it and resume, or cancel.</p></div>
+    <div class="card"><h3>Web UI and CLI</h3><p>Live runs, step timelines, approvals and reconciliation at <code>/ui/</code>, or <code>sinuelo runs</code>, <code>approvals</code>, <code>doctor</code>.</p></div>
+    <div class="card"><h3>Observability</h3><p>Prometheus metrics and OpenTelemetry traces where the trace id is the run id. Readable logs in a terminal, JSON elsewhere.</p></div>
+    <div class="card"><h3>Chaos-tested</h3><p>A harness kills real processes mid-run and checks the invariants: no lost steps, no double effects.</p></div>
+    <div class="card"><h3>Polyglot SDKs</h3><p>Python and TypeScript SDKs. Tools in either language can serve the same agent, each from its own process.</p></div>
+  </div>
+</section>
+
+<section id="examples">
+  <h2>Examples</h2>
+  <p class="sub">Short programs, most of them with no model key: they use the scripted model <code>script:</code>, which replays a fixed list of replies. Everything else is the real runtime.</p>
+  <table>
+    <thead><tr><th>Example</th><th>Needs</th><th>Shows</th></tr></thead>
+    <tbody>
+      <tr><td><a href="https://github.com/ErnandesCavalheiro/sinuelo/blob/main/examples/hello/hello.py">hello</a></td><td>nothing</td><td>a run that survives the server being killed</td></tr>
+      <tr><td><a href="https://github.com/ErnandesCavalheiro/sinuelo/blob/main/examples/refund/refund.py">refund</a></td><td>nothing</td><td>a tool that needs a person's OK; approve or reject in the UI or CLI</td></tr>
+      <tr><td><a href="https://github.com/ErnandesCavalheiro/sinuelo/blob/main/examples/payments/payments.py">payments</a></td><td>nothing</td><td>crashes mid-payment: an idempotent charge is retried without charging twice; a wire with no idempotency key waits for a person</td></tr>
+      <tr><td><a href="https://github.com/ErnandesCavalheiro/sinuelo/blob/main/examples/pipeline/pipeline.py">pipeline</a></td><td>nothing</td><td>a run that sleeps; stop everything during the sleep and it still wakes on time</td></tr>
+      <tr><td><a href="https://github.com/ErnandesCavalheiro/sinuelo/blob/main/examples/polyglot/onboarding.py">polyglot</a></td><td>Node 20+</td><td>one agent with Python and TypeScript tools, each served by its own process</td></tr>
+      <tr><td><a href="https://github.com/ErnandesCavalheiro/sinuelo/blob/main/examples/support/support.py">support</a></td><td><code>ANTHROPIC_API_KEY</code></td><td>a real model with Python tools and an approval</td></tr>
+      <tr><td><a href="https://github.com/ErnandesCavalheiro/sinuelo/blob/main/examples/support-ts/support.ts">support-ts</a></td><td><code>ANTHROPIC_API_KEY</code>, Node 20+</td><td>the same agent with TypeScript tools</td></tr>
+    </tbody>
+  </table>
+</section>
+</main>
+
+<footer><div class="wrap">
+  <span><strong>Sinuelo</strong> · open source · License: TBD</span>
+  <span><a href="https://github.com/ErnandesCavalheiro/sinuelo">github.com/ErnandesCavalheiro/sinuelo</a></span>
+</div></footer>
+
+<script>
+document.querySelectorAll('[role=tab]').forEach(function(b){
+  b.addEventListener('click',function(){
+    document.querySelectorAll('[role=tab]').forEach(function(x){
+      var on=x===b;x.setAttribute('aria-selected',on);
+      document.getElementById(x.getAttribute('aria-controls')).hidden=!on;
+    });
+  });
+});
+</script>
+</body>
+</html>

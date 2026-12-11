@@ -53,7 +53,7 @@ function AgentRow({ agent: a, now, open, toggle }: { agent: Agent; now: number; 
         <td>
           {tools.length ? (
             tools.map((t) => (
-              <span key={t.name} className="pill t-muted" style={{ marginRight: 4 }} title={t.description}>
+              <span key={t.name} className={`tag ${t.requires_approval ? "t-you" : ""}`} style={{ marginRight: 4 }} title={t.description}>
                 {t.name}
                 {t.requires_approval ? " · approval" : ""}
               </span>

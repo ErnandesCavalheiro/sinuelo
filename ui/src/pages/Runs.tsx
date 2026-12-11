@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { api, type Run, type RunStatus } from "../api";
-import { ago, duration, inputText, money, runDuration, shortId } from "../format";
+import { ago, clock, duration, inputText, money, runDuration, shortId, STATUS } from "../format";
 import { Empty, Pill, usePoll, useTick } from "../ui";
 
 const FILTERS: { label: string; status?: RunStatus; hint: string }[] = [
@@ -69,17 +69,20 @@ export function Runs() {
       <div className="page-head">
         <div className="grow">
           <h1>Runs</h1>
-          <p>Each run is one task an agent works on. Click one to see every step it took.</p>
+          <p>Each run is one task an agent works on. Open one to see its timeline and every event.</p>
         </div>
-        <input
-          ref={searchRef}
-          className="input"
-          style={{ width: 230 }}
-          placeholder="Find by id   ( / )"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          aria-label="Find a run by id"
-        />
+      </div>
+
+      <div className="row wrap" style={{ marginBottom: 12, gap: 10 }}>
+        <div className="seg" role="radiogroup" aria-label="Filter by status">
+          {FILTERS.map((f) => (
+            <button key={f.label} role="radio" aria-checked={f === active} className={f === active ? "on" : ""} title={f.hint} onClick={() => setStatus(f.status)}>
+              {f.status && <span className="sw" style={{ background: `var(--${STATUS[f.status].tone})` }} />}
+              {f.label}
+            </button>
+          ))}
+        </div>
+        <span className="grow" />
         <select className="input" value={agentId} onChange={(e) => setAgentId(e.target.value)} aria-label="Filter by agent">
           <option value="">All agents</option>
           {[...new Map((agents.data ?? []).map((a) => [a.name, a])).values()].map((a) => (
@@ -88,19 +91,15 @@ export function Runs() {
             </option>
           ))}
         </select>
-      </div>
-
-      <div className="row" style={{ marginBottom: 14, flexWrap: "wrap" }}>
-        <div className="chips" role="tablist">
-          {FILTERS.map((f) => (
-            <button key={f.label} role="tab" aria-selected={f === active} className={`chip ${f === active ? "on" : ""}`} title={f.hint} onClick={() => setStatus(f.status)}>
-              {f.label}
-            </button>
-          ))}
-        </div>
-        <span className="dim" style={{ fontSize: 13, marginLeft: 4 }}>
-          {active.hint}
-        </span>
+        <input
+          ref={searchRef}
+          className="input"
+          style={{ width: 220 }}
+          placeholder="Find by run id  ( / )"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          aria-label="Find a run by id"
+        />
       </div>
 
       {runs.error ? (
@@ -108,49 +107,55 @@ export function Runs() {
       ) : (
         <div className="card">
           {!runs.data ? (
-            <Empty title="Loading…" />
+            <div aria-busy="true">{[0, 1, 2, 3, 4].map((i) => <div key={i} className="skeleton" />)}</div>
           ) : list.length === 0 ? (
-            <NoRuns filtered={Boolean(status || agentId || idQuery)} />
+            <NoRuns filtered={Boolean(status || agentId || idQuery)} hint={active.hint} />
           ) : (
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Run</th>
-                  <th>Agent</th>
-                  <th>Status</th>
-                  <th className="num">Steps</th>
-                  <th className="num">Cost</th>
-                  <th className="num">Duration</th>
-                  <th className="num">Started</th>
-                </tr>
-              </thead>
-              <tbody>
-                {list.map((r) => (
-                  <tr key={r.id} className="click" onClick={() => (location.hash = `#/runs/${r.id}`)}>
-                    <td>
-                      <a href={`#/runs/${r.id}`} className="cell-main mono" onClick={(e) => e.stopPropagation()}>
-                        {shortId(r.id)}
-                      </a>
-                      <div className="cell-sub" title={inputText(r.input)}>
-                        {inputText(r.input)}
-                      </div>
-                    </td>
-                    <td className="nowrap">
-                      {r.agent_name} <span className="dim">v{r.agent_version}</span>
-                    </td>
-                    <td>
-                      <Pill status={r.status} />
-                    </td>
-                    <td className="num">{r.steps_completed}</td>
-                    <td className="num">{money(r.cost_usd)}</td>
-                    <td className="num">{duration(runDuration(r, now))}</td>
-                    <td className="num dim nowrap" title={new Date(r.created_at).toLocaleString()}>
-                      {ago(r.created_at, now)}
-                    </td>
+            <div className="table-wrap">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th style={{ width: 120 }}>Status</th>
+                    <th style={{ width: 110 }}>Run</th>
+                    <th>Agent</th>
+                    <th className="hide-sm">Task</th>
+                    <th className="num hide-sm">Steps</th>
+                    <th className="num hide-sm">Cost</th>
+                    <th className="num hide-sm">Started</th>
+                    <th className="num">Duration</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {list.map((r) => (
+                    <tr
+                      key={r.id}
+                      className="click"
+                      tabIndex={0}
+                      onClick={() => (location.hash = `#/runs/${r.id}`)}
+                      onKeyDown={(e) => e.key === "Enter" && (location.hash = `#/runs/${r.id}`)}
+                    >
+                      <td><Pill status={r.status} /></td>
+                      <td>
+                        <a href={`#/runs/${r.id}`} className="idlink" tabIndex={-1} onClick={(e) => e.stopPropagation()} title={r.id}>
+                          {shortId(r.id)}
+                        </a>
+                      </td>
+                      <td className="nowrap">
+                        <span className="cell-main">{r.agent_name}</span> <span className="dim">v{r.agent_version}</span>
+                      </td>
+                      <td className="hide-sm"><div className="cell-task" title={inputText(r.input)}>{inputText(r.input)}</div></td>
+                      <td className="num hide-sm">{r.steps_completed}</td>
+                      <td className="num hide-sm">{money(r.cost_usd)}</td>
+                      <td className="num nowrap hide-sm" title={new Date(r.created_at).toLocaleString()}>
+                        <div>{clock(r.created_at)}</div>
+                        <div className="cell-sub">{ago(r.created_at, now)}</div>
+                      </td>
+                      <td className="num nowrap">{duration(runDuration(r, now))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
       )}
@@ -165,8 +170,8 @@ export function Runs() {
   );
 }
 
-function NoRuns({ filtered }: { filtered: boolean }) {
-  if (filtered) return <Empty title="No runs match">Try another filter.</Empty>;
+function NoRuns({ filtered, hint }: { filtered: boolean; hint: string }) {
+  if (filtered) return <Empty title="No runs match these filters"><p>Showing runs that are: {hint}. Clear the search, or pick another status or agent.</p></Empty>;
   return (
     <Empty title="No runs yet">
       <p style={{ margin: "0 0 4px" }}>Start one from your code, for example:</p>

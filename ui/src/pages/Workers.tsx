@@ -32,7 +32,7 @@ export function Workers() {
         </div>
       </div>
       {all.length > 0 && (
-        <div className="summary" style={{ marginBottom: 16 }}>
+        <div className="facts" style={{ marginBottom: 16, maxWidth: 520 }}>
           <div><div className="k">Healthy workers</div><div className="v">{active.length}</div></div>
           <div><div className="k">Runs in progress</div><div className="v">{busy} <span className="dim">/ {slots} slots</span></div></div>
         </div>

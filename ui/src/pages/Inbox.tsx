@@ -31,7 +31,7 @@ export function Inbox() {
         <Empty title="Loading…" />
       ) : pending.length + others.length === 0 ? (
         <div className="card">
-          <Empty title="All clear">No run is waiting for a person.</Empty>
+          <Empty title="All clear">No run is waiting for a person. Approvals, “did it happen?” questions and limit stops show up here.</Empty>
         </div>
       ) : (
         <>
@@ -52,7 +52,7 @@ export function Inbox() {
                     {others.map((r) => (
                       <tr key={r.id} className="click" onClick={() => (location.hash = `#/runs/${r.id}`)}>
                         <td style={{ width: 110 }}>
-                          <a className="mono cell-main" href={`#/runs/${r.id}`}>{shortId(r.id)}</a>
+                          <a className="idlink" href={`#/runs/${r.id}`}>{shortId(r.id)}</a>
                         </td>
                         <td>
                           <div className="cell-main">{r.agent_name}: {SUSPEND[r.suspend_reason ?? ""] ?? r.suspend_reason}</div>
@@ -60,7 +60,7 @@ export function Inbox() {
                         </td>
                         <td className="num dim nowrap">{ago(r.created_at, now)}</td>
                         <td className="num" style={{ width: 120 }}>
-                          <a className="btn small" href={`#/runs/${r.id}`}>Resolve →</a>
+                          <a className="btn small primary" href={`#/runs/${r.id}`}>Resolve</a>
                         </td>
                       </tr>
                     ))}

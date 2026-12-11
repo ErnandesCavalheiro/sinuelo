@@ -1,8 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { ACTIVE, api, follow, type Approval, type Run, type RunEvent, type Step } from "../api";
-import { clock, duration, inputText, money, nowSentence, outputText, runDuration, shortId, stepLabel, STEP_STATUS, tokens } from "../format";
-import { Empty, Icon, Json, Pill, StepPill, toast, useTick } from "../ui";
+import { clock, duration, inputText, money, nowSentence, outputText, runDuration, shortId, STATUS, STEP_STATUS, tokens } from "../format";
+import {
+  brief, buildLanes, eventMeta, makeScale, modelText, modelToolCalls, rel, SEG_LEGEND, stepIndex, summarize, ticks, timeOf, toolArgs,
+  type Lane, type Seg, type StepRef,
+} from "../model";
+import { CopyButton, Empty, Icon, Json, JsonView, Pill, StepPill, toast, useTick, Value } from "../ui";
+
+type Tab = "timeline" | "history" | "io";
 
 export function RunPage({ id }: { id: string }) {
   const [run, setRun] = useState<Run>();
@@ -11,8 +17,14 @@ export function RunPage({ id }: { id: string }) {
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [error, setError] = useState<string>();
   const [live, setLive] = useState(false);
-  const [tab, setTab] = useState<"timeline" | "io" | "journal">("timeline");
+  const [tab, setTab] = useState<Tab>(() => (localStorage.getItem("sinuelo.runTab") as Tab) || "timeline");
+  const [focus, setFocus] = useState<string>(); // a step key to show in the history
   const now = useTick(1000);
+
+  const pick = (t: Tab) => {
+    setTab(t);
+    localStorage.setItem("sinuelo.runTab", t);
+  };
 
   const refresh = useCallback(async () => {
     try {
@@ -54,8 +66,16 @@ export function RunPage({ id }: { id: string }) {
     };
   }, [id, refresh]);
 
-  if (error && !run) return <div className="page"><a className="crumb" href="#/runs">← Runs</a><div className="error-box">{error}</div></div>;
-  if (!run) return <div className="page"><Empty title="Loading…" /></div>;
+  const names = useMemo(() => stepIndex(events, steps), [events, steps]);
+
+  if (error && !run)
+    return (
+      <div className="page">
+        <div className="crumb"><a href="#/runs">Runs</a></div>
+        <div className="error-box" style={{ marginTop: 12 }}>Couldn't load this run: {error}</div>
+      </div>
+    );
+  if (!run) return <div className="page"><Empty title="Loading run…" /></div>;
 
   const active = ACTIVE.includes(run.status);
   const usage = events.reduce(
@@ -65,62 +85,118 @@ export function RunPage({ id }: { id: string }) {
     },
     { in: 0, out: 0 },
   );
+  const out = run.output !== undefined ? outputText(run.output) ?? modelText(run.output) : undefined;
 
   return (
-    <div className="page stack">
-      <div>
-        <a className="crumb" href="#/runs">← Runs</a>
-        <div className="page-head" style={{ marginBottom: 6 }}>
-          <div className="grow">
-            <h1 className="row" style={{ gap: 12 }}>
-              <span>{run.agent_name}</span>
-              <span className="mono dim" style={{ fontSize: 15 }} title={run.id}>{shortId(run.id)}</span>
-              <Pill status={run.status} />
-              {live && active && <span className="row dim" style={{ fontSize: 12.5, fontWeight: 500 }}><span className="dot live" />live</span>}
-            </h1>
-          </div>
-          <CopyId id={run.id} />
+    <div className="page">
+      <div className="run-head">
+        <div className="crumb">
+          <a href="#/runs">Runs</a>
+          <Icon name="chevron" size={12} />
+          <span className="mono">{shortId(run.id)}</span>
+        </div>
+        <div className="run-title">
+          <h1>{run.agent_name}</h1>
+          <Pill status={run.status} />
+          {live && active && (
+            <span className="row dim" style={{ fontSize: 12.5 }} title="New events appear as they happen">
+              <span className="dot live" />
+              Live
+            </span>
+          )}
+          <span className="grow" />
           {active && <CancelButton run={run} onDone={refresh} />}
         </div>
         <p className="now">{nowSentence(run, events, steps)}</p>
       </div>
 
-      <Attention run={run} steps={steps} approvals={approvals} onDone={refresh} />
+      <div className="stack">
+        <Attention run={run} steps={steps} approvals={approvals} onDone={refresh} />
 
-      <div className="summary">
-        <div><div className="k">Agent</div><div className="v">{run.agent_name} <span className="dim">v{run.agent_version}</span></div></div>
-        <div><div className="k">Duration</div><div className="v">{duration(runDuration(run, now))}</div></div>
-        <div><div className="k">Steps</div><div className="v">{run.steps_completed}{run.limits.max_steps ? <span className="dim"> / {run.limits.max_steps}</span> : null}</div></div>
-        <div><div className="k">Cost</div><div className="v">{money(run.cost_usd)}{run.limits.max_cost ? <span className="dim"> / {money(run.limits.max_cost)}</span> : null}</div></div>
-        <div><div className="k">Tokens in → out</div><div className="v">{tokens(usage.in)} → {tokens(usage.out)}</div></div>
-        <div><div className="k">Started</div><div className="v" style={{ fontSize: 14 }}>{clock(run.created_at)}</div></div>
-      </div>
-
-      {run.status === "FAILED" && run.error && (
-        <div className="error-box">
-          <strong>{run.error.code}</strong>: {run.error.message}
+        <div className="facts">
+          <div>
+            <div className="k">Run id</div>
+            <div className="v"><span className="mono ellipsis" title={run.id}>{shortId(run.id)}</span><CopyButton value={run.id} label="Copy the full run id" what="Run id copied" /></div>
+          </div>
+          <div>
+            <div className="k">Agent</div>
+            <div className="v"><a className="link ellipsis" href={`#/runs?agent=${run.agent_id}`}>{run.agent_name}</a><span className="sub">v{run.agent_version}</span></div>
+          </div>
+          <div>
+            <div className="k">Started</div>
+            <div className="v" title={new Date(run.created_at).toLocaleString()}>{clock(run.created_at)}</div>
+          </div>
+          <div>
+            <div className="k">{run.completed_at ? "Ended" : "Running for"}</div>
+            <div className="v">{run.completed_at ? <span title={new Date(run.completed_at).toLocaleString()}>{clock(run.completed_at)}</span> : duration(runDuration(run, now))}</div>
+          </div>
+          <div>
+            <div className="k">Duration</div>
+            <div className="v">{duration(runDuration(run, now))}</div>
+          </div>
+          <div>
+            <div className="k">Steps</div>
+            <div className="v">{run.steps_completed}{run.limits.max_steps ? <span className="sub">of {run.limits.max_steps} max</span> : null}</div>
+          </div>
+          <div>
+            <div className="k">Cost</div>
+            <div className="v">{money(run.cost_usd)}{run.limits.max_cost ? <span className="sub">of {money(run.limits.max_cost)}</span> : null}</div>
+          </div>
+          <div>
+            <div className="k">Tokens</div>
+            <div className="v">{tokens(usage.in)} <span className="sub">in</span> · {tokens(usage.out)} <span className="sub">out</span></div>
+          </div>
         </div>
-      )}
 
-      <div className="card">
-        <div className="tabs" style={{ padding: "0 14px", marginBottom: 0 }}>
-          <button className={tab === "timeline" ? "on" : ""} onClick={() => setTab("timeline")}>Steps</button>
-          <button className={tab === "io" ? "on" : ""} onClick={() => setTab("io")}>Input & output</button>
-          <button className={tab === "journal" ? "on" : ""} onClick={() => setTab("journal")}>Journal <span className="dim">{events.length}</span></button>
+        <div className="io-strip">
+          <div>
+            <div className="k">Task</div>
+            <div className="v" title={inputText(run.input)}>{inputText(run.input)}</div>
+          </div>
+          <div>
+            <div className="k">{run.error ? "Error" : "Result"}</div>
+            <div className="v">
+              {run.error ? (
+                <span style={{ color: "var(--bad)" }}>{run.error.code}: {run.error.message}</span>
+              ) : run.output !== undefined ? (
+                out ?? brief(run.output, 300)
+              ) : (
+                <span className="dim">{active ? "Not finished yet." : "No output."}</span>
+              )}
+            </div>
+          </div>
         </div>
-        {tab === "timeline" && <Timeline run={run} steps={steps} events={events} now={now} />}
-        {tab === "io" && <InputOutput run={run} />}
-        {tab === "journal" && <Journal events={events} />}
+
+        <div className="card">
+          <div className="tabs" role="tablist">
+            <button role="tab" aria-selected={tab === "timeline"} className={tab === "timeline" ? "on" : ""} onClick={() => pick("timeline")}>
+              Timeline <span className="n">{names.size}</span>
+            </button>
+            <button role="tab" aria-selected={tab === "history"} className={tab === "history" ? "on" : ""} onClick={() => pick("history")}>
+              Event history <span className="n">{events.length}</span>
+            </button>
+            <button role="tab" aria-selected={tab === "io"} className={tab === "io" ? "on" : ""} onClick={() => pick("io")}>
+              Input &amp; output
+            </button>
+          </div>
+          {tab === "timeline" && (
+            <Timeline
+              run={run}
+              steps={steps}
+              events={events}
+              names={names}
+              now={now}
+              onHistory={(k) => {
+                setFocus(k);
+                pick("history");
+              }}
+            />
+          )}
+          {tab === "history" && <History run={run} steps={steps} events={events} names={names} focus={focus} />}
+          {tab === "io" && <InputOutput run={run} />}
+        </div>
       </div>
     </div>
-  );
-}
-
-function CopyId({ id }: { id: string }) {
-  return (
-    <button className="btn small" onClick={() => navigator.clipboard.writeText(id).then(() => toast("Run id copied"))} title="Copy the full run id">
-      Copy id
-    </button>
   );
 }
 
@@ -146,12 +222,16 @@ function CancelButton({ run, onDone }: { run: Run; onDone: () => void }) {
         }
       }}
     >
+      <Icon name="stop" size={14} />
       Cancel run
     </button>
   );
 }
 
-/** What a person must do for this run to continue, with the controls to do it. */
+/* ------------------------------------------------------------------ */
+/* Needs you                                                            */
+/* ------------------------------------------------------------------ */
+
 function Attention({ run, steps, approvals, onDone }: { run: Run; steps: Step[]; approvals: Approval[]; onDone: () => void }) {
   if (run.status !== "SUSPENDED") return null;
   const pending = approvals.filter((a) => a.status === "PENDING");
@@ -162,6 +242,22 @@ function Attention({ run, steps, approvals, onDone }: { run: Run; steps: Step[];
       {unknown.map((s) => <ReconcileCard key={s.step_key} run={run} step={s} onDone={onDone} />)}
       {run.suspend_reason?.startsWith("limit_exceeded") && <ResumeCard run={run} onDone={onDone} />}
     </>
+  );
+}
+
+function AttentionShell({ icon, title, label, lead, children }: { icon: "hand" | "question" | "sliders"; title: string; label: string; lead: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section className="attention" aria-label={label}>
+      <div className="attention-head">
+        <span className="attention-icon"><Icon name={icon} /></span>
+        <div className="grow">
+          <div className="eyebrow">Needs you</div>
+          <h2>{title}</h2>
+          <p>{lead}</p>
+        </div>
+      </div>
+      <div className="attention-body">{children}</div>
+    </section>
   );
 }
 
@@ -181,19 +277,27 @@ export function ApprovalCard({ approval, onDone, showRun }: { approval: Approval
     }
   };
   return (
-    <section className="attention" aria-label="Approval needed">
-      <h2>Approve {approval.tool}?</h2>
-      <p>
-        The agent wants to run <strong>{approval.tool}</strong>, which needs a person's OK. Nothing has run yet.
-        {showRun && <> · <a href={`#/runs/${approval.run_id}`} className="mono">run {shortId(approval.run_id)}</a></>}
-      </p>
-      <div className="what"><div className="label" style={{ marginTop: 0 }}>With</div><Json value={approval.input} /></div>
-      <div className="row" style={{ flexWrap: "wrap" }}>
-        <input className="input grow" placeholder="Comment (optional; on reject, the model sees it)" value={comment} onChange={(e) => setComment(e.target.value)} />
-        <button className="btn primary" disabled={busy} onClick={() => decide("approve")}>Approve</button>
-        <button className="btn danger" disabled={busy} onClick={() => decide("reject")}>Reject</button>
+    <AttentionShell
+      icon="hand"
+      label="Approval needed"
+      title={`Approve ${approval.tool}?`}
+      lead={
+        <>
+          The agent wants to run <strong>{approval.tool}</strong>, which needs a person's OK. Nothing has run yet.
+          {showRun && <> Run <a href={`#/runs/${approval.run_id}`} className="idlink">{shortId(approval.run_id)}</a>, asked {clock(approval.created_at)}.</>}
+        </>
+      }
+    >
+      <div className="what">
+        <div className="label">It will be called with</div>
+        <Json value={toolArgs(approval.input)} />
       </div>
-    </section>
+      <div className="attention-actions">
+        <input className="input grow" style={{ minWidth: 200 }} placeholder="Comment (optional; on reject, the model sees it)" value={comment} onChange={(e) => setComment(e.target.value)} aria-label="Comment" />
+        <button className="btn primary" disabled={busy} onClick={() => decide("approve")}><Icon name="check" size={15} />Approve</button>
+        <button className="btn danger" disabled={busy} onClick={() => decide("reject")}><Icon name="x" size={15} />Reject</button>
+      </div>
+    </AttentionShell>
   );
 }
 
@@ -222,31 +326,54 @@ function ReconcileCard({ run, step, onDone }: { run: Run; step: Step; onDone: ()
       setBusy(false);
     }
   }
+  const options = [
+    { v: "completed" as const, t: "It happened", d: "Tell the model the result" },
+    { v: "retry" as const, t: "It did not; run it again", d: "Safe to send once more" },
+    { v: "failed" as const, t: "It did not; don't retry", d: "The model is told it failed" },
+  ];
   return (
-    <section className="attention" aria-label="Reconciliation needed">
-      <h2>Did {step.name} happen?</h2>
-      <p>
-        The call to <strong>{step.name}</strong> was interrupted (timeout or crash), so it may or may not have taken effect. It is not safe to repeat
-        blindly, so Sinuelo stopped. Check the system it talks to, then say what happened.
-      </p>
-      <div className="what"><div className="label" style={{ marginTop: 0 }}>The call was</div><Json value={toolArgs(step.input)} /><div className="dim" style={{ fontSize: 12.5, marginTop: 6 }}>Idempotency key <span className="mono">{step.idempotency_key}</span></div></div>
-      <div className="chips" style={{ marginBottom: 10 }}>
-        <button className={`chip ${choice === "completed" ? "on" : ""}`} onClick={() => setChoice("completed")}>It happened</button>
-        <button className={`chip ${choice === "failed" ? "on" : ""}`} onClick={() => setChoice("failed")}>It did not; don't retry</button>
-        <button className={`chip ${choice === "retry" ? "on" : ""}`} onClick={() => setChoice("retry")}>It did not; run it again</button>
+    <AttentionShell
+      icon="question"
+      label="Reconciliation needed"
+      title={`Did ${step.name} happen?`}
+      lead={
+        <>
+          The call to <strong>{step.name}</strong> was cut off (crash or timeout), so it may or may not have taken effect. Repeating it blindly could do it twice,
+          so Sinuelo stopped. Check the system it talks to, then say what happened.
+        </>
+      }
+    >
+      <div className="what">
+        <div className="label">The call was</div>
+        <Json value={toolArgs(step.input)} />
+        <div className="dim" style={{ fontSize: 12.5, marginTop: 6 }}>
+          Idempotency key <span className="mono">{step.idempotency_key}</span>
+        </div>
+      </div>
+      <div className="choice" role="radiogroup" aria-label="What happened">
+        {options.map((o) => (
+          <button key={o.v} role="radio" aria-checked={choice === o.v} className={choice === o.v ? "on" : ""} onClick={() => setChoice(o.v)}>
+            <strong>{o.t}</strong>
+            <span>{o.d}</span>
+          </button>
+        ))}
       </div>
       {(choice === "completed" || choice === "failed") && (
         <textarea
           className="input"
           rows={3}
-          style={{ width: "100%", marginBottom: 10 }}
-          placeholder={choice === "completed" ? 'The result the model should see, e.g. {"status": "closed"}' : "Why it failed (the model sees this)"}
+          style={{ width: "100%" }}
+          aria-label={choice === "completed" ? "Result" : "Reason"}
+          placeholder={choice === "completed" ? 'The result the model should see, e.g. {"status": "sent"}' : "Why it failed (the model sees this)"}
           value={text}
           onChange={(e) => setText(e.target.value)}
         />
       )}
-      <button className="btn primary" disabled={!choice || busy} onClick={submit}>Continue the run</button>
-    </section>
+      <div className="attention-actions">
+        <button className="btn primary" disabled={!choice || busy} onClick={submit}>Continue the run</button>
+        {!choice && <span className="dim" style={{ fontSize: 13 }}>Pick one of the three answers above.</span>}
+      </div>
+    </AttentionShell>
   );
 }
 
@@ -258,10 +385,13 @@ function ResumeCard({ run, onDone }: { run: Run; onDone: () => void }) {
   const field = which === "max_duration" ? "max_duration_seconds" : which;
   const label = { max_steps: "step limit", max_cost: "cost limit (USD)", max_duration: "time limit (seconds)" }[which];
   return (
-    <section className="attention" aria-label="Limit reached">
-      <h2>Stopped at its {label.split(" (")[0]}</h2>
-      <p>The run reached its {label} of <strong>{which === "max_cost" ? money(current ?? 0) : current}</strong>. Raise it to let it continue where it stopped.</p>
-      <div className="row">
+    <AttentionShell
+      icon="sliders"
+      label="Limit reached"
+      title={`Stopped at its ${label.split(" (")[0]}`}
+      lead={<>The run reached its {label} of <strong>{which === "max_cost" ? money(current ?? 0) : current}</strong>. Raise it to let it continue where it stopped.</>}
+    >
+      <div className="attention-actions">
         <label className="dim" htmlFor="limit">New {label}</label>
         <input id="limit" className="input" style={{ width: 140 }} type="number" min="0" step="any" value={value} onChange={(e) => setValue(e.target.value)} />
         <button
@@ -280,155 +410,533 @@ function ResumeCard({ run, onDone }: { run: Run; onDone: () => void }) {
             }
           }}
         >
-          Resume
+          Raise and resume
         </button>
+      </div>
+    </AttentionShell>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Timeline                                                             */
+/* ------------------------------------------------------------------ */
+
+const ATTEMPT_KINDS = new Set(["running", "ok", "retry", "fail", "unknown"]);
+
+function laneTone(lane: Lane, run: Run, steps: Step[]): string {
+  if (lane.type === "RUN") return STATUS[run.status].tone;
+  const s = steps.find((x) => x.step_key === lane.key);
+  return s ? STEP_STATUS[s.status].tone : "muted";
+}
+
+function Timeline({ run, steps, events, names, now, onHistory }: { run: Run; steps: Step[]; events: RunEvent[]; names: Map<string, StepRef>; now: number; onHistory: (key: string) => void }) {
+  const [sel, setSel] = useState<string>();
+  const [compress, setCompress] = useState(() => localStorage.getItem("sinuelo.compress") !== "off");
+  const [tip, setTip] = useState<{ seg: Seg; lane: Lane; x: number; y: number }>();
+  const trackRef = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(800);
+
+  useLayoutEffect(() => {
+    const el = trackRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth || 800));
+    ro.observe(el);
+    setWidth(el.clientWidth || 800);
+    return () => ro.disconnect();
+  }, [events.length > 0]);
+
+  const active = ACTIVE.includes(run.status);
+  const start = new Date(run.created_at).getTime();
+  const end = Math.max(run.completed_at ? new Date(run.completed_at).getTime() : now, start + 1);
+  const lanes = useMemo(() => buildLanes(events, names, end, active), [events, names, end, active]);
+  const scale = useMemo(() => makeScale(start, end, lanes, compress), [start, end, lanes, compress]);
+  const marks = useMemo(() => ticks(scale, start, width), [scale, start, width]);
+
+  if (!events.length) return <Empty title="Nothing has happened yet">{run.status === "PENDING" ? "The run is queued; it starts when a worker picks it up." : null}</Empty>;
+
+  const pct = (t: number) => `${scale.x(t) * 100}%`;
+  const selected = sel ? lanes.find((l) => l.key === sel) : undefined;
+  const selStep = sel ? steps.find((s) => s.step_key === sel) : undefined;
+
+  return (
+    <div className="gantt">
+      <div className="gantt-tools">
+        <span className="dim" style={{ fontSize: 13 }}>
+          One row per step, left to right in time. Hover a bar for exact times; click a row for details.
+        </span>
+        <span className="grow" />
+        <label className="check" title="Long stretches where nothing starts or ends (sleeps, waiting for a person) are drawn short so the steps stay readable">
+          <input
+            type="checkbox"
+            checked={compress}
+            onChange={(e) => {
+              setCompress(e.target.checked);
+              localStorage.setItem("sinuelo.compress", e.target.checked ? "on" : "off");
+            }}
+          />
+          Shorten idle gaps
+        </label>
+      </div>
+      <div className="gantt-grid" onMouseLeave={() => setTip(undefined)}>
+        <div className="g-row ruler" aria-hidden>
+          <div className="g-label dim" style={{ fontSize: 11.5, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.05em" }}>Step</div>
+          <div className="g-track" ref={trackRef}>
+            {marks.map((m, i) => (
+              <span key={i} className={`g-ticklabel ${i === 0 ? "first" : ""}`} style={{ left: `${m.x * 100}%` }}>
+                {m.label}
+              </span>
+            ))}
+            {scale.breaks.map((b, i) => (
+              <span key={"b" + i} className="g-breaklabel" style={{ left: `${((b.x0 + b.x1) / 2) * 100}%` }} title={`${duration(b.to - b.from)} with nothing starting or ending, drawn short`}>
+                ⋯ {duration(b.to - b.from)}
+              </span>
+            ))}
+          </div>
+        </div>
+        {lanes.map((lane) => {
+          const tone = laneTone(lane, run, steps);
+          const isRun = lane.type === "RUN";
+          const step = steps.find((s) => s.step_key === lane.key);
+          const toggle = () => !isRun && setSel(sel === lane.key ? undefined : lane.key);
+          return (
+            <div
+              key={lane.key}
+              className={`g-row lane ${isRun ? "runlane" : ""} ${sel === lane.key ? "sel" : ""}`}
+              onClick={toggle}
+              role={isRun ? undefined : "button"}
+              tabIndex={isRun ? undefined : 0}
+              aria-expanded={isRun ? undefined : sel === lane.key}
+              aria-label={isRun ? undefined : `${lane.name}: ${step ? STEP_STATUS[step.status].label : ""}. Show details`}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  toggle();
+                }
+              }}
+            >
+              <div className="g-label">
+                <span className={`g-ico t-${tone}`}>
+                  <Icon name={isRun ? "run" : lane.type === "LLM_CALL" ? "model" : "tool"} />
+                </span>
+                <span className="nm" title={lane.name}>{isRun ? "Whole run" : lane.name}</span>
+                <span className="meta">
+                  {lane.attempts > 1 && <span className="att" title={`${lane.attempts} attempts`}>×{lane.attempts}</span>}
+                  {duration(lane.last - lane.first)}
+                </span>
+              </div>
+              <div className="g-track">
+                {marks.map((m, i) => <span key={i} className="g-tick" style={{ left: `${m.x * 100}%` }} />)}
+                {scale.breaks.map((b, i) => <span key={"b" + i} className="g-break" style={{ left: `${b.x0 * 100}%`, width: `${(b.x1 - b.x0) * 100}%` }} />)}
+                {active && <span className="g-now" style={{ left: pct(end) }} />}
+                {lane.segs.map((seg, i) => {
+                  const x0 = scale.x(seg.from), x1 = scale.x(seg.to);
+                  const closed = seg.kind === "running" && !seg.open ? "closed" : "";
+                  return (
+                    <span
+                      key={i}
+                      className={`g-seg s-${seg.kind} ${seg.open ? "open" : ""} ${closed} ${tip?.seg === seg ? "hl" : ""}`}
+                      style={{ left: `${x0 * 100}%`, width: `max(3px, ${(x1 - x0) * 100}%)` }}
+                      onMouseMove={(e) => setTip({ seg, lane, x: e.clientX, y: e.clientY })}
+                      onMouseLeave={() => setTip(undefined)}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <div className="gantt-tools" style={{ borderBottom: 0, borderTop: selected ? undefined : "1px solid var(--line-2)" }}>
+        <div className="g-legend">
+          {SEG_LEGEND.map((l) => (
+            <span key={l.kind}><i className={`g-seg s-${l.kind}`} />{l.label}</span>
+          ))}
+        </div>
+      </div>
+      {selected && <StepDetail lane={selected} step={selStep} events={events} start={start} onClose={() => setSel(undefined)} onHistory={() => onHistory(selected.key)} />}
+      {tip && <Tip {...tip} start={start} />}
+    </div>
+  );
+}
+
+function Tip({ seg, lane, x, y, start }: { seg: Seg; lane: Lane; x: number; y: number; start: number }) {
+  const left = Math.min(x + 14, window.innerWidth - 380);
+  const top = y + 16 + 120 > window.innerHeight ? y - 110 : y + 16;
+  return (
+    <div className="tip" style={{ left, top }} role="tooltip">
+      <div className="tt">{lane.type === "RUN" ? "Run" : lane.name} · {seg.label}</div>
+      <div className="tm">
+        {timeOf(seg.from)} → {seg.open ? "now" : timeOf(seg.to)}
+      </div>
+      <div className="tm">
+        {rel(seg.from, start)} from start · lasted {duration(seg.to - seg.from)}{seg.open ? " so far" : ""}
+      </div>
+      {seg.detail && <div className="td">{seg.detail}</div>}
+    </div>
+  );
+}
+
+function StepDetail({ lane, step, events, start, onClose, onHistory }: { lane: Lane; step?: Step; events: RunEvent[]; start: number; onClose: () => void; onHistory: () => void }) {
+  const isModel = lane.type === "LLM_CALL";
+  const usage = events.find((e) => e.type === "STEP_COMPLETED" && e.payload.step_key === lane.key)?.payload.usage;
+  const text = isModel ? modelText(step?.output) : undefined;
+  const calls = isModel ? modelToolCalls(step?.output) : [];
+  const attempts = lane.segs.filter((s) => ATTEMPT_KINDS.has(s.kind) && s.attempt);
+  const waits = lane.segs.filter((s) => s.kind === "approval");
+  return (
+    <section className="detail" aria-label={`${lane.name} details`}>
+      <div className="detail-head">
+        <span className={`g-ico t-${step ? STEP_STATUS[step.status].tone : "muted"}`}><Icon name={isModel ? "model" : "tool"} /></span>
+        <h3>{lane.name}</h3>
+        {step && <StepPill status={step.status} />}
+        {lane.attempts > 1 && <span className="tag">{lane.attempts} attempts</span>}
+        <span className="grow" />
+        <button className="btn small" onClick={onHistory}>See its events</button>
+        <button className="icon-btn" onClick={onClose} aria-label="Close details" title="Close"><Icon name="x" size={15} /></button>
+      </div>
+      <div className="detail-body">
+        <div>
+          <div className="label">{isModel ? "Request" : "Called with"}</div>
+          {isModel ? <span className="dim">The conversation so far. Every message is in the event history.</span> : <Value value={toolArgs(step?.input)} />}
+        </div>
+        <div>
+          <div className="label">{step?.error ? "Error" : isModel ? "Model answered" : "Result"}</div>
+          {step?.error ? (
+            <div className="error-box"><strong>{step.error.code}</strong>: {step.error.message}</div>
+          ) : step?.output === undefined ? (
+            <span className="dim">{step?.status === "UNKNOWN" ? "Unknown: the call was cut off." : "Nothing yet."}</span>
+          ) : text !== undefined ? (
+            <>
+              <div className="prose">{text || <span className="dim">(no text)</span>}</div>
+              {calls.length > 0 && <div className="dim" style={{ marginTop: 6, fontSize: 13 }}>Asked to call: {calls.join(", ")}</div>}
+            </>
+          ) : (
+            <Value value={step.output} />
+          )}
+        </div>
+        {(attempts.length > 0 || waits.length > 0) && (
+          <div className="full">
+            <div className="label">Attempts</div>
+            <div className="attempts">
+              {[...attempts, ...waits].sort((a, b) => a.from - b.from).map((a, i) => (
+                <div key={i}>
+                  <span className={`pill plain t-${a.kind === "ok" ? "ok" : a.kind === "running" ? "run" : a.kind === "approval" ? "you" : a.kind === "unknown" ? "you" : "bad"}`} style={{ justifySelf: "start" }}>
+                    {a.attempt ? `#${a.attempt}` : "Wait"}
+                  </span>
+                  <span className="mono hide-sm">{timeOf(a.from)} <span className="dim">{rel(a.from, start)}</span></span>
+                  <span className="num hide-sm">{duration(a.to - a.from)}{a.open ? "…" : ""}</span>
+                  <span className="ellipsis" title={a.detail}>{a.label}{a.detail ? <span className="dim"> · {a.detail}</span> : null}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        <dl className="kv full">
+          <dt>Step key</dt><dd className="mono">{lane.key}</dd>
+          {step && <><dt>Idempotency key</dt><dd className="mono">{step.idempotency_key}</dd></>}
+          {usage?.model && <><dt>Model</dt><dd>{usage.model} · {usage.input_tokens ?? 0} tokens in, {usage.output_tokens ?? 0} out{usage.cost_usd ? ` · ${money(usage.cost_usd)}` : ""}{usage.latency_ms ? ` · ${duration(usage.latency_ms)}` : ""}</dd></>}
+          {step?.started_at && <><dt>Started</dt><dd>{clock(step.started_at)}</dd></>}
+          {step?.completed_at && <><dt>Finished</dt><dd>{clock(step.completed_at)}</dd></>}
+        </dl>
       </div>
     </section>
   );
 }
 
-function Timeline({ run, steps, events, now }: { run: Run; steps: Step[]; events: RunEvent[]; now: number }) {
-  const [open, setOpen] = useState<string>();
+/* ------------------------------------------------------------------ */
+/* Event history                                                        */
+/* ------------------------------------------------------------------ */
+
+type Row =
+  | { kind: "event"; e: RunEvent; child?: boolean; attempt?: number }
+  | { kind: "group"; key: string; first: RunEvent; events: RunEvent[] };
+
+function History({ run, steps, events, names, focus }: { run: Run; steps: Step[]; events: RunEvent[]; names: Map<string, StepRef>; focus?: string }) {
+  const [grouped, setGrouped] = useState(() => localStorage.getItem("sinuelo.historyMode") !== "all");
+  const [openEv, setOpenEv] = useState<Set<number>>(new Set());
+  const [openGroups, setOpenGroups] = useState<Set<string>>(() => new Set(focus ? [focus] : []));
+  const focusRef = useRef<HTMLTableRowElement>(null);
   const start = new Date(run.created_at).getTime();
-  const end = run.completed_at ? new Date(run.completed_at).getTime() : now;
-  const span = Math.max(end - start, 1);
-  const usage = useMemo(() => {
-    const m = new Map<string, any>();
-    for (const e of events) if (e.type === "STEP_COMPLETED" && e.payload.usage) m.set(e.payload.step_key, e.payload.usage);
-    return m;
-  }, [events]);
-  const retries = useMemo(() => {
-    const m = new Map<string, RunEvent[]>();
-    for (const e of events) if (e.type === "STEP_RETRY_SCHEDULED") m.set(e.payload.step_key, [...(m.get(e.payload.step_key) ?? []), e]);
-    return m;
+
+  useEffect(() => {
+    focusRef.current?.scrollIntoView({ block: "center" });
+  }, []);
+
+  // Attempt number of every STEP_STARTED.
+  const attemptOf = useMemo(() => {
+    const n = new Map<string, number>(), out = new Map<number, number>();
+    for (const e of events)
+      if (e.type === "STEP_STARTED") {
+        const k = e.payload.step_key;
+        n.set(k, (n.get(k) ?? 0) + 1);
+        out.set(e.sequence, n.get(k)!);
+      }
+    return out;
   }, [events]);
 
-  if (!steps.length) return <Empty title="No steps yet">{run.status === "PENDING" ? "Waiting for a worker to pick this run up." : null}</Empty>;
-  return (
-    <div className="timeline">
-      {steps.map((s) => {
-        const from = new Date(s.started_at ?? s.created_at).getTime();
-        const to = s.completed_at ? new Date(s.completed_at).getTime() : now;
-        const tone = STEP_STATUS[s.status].tone;
-        const u = usage.get(s.step_key);
-        const isOpen = open === s.step_key;
-        return (
-          <div key={s.step_key}>
-            <div className="tl-row" onClick={() => setOpen(isOpen ? undefined : s.step_key)} aria-expanded={isOpen} role="button" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setOpen(isOpen ? undefined : s.step_key)}>
-              <span className="tl-icon"><Icon name={s.type === "LLM_CALL" ? "model" : "tool"} /></span>
-              <div style={{ minWidth: 0 }}>
-                <div className="tl-name">{stepLabel(s)} <span className="dim" style={{ fontWeight: 400 }}>#{s.sequence}</span></div>
-                <div className="row" style={{ gap: 6 }}>
-                  <StepPill status={s.status} />
-                  {s.attempt > 1 && <span className="dim" style={{ fontSize: 12 }}>attempt {s.attempt}</span>}
-                </div>
-              </div>
-              <div className="tl-track" title={`${clock(s.started_at ?? s.created_at)} → ${s.completed_at ? clock(s.completed_at) : "now"}`}>
-                {s.started_at && <div className={`tl-bar ${tone}`} style={{ left: `${((from - start) / span) * 100}%`, width: `${Math.max(((to - from) / span) * 100, 0.4)}%` }} />}
-              </div>
-              <div className="tl-meta">
-                {s.started_at ? duration(to - from) : "—"}
-                {u && <div>{tokens(u.input_tokens ?? 0)}→{tokens(u.output_tokens ?? 0)} · {money(u.cost_usd ?? 0)}</div>}
-              </div>
-            </div>
-            {isOpen && <StepDetail step={s} usage={u} retries={retries.get(s.step_key) ?? []} />}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
+  const rows = useMemo(() => {
+    const out: Row[] = [];
+    if (!grouped) {
+      for (const e of events) out.push({ kind: "event", e });
+      return out;
+    }
+    const byStep = new Map<string, RunEvent[]>();
+    for (const e of events) {
+      const k = e.payload?.step_key;
+      if (k) byStep.set(k, [...(byStep.get(k) ?? []), e]);
+    }
+    const seen = new Set<string>();
+    for (const e of events) {
+      const k = e.payload?.step_key;
+      if (!k) out.push({ kind: "event", e });
+      else if (!seen.has(k)) {
+        seen.add(k);
+        out.push({ kind: "group", key: k, first: e, events: byStep.get(k)! });
+      }
+    }
+    return out;
+  }, [events, grouped]);
 
-function StepDetail({ step, usage, retries }: { step: Step; usage?: any; retries: RunEvent[] }) {
-  const text = step.type === "LLM_CALL" ? modelText(step.output) : undefined;
-  return (
-    <div className="tl-detail">
-      <div>
-        <div className="label">{step.type === "LLM_CALL" ? "Request" : "Input"}</div>
-        {step.type === "LLM_CALL" ? <span className="dim">The conversation so far (see the journal for every message).</span> : <Json value={toolArgs(step.input)} />}
-      </div>
-      <div>
-        <div className="label">{step.error ? "Error" : step.type === "LLM_CALL" ? "Model said" : "Output"}</div>
-        {step.error ? (
-          <div className="error-box"><strong>{step.error.code}</strong>: {step.error.message}</div>
-        ) : text !== undefined ? (
-          <div className="prose">{text || <span className="dim">(only tool calls)</span>}</div>
-        ) : (
-          <Json value={step.output} />
+  const toggleEv = (seq: number) =>
+    setOpenEv((s) => {
+      const n = new Set(s);
+      if (n.has(seq)) n.delete(seq);
+      else n.add(seq);
+      return n;
+    });
+  const toggleGroup = (k: string) =>
+    setOpenGroups((s) => {
+      const n = new Set(s);
+      if (n.has(k)) n.delete(k);
+      else n.add(k);
+      return n;
+    });
+
+  const active = ACTIVE.includes(run.status);
+  if (!events.length) return <Empty title="No events yet">Events appear here as the run makes progress.</Empty>;
+
+  const eventRow = (e: RunEvent, child = false) => {
+    const m = eventMeta(e.type);
+    const t = new Date(e.created_at).getTime();
+    const open = openEv.has(e.sequence);
+    const step = e.payload?.step_key ? names.get(e.payload.step_key) : undefined;
+    const sum = summarize(e, names, attemptOf.get(e.sequence));
+    return (
+      <Fragment key={e.sequence}>
+        <tr
+          className={`ev ${child ? "child" : ""} ${open ? "open" : ""}`}
+          tabIndex={0}
+          aria-expanded={open}
+          onClick={() => toggleEv(e.sequence)}
+          onKeyDown={(k) => (k.key === "Enter" || k.key === " ") && (k.preventDefault(), toggleEv(e.sequence))}
+        >
+          <td className="c-chev"><Icon name="chevron" /></td>
+          <td className="c-seq">{e.sequence}</td>
+          <td className="c-time" title={new Date(e.created_at).toLocaleString()}>{timeOf(t)}</td>
+          <td className="c-rel">{rel(t, start)}</td>
+          <td className="c-type">
+            <span className="ev-type" title={e.type}>
+              <span className={`ev-ico t-${m.tone}`}><Icon name={m.icon} /></span>
+              <span>{m.label}</span>
+            </span>
+          </td>
+          <td className="c-step" title={step?.name}>{step?.name ?? <span className="dim">Run</span>}</td>
+          <td className="c-sum" title={sum}>{sum}</td>
+        </tr>
+        {open && (
+          <tr>
+            <td colSpan={7} className="payload">
+              <EventPayload e={e} names={names} steps={steps} />
+            </td>
+          </tr>
         )}
-      </div>
-      {retries.length > 0 && (
-        <div className="full">
-          <div className="label">Earlier attempts</div>
-          {retries.map((r) => (
-            <div key={r.sequence} className="dim" style={{ fontSize: 13 }}>
-              {clock(r.created_at)} · {r.payload.error?.code}: {r.payload.error?.message}
-            </div>
-          ))}
+      </Fragment>
+    );
+  };
+
+  return (
+    <div>
+      <div className="hist-tools">
+        <div className="seg" role="radiogroup" aria-label="How to show events">
+          <button role="radio" aria-checked={grouped} className={grouped ? "on" : ""} onClick={() => { setGrouped(true); localStorage.setItem("sinuelo.historyMode", "grouped"); }}>
+            Grouped by step
+          </button>
+          <button role="radio" aria-checked={!grouped} className={!grouped ? "on" : ""} onClick={() => { setGrouped(false); localStorage.setItem("sinuelo.historyMode", "all"); }}>
+            Every event
+          </button>
         </div>
-      )}
-      <dl className="kv full">
-        <dt>Step key</dt><dd className="mono">{step.step_key}</dd>
-        <dt>Idempotency key</dt><dd className="mono">{step.idempotency_key}</dd>
-        {usage?.model && <><dt>Model</dt><dd>{usage.model} · {usage.input_tokens} in, {usage.output_tokens} out · {money(usage.cost_usd ?? 0)}</dd></>}
-        {step.started_at && <><dt>Started</dt><dd>{clock(step.started_at)}</dd></>}
-      </dl>
+        {grouped && (
+          <button className="linkish" style={{ fontSize: 13 }} onClick={() => setOpenGroups(openGroups.size ? new Set() : new Set(names.keys()))}>
+            {openGroups.size ? "Collapse all steps" : "Expand all steps"}
+          </button>
+        )}
+        <span className="grow" />
+        <span className="dim hide-sm" style={{ fontSize: 12.5 }}>The journal is the source of truth; everything else on this page is derived from it. Click a row for details.</span>
+      </div>
+      <div className="table-wrap">
+        <table className="hist">
+          <thead>
+            <tr>
+              <th className="c-chev" aria-label="Expand" />
+              <th className="c-seq" style={{ textAlign: "right" }}>#</th>
+              <th className="c-time">Time</th>
+              <th className="c-rel" style={{ textAlign: "right" }}>Since start</th>
+              <th className="c-type">Event</th>
+              <th className="c-step">Step</th>
+              <th className="c-sum">Summary</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => {
+              if (r.kind === "event") return eventRow(r.e);
+              const last = r.events.at(-1)!;
+              const lm = eventMeta(last.type);
+              const ref = names.get(r.key);
+              const s = steps.find((x) => x.step_key === r.key);
+              const open = openGroups.has(r.key);
+              const t = new Date(r.first.created_at).getTime();
+              const tEnd = new Date(last.created_at).getTime();
+              const tries = r.events.filter((e) => e.type === "STEP_STARTED").length;
+              const sum = summarize(last, names, attemptOf.get(last.sequence));
+              return (
+                <Fragment key={"g" + r.key}>
+                  <tr
+                    ref={focus === r.key ? focusRef : undefined}
+                    className={`ev ${open ? "expanded" : ""}`}
+                    tabIndex={0}
+                    aria-expanded={open}
+                    onClick={() => toggleGroup(r.key)}
+                    onKeyDown={(k) => (k.key === "Enter" || k.key === " ") && (k.preventDefault(), toggleGroup(r.key))}
+                  >
+                    <td className="c-chev"><Icon name="chevron" /></td>
+                    <td className="c-seq">{r.first.sequence}</td>
+                    <td className="c-time">{timeOf(t)}</td>
+                    <td className="c-rel">{rel(t, start)}</td>
+                    <td className="c-type">
+                      <span className="ev-type" title={`${r.events.length} events`}>
+                        <span className={`ev-ico t-${s ? STEP_STATUS[s.status].tone : lm.tone}`}><Icon name={ref?.type === "LLM_CALL" ? "model" : "tool"} /></span>
+                        <span>
+                          {ref?.name ?? r.key}
+                          <span className="group-count">{r.events.length} events{tries > 1 ? ` · ${tries} attempts` : ""}</span>
+                        </span>
+                      </span>
+                    </td>
+                    <td className="c-step">
+                      {s ? <StepPill status={s.status} /> : <span className={`pill t-${lm.tone}`}>{lm.label}</span>}
+                      <span className="dim" style={{ marginLeft: 6, fontSize: 12 }}>{duration(tEnd - t)}</span>
+                    </td>
+                    <td className="c-sum" title={sum}>{sum}</td>
+                  </tr>
+                  {open && r.events.map((e) => eventRow(e, true))}
+                </Fragment>
+              );
+            })}
+            {active && (
+              <tr className="pending">
+                <td className="c-chev"><span className="spinner" /></td>
+                <td className="c-seq">…</td>
+                <td colSpan={5}>{run.status === "SUSPENDED" ? "Paused until someone acts (see above)." : nowSentence(run, events, steps)}</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
 
-/** What the tool was called with, without the runtime's envelope. */
-function toolArgs(input: unknown): unknown {
-  const o = input as any;
-  return o && typeof o === "object" && "tool" in o && "input" in o ? o.input : input;
+function EventPayload({ e, names, steps }: { e: RunEvent; names: Map<string, StepRef>; steps: Step[] }) {
+  const p = e.payload ?? {};
+  const isModel = names.get(p.step_key)?.type === "LLM_CALL";
+  const blocks: React.ReactNode[] = [];
+  const block = (label: string, node: React.ReactNode, full = false) =>
+    blocks.push(<div key={label} className={full ? "full" : ""}><div className="label">{label}</div>{node}</div>);
+
+  switch (e.type) {
+    case "RUN_CREATED":
+      block("Input", <Value value={p.input} />);
+      if (p.limits && Object.keys(p.limits).length) block("Limits", <JsonView value={p.limits} />);
+      break;
+    case "RUN_COMPLETED":
+      block("Output", <Value value={modelText(p.output) ?? p.output} />, true);
+      break;
+    case "STEP_SCHEDULED":
+      block(isModel ? "Model call" : "Called with", isModel ? <span className="dim">Ask {p.name} for the next move.</span> : <Value value={toolArgs(p.input)} />);
+      break;
+    case "STEP_COMPLETED": {
+      const text = isModel ? modelText(p.output) : undefined;
+      const calls = isModel ? modelToolCalls(p.output) : [];
+      block(isModel ? "Model answered" : "Result", text !== undefined ? <><div className="prose">{text || <span className="dim">(no text)</span>}</div>{calls.length > 0 && <div className="dim" style={{ marginTop: 6 }}>Asked to call: {calls.join(", ")}</div>}</> : <Value value={p.output} />);
+      if (p.usage) block("Usage", <dl className="kv"><dt>Model</dt><dd>{p.usage.model}</dd><dt>Tokens</dt><dd>{p.usage.input_tokens ?? 0} in, {p.usage.output_tokens ?? 0} out</dd>{p.usage.cost_usd ? <><dt>Cost</dt><dd>{money(p.usage.cost_usd)}</dd></> : null}{p.usage.latency_ms ? <><dt>Latency</dt><dd>{duration(p.usage.latency_ms)}</dd></> : null}</dl>);
+      break;
+    }
+    case "STEP_FAILED":
+    case "RUN_FAILED":
+    case "STEP_RETRY_SCHEDULED":
+      block("Error", <div className="error-box"><strong>{p.error?.code}</strong>: {p.error?.message}{p.error?.retryable ? <div className="dim" style={{ marginTop: 4 }}>Retryable.</div> : null}</div>);
+      if (p.retry_at) block("Retry at", <span>{clock(p.retry_at)}</span>);
+      break;
+    case "STEP_UNKNOWN": {
+      const s = steps.find((x) => x.step_key === p.step_key);
+      block("Why the outcome is unknown", <div className="prose">{p.reason}</div>);
+      if (s) block("The call was", <Value value={toolArgs(s.input)} />);
+      break;
+    }
+    case "APPROVAL_REQUESTED":
+      block(`${p.tool} would be called with`, <Value value={toolArgs(p.input)} />);
+      break;
+    case "APPROVAL_DECIDED":
+      block("Decision", <dl className="kv"><dt>Decision</dt><dd>{p.decision}</dd>{p.decided_by && <><dt>By</dt><dd>{p.decided_by}</dd></>}{p.comment && <><dt>Comment</dt><dd>{p.comment}</dd></>}</dl>);
+      break;
+  }
+  return (
+    <div className="payload-grid">
+      {blocks}
+      <div className="full">
+        <div className="label">Raw event <span className="mono" style={{ textTransform: "none", letterSpacing: 0, fontWeight: 500 }}>{e.type}</span></div>
+        <JsonView value={p} />
+      </div>
+    </div>
+  );
 }
 
-/** Text blocks of a model reply, in either provider's native format. */
-function modelText(output: unknown): string | undefined {
-  const o = output as any;
-  if (!o) return undefined;
-  const content = o.content ?? o.message?.content ?? o.choices?.[0]?.message?.content;
-  if (typeof content === "string") return content;
-  if (Array.isArray(content)) {
-    return content.filter((b: any) => b.type === "text").map((b: any) => b.text).join("\n\n");
-  }
-  if (typeof o.echo === "string") return o.echo;
-  return undefined;
-}
+/* ------------------------------------------------------------------ */
+/* Input & output                                                       */
+/* ------------------------------------------------------------------ */
 
 function InputOutput({ run }: { run: Run }) {
-  const out = outputText(run.output);
+  const input = run.input as any;
+  const msg = input && typeof input === "object" && typeof input.message === "string" ? input.message : undefined;
+  const rest = msg !== undefined ? Object.fromEntries(Object.entries(input).filter(([k]) => k !== "message")) : undefined;
+  const out = run.output !== undefined ? outputText(run.output) ?? modelText(run.output) : undefined;
   return (
-    <div className="grid-2" style={{ padding: 16 }}>
+    <div className="grid-2 io-pane">
       <div>
-        <div className="label" style={{ marginTop: 0 }}>Input</div>
-        {typeof (run.input as any)?.message === "string" ? <div className="prose">{inputText(run.input)}</div> : <Json value={run.input} />}
+        <div className="label">Input</div>
+        {msg !== undefined ? (
+          <>
+            <div className="prose">{msg}</div>
+            {rest && Object.keys(rest).length > 0 && <div style={{ marginTop: 8 }}><JsonView value={rest} /></div>}
+          </>
+        ) : (
+          <Value value={run.input} />
+        )}
       </div>
       <div>
-        <div className="label" style={{ marginTop: 0 }}>Output</div>
-        {run.output === undefined ? <span className="dim">{ACTIVE.includes(run.status) ? "Not finished yet." : "None."}</span> : out ? <div className="prose">{out}</div> : <Json value={run.output} />}
+        <div className="label">{run.error ? "Error" : "Output"}</div>
+        {run.error ? (
+          <div className="error-box"><strong>{run.error.code}</strong>: {run.error.message}</div>
+        ) : run.output === undefined ? (
+          <span className="dim">{ACTIVE.includes(run.status) ? "Not finished yet. The output appears here when the run completes." : "None."}</span>
+        ) : out !== undefined ? (
+          <>
+            <div className="prose">{out}</div>
+            {typeof run.output === "object" && <details style={{ marginTop: 8 }}><summary className="dim" style={{ cursor: "pointer", fontSize: 13 }}>Full output as JSON</summary><div style={{ marginTop: 6 }}><JsonView value={run.output} /></div></details>}
+          </>
+        ) : (
+          <Value value={run.output} />
+        )}
       </div>
     </div>
-  );
-}
-
-function Journal({ events }: { events: RunEvent[] }) {
-  const [open, setOpen] = useState<number>();
-  return (
-    <>
-      <p className="dim" style={{ margin: "4px 16px 10px", fontSize: 13 }}>
-        The journal is the source of truth: every change to this run, in order. Steps and status above are derived from it.
-      </p>
-      <ul className="events">
-        {events.map((e) => (
-          <li key={e.sequence} onClick={() => setOpen(open === e.sequence ? undefined : e.sequence)} style={{ cursor: "pointer", gridTemplateColumns: open === e.sequence ? "44px 210px 1fr 90px" : undefined }}>
-            <span className="dim mono">{e.sequence}</span>
-            <span className="mono">{e.type}</span>
-            {open === e.sequence ? <Json value={e.payload} /> : <span className="p">{JSON.stringify(e.payload)}</span>}
-            <span className="dim" style={{ textAlign: "right" }}>{new Date(e.created_at).toLocaleTimeString()}</span>
-          </li>
-        ))}
-      </ul>
-    </>
   );
 }

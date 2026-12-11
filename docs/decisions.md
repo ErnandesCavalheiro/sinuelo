@@ -163,6 +163,12 @@ Endpoints da spec, mais estes:
 - **Tasks roteadas por agente e tool** (migration 4): a task guarda o nome do agente da run, e o tool worker declara o que atende como `serves: {"<agente>": ["<tool>", ...]}`. Antes o roteamento era só pelo nome da tool, e um worker de outro agente com uma tool homônima podia receber a chamada e rodar código errado. O formato antigo (`tools`) é recusado com 400 e uma mensagem que explica a mudança, em vez de continuar funcionando de um jeito perigoso.
 - **Testes e caos em bancos próprios** (`sinuelo_test`, `sinuelo_chaos`): workers atendem todos os tenants do banco, então um `sinuelo dev` aberto pegaria as runs dos testes.
 
+## Notas de implementação (Fase 7)
+
+- **SDK TypeScript** espelha o Python: mesma API, mesmas garantias, mesma saída de terminal. Fala com a API pública por `fetch` nativo; a única dependência é o Zod.
+- **Zod no lugar de type hints**: o schema que o modelo vê sai do Zod no modo de entrada (`io: "input"`), para que campos com valor padrão fiquem opcionais para o modelo. Entrada inválida vira `permanent`: o modelo recebe o erro de validação e o código da tool não roda.
+- **Cancelamento cooperativo**: `ctx.signal` é abortado quando o worker perde o lease; o worker para de esperar a chamada e não reporta resultado, mas código que ignora o sinal continua rodando (JavaScript não interrompe promessas). Por isso o fencing no servidor continua sendo a garantia, e o sinal é uma cortesia.
+
 ## Pendências (decidir nos testes)
 - Política padrão para LLM incerto (repetir vs. suspender).
 - Fazer ou não streaming de tokens do LLM via SSE no MVP.

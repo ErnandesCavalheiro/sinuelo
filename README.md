@@ -6,7 +6,7 @@ Durable runtime para agentes de IA: execuções persistentes, recuperáveis e ob
 
 - Decisões de arquitetura: [docs/decisions.md](docs/decisions.md)
 
-**Status:** Fases 1–6 concluídas: journal de eventos, state machine, API multi-tenant, workers com leases/fencing/heartbeat/recuperação, e agentes reais: Anthropic (SDK oficial) e OpenAI, tools HTTP, retries com backoff e idempotência. Fase 4: SDK Python, tools executadas por workers Python, aprovação humana, reconciliação de steps incertos, retomada após limite e streaming de eventos (SSE). Fase 5: harness de caos que mata processos de verdade e verifica as garantias (veja abaixo). Fase 6: experiência de desenvolvimento (CLI para operar runs, saída legível, `sinuelo doctor`) e observabilidade (métricas Prometheus, traces OpenTelemetry). O agente `fake:echo` continua disponível para testes rápidos.
+**Status:** Fases 1–6 concluídas: journal de eventos, state machine, API multi-tenant, workers com leases/fencing/heartbeat/recuperação, e agentes reais: Anthropic (SDK oficial) e OpenAI, tools HTTP, retries com backoff e idempotência. Fase 4: SDK Python (e, na Fase 7, TypeScript), tools executadas por workers Python, aprovação humana, reconciliação de steps incertos, retomada após limite e streaming de eventos (SSE). Fase 5: harness de caos que mata processos de verdade e verifica as garantias (veja abaixo). Fase 6: experiência de desenvolvimento (CLI para operar runs, saída legível, `sinuelo doctor`) e observabilidade (métricas Prometheus, traces OpenTelemetry). O agente `fake:echo` continua disponível para testes rápidos.
 
 ## Rodando localmente
 
@@ -137,6 +137,19 @@ Endpoints novos: `POST /v1/tasks/poll|{id}/heartbeat|{id}/complete|{id}/fail` (p
 
 Exemplos completos em [`examples/`](examples).
 
+## SDK TypeScript
+
+Em [`sdk/typescript`](sdk/typescript), com a mesma API do SDK Python: tools com input em Zod (o schema que o modelo vê sai dele, e entrada inválida volta para o modelo sem chegar no seu código), `serve()`, `run()`, `wait()`, `stream()`, aprovações, reconciliação, erros tipados com dica e a mesma saída de terminal. Node 20+, uma dependência (Zod).
+
+```ts
+const getCustomer = tool({
+  name: "get_customer", description: "Look up a customer by id.",
+  input: z.object({ customerId: z.string() }), idempotent: true,
+  run: async ({ customerId }, ctx) => crm.get(customerId, { idempotencyKey: ctx.idempotencyKey }),
+});
+await new Sinuelo().serve(new Agent({ name: "support", model: "anthropic:claude-opus-5-5", tools: [getCustomer] }));
+```
+
 ## Observabilidade
 
 **Métricas.** `GET /metrics` na porta da API, no formato do Prometheus (desligue com `SINUELO_METRICS=off`; workers sem API expõem em `SINUELO_METRICS_ADDR=:9464`). Os contadores vêm do journal: runs iniciadas e finalizadas por agente e status, passos por tipo, nome e resultado (incluindo `unknown`), duração de passos e runs, retries, tokens e custo por modelo, requisições HTTP por rota. Os gauges leem o Postgres no scrape, então todo processo reporta o mesmo valor: runs por status, runs prontas e há quanto tempo a mais antiga espera, aprovações pendentes, passos a reconciliar, tarefas de tools na fila e workers ativos.
@@ -151,6 +164,7 @@ go test -count=1 ./tests/integration/...                     # integração (Pos
 cd sdk/python && python -m venv .venv && .venv/Scripts/pip install -e ".[dev]"
 .venv/Scripts/python -m pytest                               # SDK (unitários)
 SINUELO_E2E=1 .venv/Scripts/python -m pytest                 # SDK ponta a ponta: binário real + Anthropic falso
+cd sdk/typescript && npm install && npm test                 # SDK TypeScript (SINUELO_E2E=1 para ponta a ponta)
 ```
 
 ## Caos: provando as garantias

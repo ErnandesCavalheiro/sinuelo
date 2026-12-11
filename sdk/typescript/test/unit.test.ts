@@ -1,0 +1,144 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+
+import { Agent, ConfigError, ConnectionFailed, InvalidToolInput, LeaseLost, NotFound, Sinuelo, Unauthorized, Unavailable, httpTool, sleepTool, tool } from "../src/index.js";
+import { parseSSE } from "../src/client.js";
+import { apiError } from "../src/errors.js";
+
+const getCustomer = tool({
+  name: "get_customer",
+  description: "Fetch a customer by id.",
+  input: z.object({ customerId: z.string().describe("CRM id"), withInvoices: z.boolean().default(false) }),
+  idempotent: true,
+  run: async ({ customerId, withInvoices }, ctx) => ({ customerId, withInvoices, key: ctx.idempotencyKey }),
+});
+
+describe("tool()", () => {
+  it("turns the Zod schema into the JSON schema the model sees", () => {
+    const cfg = getCustomer.config();
+    expect(cfg).toMatchObject({
+      name: "get_customer",
+      description: "Fetch a customer by id.",
+      idempotent: true,
+      executor: { type: "worker", queue: "default" },
+      input_schema: {
+        type: "object",
+        properties: { customerId: { type: "string", description: "CRM id" }, withInvoices: { type: "boolean", default: false } },
+        required: ["customerId"],
+      },
+    });
+    expect(cfg.input_schema).not.toHaveProperty("$schema");
+  });
+
+  it("validates input, applies defaults and passes the context", async () => {
+    const ctx = { runId: "r", stepKey: "tool:1:x", idempotencyKey: "r:tool:1:x", attempt: 1, taskId: "t", signal: new AbortController().signal };
+    expect(await getCustomer.invoke({ customerId: "42" }, ctx)).toEqual({ customerId: "42", withInvoices: false, key: "r:tool:1:x" });
+    await expect(getCustomer.invoke({ customerId: 42 }, ctx)).rejects.toBeInstanceOf(InvalidToolInput);
+  });
+
+  it("builds http and sleep tools for the Go worker", () => {
+    const h = httpTool({ name: "crm", description: "d", url: "https://crm", input: z.object({ id: z.string() }), headers: { Authorization: "env:CRM" } });
+    expect(h.local).toBe(false);
+    expect(h.config().executor).toEqual({ type: "http", url: "https://crm", headers: { Authorization: "env:CRM" } });
+    expect(sleepTool().config()).toMatchObject({ name: "sleep", idempotent: true, executor: { type: "sleep" } });
+  });
+});
+
+describe("Agent", () => {
+  it("renders the configuration the server expects", () => {
+    const a = new Agent({ name: "support", model: "anthropic:claude-opus-5-5", instructions: "be kind", tools: [getCustomer, sleepTool()], maxSteps: 5, effort: "low" });
+    expect(a.configuration()).toMatchObject({ model: "anthropic:claude-opus-5-5", instructions: "be kind", effort: "low" });
+    expect((a.configuration().tools as unknown[]).length).toBe(2);
+    expect(a.limits()).toEqual({ max_steps: 5 });
+    expect([...a.localTools().keys()]).toEqual(["get_customer"]);
+  });
+});
+
+describe("credentials", () => {
+  const saved = { ...process.env };
+  const cwd = process.cwd();
+  afterEach(() => {
+    process.env = { ...saved };
+    process.chdir(cwd);
+  });
+  function sandbox() {
+    delete process.env.SINUELO_API_KEY;
+    delete process.env.SINUELO_URL;
+    const dir = mkdtempSync(join(tmpdir(), "sinuelo-"));
+    process.chdir(dir);
+    return dir;
+  }
+
+  it("finds what `sinuelo dev` saved, from a subdirectory", () => {
+    const dir = sandbox();
+    mkdirSync(join(dir, ".sinuelo"));
+    writeFileSync(join(dir, ".sinuelo", "dev.json"), JSON.stringify({ url: "http://localhost:9999/", api_key: "sk_dev" }));
+    mkdirSync(join(dir, "app", "src"), { recursive: true });
+    process.chdir(join(dir, "app", "src"));
+    const c = new Sinuelo();
+    expect(c.url).toBe("http://localhost:9999");
+    expect(c.credentialsFrom).toMatch(/dev\.json$/);
+  });
+
+  it("prefers the environment", () => {
+    const dir = sandbox();
+    mkdirSync(join(dir, ".sinuelo"));
+    writeFileSync(join(dir, ".sinuelo", "dev.json"), JSON.stringify({ api_key: "sk_dev" }));
+    process.env.SINUELO_API_KEY = "sk_env";
+    expect(new Sinuelo().credentialsFrom).toBe("options or environment");
+  });
+
+  it("says what to do when there is no key", () => {
+    sandbox();
+    expect(() => new Sinuelo()).toThrow(ConfigError);
+    expect(() => new Sinuelo()).toThrow(/sinuelo dev/);
+  });
+});
+
+describe("errors", () => {
+  it("are typed by status and code, with hints", () => {
+    expect(apiError(401, "unauthorized", "bad key")).toBeInstanceOf(Unauthorized);
+    expect(apiError(404, "not_found", "x")).toBeInstanceOf(NotFound);
+    expect(apiError(409, "lease_lost", "x")).toBeInstanceOf(LeaseLost);
+    expect(apiError(503, "unavailable", "x")).toBeInstanceOf(Unavailable);
+    const e = apiError(401, "unauthorized", "bad key");
+    expect(e.code).toBe("unauthorized");
+    expect(e.message).toMatch(/hint: /);
+  });
+
+  it("turns a refused connection into one clear error", async () => {
+    const c = new Sinuelo({ apiKey: "sk", url: "http://127.0.0.1:9" });
+    const err = await c.runs.get("x").catch((e) => e);
+    expect(err).toBeInstanceOf(ConnectionFailed);
+    expect(err.message).toMatch(/can't reach Sinuelo at http:\/\/127\.0\.0\.1:9/);
+  });
+
+  it("parses the server's error body", async () => {
+    const c = new Sinuelo({ apiKey: "sk", url: "http://sinuelo.test" });
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ error: { code: "not_found", message: "run not found" } }), { status: 404 }));
+    const err = await c.runs.get("x").catch((e) => e);
+    vi.unstubAllGlobals();
+    expect(err).toBeInstanceOf(NotFound);
+    expect(err.detail).toBe("run not found");
+  });
+});
+
+describe("parseSSE", () => {
+  it("reassembles events split across chunks", async () => {
+    const enc = new TextEncoder();
+    const parts = ['id: 1\ndata: {"sequence":1,"type":"RUN_', 'CREATED"}\n\n: keepalive\n\nid: 2\r\ndata: {"sequence":2,"type":"RUN_STARTED"}\r\n\r\n'];
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        for (const p of parts) c.enqueue(enc.encode(p));
+        c.close();
+      },
+    });
+    const got = [];
+    for await (const ev of parseSSE(body)) got.push(ev.type);
+    expect(got).toEqual(["RUN_CREATED", "RUN_STARTED"]);
+  });
+});

@@ -13,6 +13,7 @@ sinuelo dev
 |---|---|---|
 | [hello](hello/hello.py) | nothing | a run that survives the server being killed |
 | [support](support/support.py) | `ANTHROPIC_API_KEY` | Python tools, an approval, a worker that can crash |
+| [support-ts](support-ts/support.ts) | `ANTHROPIC_API_KEY`, Node 20+ | the same agent with TypeScript tools (`npm install && npm start` here) |
 
 While they run:
 

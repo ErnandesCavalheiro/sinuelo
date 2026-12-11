@@ -169,6 +169,12 @@ Endpoints da spec, mais estes:
 - **Zod no lugar de type hints**: o schema que o modelo vê sai do Zod no modo de entrada (`io: "input"`), para que campos com valor padrão fiquem opcionais para o modelo. Entrada inválida vira `permanent`: o modelo recebe o erro de validação e o código da tool não roda.
 - **Cancelamento cooperativo**: `ctx.signal` é abortado quando o worker perde o lease; o worker para de esperar a chamada e não reporta resultado, mas código que ignora o sinal continua rodando (JavaScript não interrompe promessas). Por isso o fencing no servidor continua sendo a garantia, e o sinal é uma cortesia.
 
+- **UI independente dos SDKs**: a UI faz parte do runtime e fala só com a API HTTP pública, com cliente próprio. Os SDKs são para o código dos usuários e evoluem no ritmo deles; acoplar a UI a um deles prenderia as duas coisas. Isso também mantém a UI honesta: tudo que ela faz, qualquer cliente HTTP pode fazer.
+- **UI embutida no binário**: o build (`internal/ui/dist`) é versionado e entra com `go:embed`, então `go install` e o binário de release trazem a UI sem Node. React + Vite, sem biblioteca de rotas (rotas por hash) e sem lib de componentes; SSE lido por `fetch` para a chave ir no header e nunca na URL.
+- **Chave em dev sem login**: com `sinuelo dev`, `GET /ui/config.json` devolve a chave local só para requisições de loopback sem cabeçalho de proxy. Em `server` a rota responde `{}` e a UI pede a chave, guardada só no `localStorage`.
+- **Linguagem da UI**: estados com nomes do que significam para quem opera (`SUSPENDED` vira "Needs you", `PENDING` vira "Queued"), uma frase sobre o que a run está fazendo agora, e as ações no lugar onde a decisão é necessária. O journal bruto continua a um clique para quem quer a verdade completa.
+- **Relógio do banco**: a UI expôs runs com duração negativa. O Postgres (no Docker) estava 3 s à frente do Windows, e o runtime misturava relógios: `created_at` vinha do banco, eventos e prazos de sleep/retry do host. Agora horários do journal e prazos usam `clock_timestamp()` do banco, o único relógio que todos os processos compartilham; antes, um worker com relógio atrasado acordava sleeps antes da hora (o teste de sleep pegou isso).
+
 ## Pendências (decidir nos testes)
 - Política padrão para LLM incerto (repetir vs. suspender).
 - Fazer ou não streaming de tokens do LLM via SSE no MVP.

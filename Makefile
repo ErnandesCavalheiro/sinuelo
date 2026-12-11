@@ -6,7 +6,7 @@ CHAOS_DB_URL ?= postgres://sinuelo:sinuelo@localhost:55432/sinuelo_chaos?sslmode
 
 EXE := $(if $(filter Windows_NT,$(OS)),.exe,)
 
-.PHONY: dev doctor build up down test test-unit test-integration server tenant chaos chaos-demo chaos-sabotage
+.PHONY: ui dev doctor build up down test test-unit test-integration server tenant chaos chaos-demo chaos-sabotage
 
 build:
 	go build -o bin/sinuelo$(EXE) ./cmd/sinuelo
@@ -29,6 +29,11 @@ test: test-unit test-integration
 # Everything local in one process; creates a dev API key in .sinuelo/dev.json.
 dev: up
 	SINUELO_DATABASE_URL="$(DB_URL)" go run ./cmd/sinuelo dev
+
+# Rebuild the web UI into internal/ui/dist (embedded in the binary; the built
+# files are committed, so building Sinuelo itself never needs Node).
+ui:
+	cd ui && npm ci && npm run build
 
 doctor:
 	SINUELO_DATABASE_URL="$(DB_URL)" go run ./cmd/sinuelo doctor

@@ -1,0 +1,118 @@
+import { useEffect, useState } from "react";
+
+import { api, auth } from "./api";
+import { Agents } from "./pages/Agents";
+import { Inbox } from "./pages/Inbox";
+import { Login } from "./pages/Login";
+import { RunPage } from "./pages/Run";
+import { Runs } from "./pages/Runs";
+import { Workers } from "./pages/Workers";
+import { Icon, Toaster, usePoll } from "./ui";
+
+/** Hash routes: #/runs, #/runs/<id>, #/inbox, #/agents, #/workers. */
+function useRoute(): string[] {
+  const read = () => (location.hash.replace(/^#\/?/, "") || "runs").split("?")[0]!.split("/");
+  const [route, setRoute] = useState(read);
+  useEffect(() => {
+    const on = () => setRoute(read());
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+  return route;
+}
+
+export function App() {
+  const [ready, setReady] = useState(false);
+  const [authed, setAuthed] = useState(Boolean(auth.key));
+
+  useEffect(() => {
+    (async () => {
+      if (!auth.key) setAuthed(await auth.fromDev());
+      setReady(true);
+    })();
+    const out = () => {
+      auth.clear();
+      setAuthed(false);
+    };
+    window.addEventListener("sinuelo:unauthorized", out);
+    return () => window.removeEventListener("sinuelo:unauthorized", out);
+  }, []);
+
+  if (!ready) return null;
+  if (!authed) return <Login onDone={() => setAuthed(true)} />;
+  return <Shell />;
+}
+
+function Shell() {
+  const route = useRoute();
+  const [page, id] = route;
+  const health = usePoll(() => fetch("/health").then((r) => r.ok), [], 5000);
+  // What needs a person: pending approvals and suspended runs.
+  const attention = usePoll(
+    async () => (await api.runs({ status: "SUSPENDED", limit: 100 })).data.length,
+    [],
+    4000,
+  );
+  const online = health.data !== false && !health.error;
+
+  const nav = [
+    { to: "runs", label: "Runs", icon: "runs" as const },
+    { to: "inbox", label: "Needs you", icon: "inbox" as const, badge: attention.data || undefined },
+    { to: "agents", label: "Agents", icon: "agents" as const },
+    { to: "workers", label: "Workers", icon: "workers" as const },
+  ];
+
+  return (
+    <div className="shell">
+      <aside className="side">
+        <a className="brand" href="#/runs">
+          <span className="brand-mark">
+            <svg width="16" height="16" viewBox="0 0 32 32" aria-hidden>
+              <path d="M7 22c3-7 15-7 18 0" stroke="white" strokeWidth="3.4" fill="none" strokeLinecap="round" />
+              <circle cx="16" cy="10" r="3.6" fill="white" />
+            </svg>
+          </span>
+          <span>Sinuelo</span>
+        </a>
+        <nav className="nav stack" style={{ gap: 2 }}>
+          {nav.map((n) => (
+            <a key={n.to} href={`#/${n.to}`} className={page === n.to ? "on" : ""} aria-current={page === n.to ? "page" : undefined}>
+              <Icon name={n.icon} />
+              {n.label}
+              {n.badge ? <span className="badge" title="Runs paused until someone acts">{n.badge}</span> : null}
+            </a>
+          ))}
+        </nav>
+        <div className="side-foot">
+          <span className="conn">
+            <span className={`dot ${online ? "" : "off"}`} />
+            {online ? "Connected" : "Server unreachable"}
+          </span>
+          <button
+            className="linkish"
+            onClick={() => {
+              auth.clear();
+              location.reload();
+            }}
+          >
+            Use another API key
+          </button>
+        </div>
+      </aside>
+      <main className="main">
+        {page === "runs" && id ? (
+          <RunPage key={id} id={id} />
+        ) : page === "inbox" ? (
+          <Inbox />
+        ) : page === "agents" ? (
+          <Agents />
+        ) : page === "workers" ? (
+          <Workers />
+        ) : (
+          <Runs />
+        )}
+      </main>
+      <Toaster />
+    </div>
+  );
+}

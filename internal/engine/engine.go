@@ -186,9 +186,15 @@ func (x *execution) runStep(ctx context.Context, ag agent.Agent, state *events.R
 		}
 		var sl *agent.Sleep
 		if errors.As(err, &sl) {
+			now, err := x.e.Store.Now(ctx)
+			if err != nil {
+				return state, x.interrupted(ctx, err)
+			}
+			until := now.Add(sl.For)
+			out, _ := json.Marshal(map[string]any{"slept_until": until})
 			st, err := x.append(ctx,
-				events.MustNew(events.StepCompleted, events.StepCompletedPayload{StepKey: step.Key, Output: sl.Output}),
-				events.MustNew(events.RunWaiting, events.ReasonPayload{Reason: "sleep:" + step.Key, Until: &sl.Until}))
+				events.MustNew(events.StepCompleted, events.StepCompletedPayload{StepKey: step.Key, Output: out}),
+				events.MustNew(events.RunWaiting, events.ReasonPayload{Reason: "sleep:" + step.Key, Until: &until}))
 			if err != nil {
 				return state, x.interrupted(ctx, err)
 			}
@@ -291,7 +297,11 @@ func (x *execution) stepFailed(ctx context.Context, ag agent.Agent, state *event
 
 	case se.Retryable && !pol.Retry.Exhausted(step.Attempt):
 		delay := pol.Retry.Delay(step.Attempt, se.RetryAfter)
-		retryAt := time.Now().Add(delay).UTC()
+		now, nerr := x.e.Store.Now(ctx)
+		if nerr != nil {
+			return state, x.interrupted(ctx, nerr)
+		}
+		retryAt := now.Add(delay)
 		log.Debug("step failed; retry scheduled", "delay_ms", delay.Milliseconds(), "err", err)
 		state, err = x.append(ctx, events.MustNew(events.StepRetryScheduled, events.StepRetryScheduledPayload{
 			StepKey: key, RetryAt: retryAt, Error: se.Info}))

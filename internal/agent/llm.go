@@ -332,9 +332,7 @@ func (a *LLMAgent) runTool(ctx context.Context, state *events.RunState, step *ev
 			return nil, nil, &StepError{Info: events.ErrorInfo{Code: "bad_tool_input",
 				Message: fmt.Sprintf("seconds must be a number between 0 and %d", maxSleepSeconds)}}
 		}
-		until := time.Now().Add(time.Duration(in2.Seconds * float64(time.Second))).UTC()
-		out, _ := json.Marshal(map[string]any{"slept_until": until})
-		return nil, nil, &Sleep{Until: until, Output: out}
+		return nil, nil, &Sleep{For: time.Duration(in2.Seconds * float64(time.Second))}
 	}
 	if t.Executor.Type == "worker" {
 		queue := t.Executor.Queue

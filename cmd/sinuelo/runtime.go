@@ -25,6 +25,7 @@ import (
 	"github.com/ErnandesCavalheiro/sinuelo/internal/logx"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/observe"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/store"
+	webui "github.com/ErnandesCavalheiro/sinuelo/internal/ui"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/worker"
 )
 
@@ -136,7 +137,11 @@ func runtimeCmd(mode string, args []string) error {
 	errs := make(chan error, 2)
 	if runServer {
 		wg.Add(1)
-		go func() { defer wg.Done(); errs <- serve(ctx, logger, st, addr, tel) }()
+		devKey := ""
+		if dev != nil {
+			devKey = dev.APIKey
+		}
+		go func() { defer wg.Done(); errs <- serve(ctx, logger, st, addr, tel, devKey) }()
 	}
 	if runWorker {
 		wg.Add(1)
@@ -162,6 +167,9 @@ func runtimeCmd(mode string, args []string) error {
 	return nil
 }
 
+// uiEnabled: the web UI is on unless SINUELO_UI=off.
+func uiEnabled() bool { return !strings.EqualFold(os.Getenv("SINUELO_UI"), "off") }
+
 func workerConfig(mode string) worker.Config {
 	conc, _ := strconv.Atoi(os.Getenv("SINUELO_WORKER_CONCURRENCY"))
 	lease := time.Duration(0) // the worker's default
@@ -180,13 +188,20 @@ func workerConfig(mode string) worker.Config {
 	}.WithDefaults()
 }
 
-func serve(ctx context.Context, logger *slog.Logger, st *store.Store, addr string, tel *telemetry) error {
+func serve(ctx context.Context, logger *slog.Logger, st *store.Store, addr string, tel *telemetry, devKey string) error {
 	mux := http.NewServeMux()
 	apiSrv := &api.Server{Store: st, Logger: logger, TaskLease: envDuration("SINUELO_TASK_LEASE", 0)}
 	mux.Handle("/", apiSrv.Handler())
+	if uiEnabled() {
+		mux.Handle("GET /ui/", webui.Handler(devKey))
+		mux.Handle("GET /{$}", http.RedirectHandler("/ui/", http.StatusFound))
+	}
 	tel.route = func(r *http.Request) string {
 		if r.URL.Path == "/metrics" {
 			return "GET /metrics"
+		}
+		if strings.HasPrefix(r.URL.Path, "/ui/") || r.URL.Path == "/" {
+			return "GET /ui/"
 		}
 		return apiSrv.Route(r)
 	}
@@ -215,6 +230,9 @@ func banner(u *ui, mode, db, addr string, w worker.Config, dev *devCreds, tel *t
 	u.printf("\n%s %s\n\n", u.bold("sinuelo "+mode), u.dim(version))
 	if mode != "worker" {
 		row("API", u.cyan(httpURL(addr)))
+		if uiEnabled() {
+			row("UI", u.cyan(httpURL(addr)+"/ui/"))
+		}
 	}
 	cur, _, _, _ := store.MigrationStatus(db)
 	row("Postgres", fmt.Sprintf("%s %s", redactURL(db), u.dim(fmt.Sprintf("· schema v%d", cur))))

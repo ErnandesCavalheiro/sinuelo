@@ -54,6 +54,15 @@ func Open(ctx context.Context, url string) (*Store, error) {
 
 func (s *Store) Close() { s.Pool.Close() }
 
+// Now is the database clock, in UTC. Deadlines and journal times use it:
+// it is the one clock every worker and server shares, so a host whose
+// clock drifts can't wake a run early or put its events out of order.
+func (s *Store) Now(ctx context.Context) (time.Time, error) {
+	var t time.Time
+	err := s.Pool.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&t)
+	return t.UTC(), err
+}
+
 // MigrationStatus reports the database's schema version and the latest one
 // this binary ships.
 func MigrationStatus(url string) (current, latest uint, dirty bool, err error) {
@@ -430,7 +439,14 @@ func appendTx(ctx context.Context, tx pgx.Tx, tenantID, runID uuid.UUID, fencing
 		return nil, fmt.Errorf("corrupt journal for run %s: %w", runID, err)
 	}
 
-	now := time.Now().UTC()
+	// Event times come from the database clock, read after the run is
+	// locked: it is the one clock every process shares, so a run's times
+	// stay consistent (and in order) when workers on other machines drift.
+	var now time.Time
+	if err := tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
+		return nil, err
+	}
+	now = now.UTC()
 	for i := range evs {
 		e := evs[i]
 		e.RunID = runID

@@ -17,6 +17,8 @@ docker compose up -d --wait        # Postgres 17 em localhost:55432
 go run ./cmd/sinuelo dev           # API em :8090 + worker no mesmo processo
 ```
 
+Abra **http://localhost:8090** para a UI web: runs ao vivo, linha do tempo dos passos, aprovações e reconciliação com um clique.
+
 `sinuelo dev` aplica as migrations, cria um tenant local e salva a API key em `.sinuelo/dev.json`. O CLI e o SDK Python acham esse arquivo sozinhos, então nada precisa ser configurado. Depois, em outro terminal:
 
 ```sh
@@ -150,6 +152,17 @@ const getCustomer = tool({
 await new Sinuelo().serve(new Agent({ name: "support", model: "anthropic:claude-opus-5-5", tools: [getCustomer] }));
 ```
 
+## UI web
+
+Servida pelo próprio binário em `/ui/` (o build fica embutido; desligue com `SINUELO_UI=off`). Ela é independente dos SDKs: fala só com a API HTTP pública, com a mesma chave que qualquer cliente.
+
+- **Runs**: filtros por estado em linguagem simples (`Needs you`, `Waiting`, ...), busca por id (`/`), filtro por agente; a URL guarda o filtro.
+- **Run**: uma frase diz o que está acontecendo agora ("Waiting for a tool worker to run close_account", "Sleeping; wakes up in 2h"). Quando a run depende de alguém, o cartão com a decisão aparece no topo: aprovar ou rejeitar, dizer se uma chamada incerta aconteceu, ou subir um limite e retomar. Abaixo, a linha do tempo dos passos (duração, tokens e custo; clique para ver entrada, saída, erros e tentativas anteriores) e o journal bruto. Tudo atualiza ao vivo por SSE.
+- **Needs you**: tudo que está parado esperando uma pessoa, com contador na barra lateral.
+- **Agents** e **Workers**: versões e configuração; saúde, ocupação e heartbeat.
+
+Com `sinuelo dev`, a UI entra sem pedir chave quando aberta na mesma máquina; em outros casos, pede uma API key, guardada só no navegador. Para mexer na UI: `cd ui && npm install && npm run dev` (Vite em :5173 com proxy para a API em :8090); `make ui` gera o build embutido.
+
 ## Observabilidade
 
 **Métricas.** `GET /metrics` na porta da API, no formato do Prometheus (desligue com `SINUELO_METRICS=off`; workers sem API expõem em `SINUELO_METRICS_ADDR=:9464`). Os contadores vêm do journal: runs iniciadas e finalizadas por agente e status, passos por tipo, nome e resultado (incluindo `unknown`), duração de passos e runs, retries, tokens e custo por modelo, requisições HTTP por rota. Os gauges leem o Postgres no scrape, então todo processo reporta o mesmo valor: runs por status, runs prontas e há quanto tempo a mais antiga espera, aprovações pendentes, passos a reconciliar, tarefas de tools na fila e workers ativos.
@@ -207,5 +220,6 @@ Relatório da última execução: [`docs/chaos-report.md`](docs/chaos-report.md)
 | `internal/api` | API HTTP v1, protocolo de tasks, SSE |
 | `internal/chaos` | verificador de invariantes (journal, projeções, leases, tasks) |
 | `cmd/chaos` | harness de caos com processos reais |
+| `ui`, `internal/ui` | UI web (React + Vite) e o handler que serve o build embutido |
 | `sdk/python` | SDK Python: `Agent`, `@tool`, `http_tool`, cliente async e tool worker |
 | `migrations` | SQL embutido no binário |

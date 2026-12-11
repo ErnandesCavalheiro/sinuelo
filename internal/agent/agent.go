@@ -58,12 +58,13 @@ func (d *Deferred) Error() string { return "step deferred to queue " + d.Queue }
 
 // Sleep is returned by RunStep to complete the step with Output and park the
 // run until Until. No process holds the run while it sleeps.
+// Sleep asks the engine to park the run for For. The engine turns it into
+// a deadline on the database clock, which every process shares.
 type Sleep struct {
-	Until  time.Time
-	Output json.RawMessage
+	For time.Duration
 }
 
-func (s *Sleep) Error() string { return "sleep until " + s.Until.Format(time.RFC3339) }
+func (s *Sleep) Error() string { return "sleep for " + s.For.String() }
 
 // Agent must be a pure function of the persisted state in Next: after a
 // crash, the same state must lead to the same decision.

@@ -28,6 +28,7 @@ type Server struct {
 	TaskLease time.Duration
 
 	routes []*http.ServeMux
+	tasks  taskWake
 }
 
 // Route names the pattern a request matches, like "GET /v1/runs/{id}":

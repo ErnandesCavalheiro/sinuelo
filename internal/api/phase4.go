@@ -212,8 +212,17 @@ func (s *Server) pollTask(w http.ResponseWriter, r *http.Request) {
 	}
 	wait := time.Duration(min(max(req.WaitSeconds, 0), 30)) * time.Second
 	deadline := time.Now().Add(wait)
+	s.tasks.start(s.Store, s.Logger.Warn)
+	want := min(max(req.MaxTasks, 1), maxTasksPerPoll)
 	for {
-		tasks, err := s.Store.ClaimTasks(r.Context(), tenant(r), req.WorkerID, req.Queues, serves, s.taskLease(), min(max(req.MaxTasks, 1), maxTasksPerPoll))
+		waiter := s.tasks.register(tenant(r), serves) // before looking, so a task added meanwhile wakes us
+		tasks, err := s.Store.ClaimTasks(r.Context(), tenant(r), req.WorkerID, req.Queues, serves, s.taskLease(), want)
+		if err != nil || len(tasks) > 0 || time.Now().After(deadline) {
+			s.tasks.unregister(waiter)
+		}
+		if len(tasks) == want {
+			s.tasks.wake(tenant(r), nil) // more may be queued: let the next poll look
+		}
 		if err != nil {
 			if r.Context().Err() != nil {
 				return
@@ -235,8 +244,11 @@ func (s *Server) pollTask(w http.ResponseWriter, r *http.Request) {
 		}
 		select {
 		case <-r.Context().Done():
+			s.tasks.unregister(waiter)
 			return
-		case <-time.After(200 * time.Millisecond):
+		case <-waiter.ch: // woken, and already out of the list
+		case <-time.After(min(s.tasks.fallback(), time.Until(deadline))):
+			s.tasks.unregister(waiter)
 		}
 	}
 }

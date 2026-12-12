@@ -57,6 +57,7 @@ type options struct {
 	timeout            time.Duration
 	poolMax            int
 	batch              bool
+	logLevel           string
 }
 
 func main() {
@@ -79,6 +80,7 @@ func main() {
 	flag.IntVar(&o.creators, "creators", 16, "concurrent clients creating runs")
 	flag.IntVar(&o.toolWorkers, "toolworkers", 4, "SDK-style tool workers (in this process) for tools/approval")
 	flag.IntVar(&o.poolMax, "pool-max-conns", 0, "SINUELO_DB_MAX_CONNS for each server/worker process; 0 = default (max(4, CPUs))")
+	flag.StringVar(&o.logLevel, "log-level", "warn", "SINUELO_LOG_LEVEL for server and workers; logs go to -logs, one file per case and process")
 	flag.BoolVar(&o.batch, "batch", true, "tool workers fetch a task for every free slot per poll (max_tasks), as the SDKs do")
 	flag.DurationVar(&o.timeout, "timeout", 10*time.Minute, "max time for one case to finish")
 	flag.Parse()
@@ -160,7 +162,8 @@ func (r result) key() string { return fmt.Sprintf("%s/w%d/r%d", r.Scenario, r.Wo
 
 func runCase(ctx context.Context, st *store.Store, o options, scenario string, workers, runs int) result {
 	log.Printf("case %s: %d workers, %d runs", scenario, workers, runs)
-	c := &bcase{opts: o, st: st, scenario: scenario, received: map[string]time.Time{}}
+	c := &bcase{opts: o, st: st, scenario: scenario, received: map[string]time.Time{},
+		tag: fmt.Sprintf("%s-w%d-r%d", scenario, workers, runs)}
 	c.tenant, c.key = createTenant(o, "bench-"+scenario+"-"+time.Now().Format("150405.000"))
 	c.api = "http://127.0.0.1:" + freePort()
 	cleanup = c.stopAll
@@ -212,6 +215,7 @@ type bcase struct {
 	slotWaits int
 	pollCount int
 	scenario  string
+	tag       string // names this case's log files
 	tenant    uuid.UUID
 	key, api  string
 	mu        sync.Mutex
@@ -224,7 +228,7 @@ func (c *bcase) start(name string) {
 		"SINUELO_DB_MAX_CONNS="+c.opts.poolEnv(),
 		"SINUELO_HTTP_ADDR="+strings.TrimPrefix(c.api, "http://"),
 		"SINUELO_WORKER_ID="+name+"-"+uuid.NewString()[:6],
-		"SINUELO_LOG_FORMAT=json", "SINUELO_LOG_LEVEL=warn",
+		"SINUELO_LOG_FORMAT=json", "SINUELO_LOG_LEVEL="+c.opts.logLevel,
 		"SINUELO_UI=off",
 	)
 	var cmd *exec.Cmd
@@ -234,7 +238,7 @@ func (c *bcase) start(name string) {
 		cmd = exec.Command(c.opts.bin, "worker")
 	}
 	cmd.Env = env
-	f, err := os.Create(filepath.Join(c.opts.logDir, c.scenario+"-"+name+".log"))
+	f, err := os.Create(filepath.Join(c.opts.logDir, c.tag+"-"+name+".log"))
 	must(err)
 	cmd.Stdout, cmd.Stderr = f, f
 	must(cmd.Start())

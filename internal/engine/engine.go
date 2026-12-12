@@ -173,7 +173,7 @@ func (x *execution) checkApproval(ctx context.Context, state *events.RunState, k
 	}
 }
 
-func (x *execution) runStep(ctx context.Context, ag agent.Agent, state *events.RunState, key string) (*events.RunState, error) {
+func (x *execution) runStep(ctx context.Context, ag agent.Agent, _ *events.RunState, key string) (*events.RunState, error) {
 	state, err := x.append(ctx, events.MustNew(events.StepStarted, events.StepRefPayload{StepKey: key}))
 	if err != nil {
 		return state, x.interrupted(ctx, err)

@@ -71,7 +71,7 @@ func toolWorker(api, key, effectsURL, id string) {
 					case <-ctx.Done():
 						return
 					case <-t.C:
-						post("/v1/tasks/"+task.ID+"/heartbeat", map[string]any{"fencing_token": task.FencingToken})
+						_, _, _ = post("/v1/tasks/"+task.ID+"/heartbeat", map[string]any{"fencing_token": task.FencingToken})
 					}
 				}
 			}()

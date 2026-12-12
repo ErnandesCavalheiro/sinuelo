@@ -55,6 +55,8 @@ const envHelp = `Environment variables
 
 Runtime (dev, server, worker)
   SINUELO_DATABASE_URL        Postgres URL
+  SINUELO_DB_MAX_CONNS        Postgres connections per process (default max(4, CPUs));
+                              keep processes × this under Postgres max_connections
                               default postgres://sinuelo:sinuelo@localhost:55432/sinuelo?sslmode=disable
   SINUELO_HTTP_ADDR           API listen address (default :8090)
   SINUELO_LOG_FORMAT          auto | pretty | json  (auto: pretty on a terminal, json otherwise)

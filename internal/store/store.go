@@ -11,6 +11,8 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -40,8 +42,22 @@ type Store struct {
 	Pool     *pgxpool.Pool
 }
 
+// Open connects a pool. SINUELO_DB_MAX_CONNS caps it; without it pgx uses
+// max(4, CPUs) per process, which a few workers and a server can multiply
+// past Postgres's max_connections (100 by default).
 func Open(ctx context.Context, url string) (*Store, error) {
-	pool, err := pgxpool.New(ctx, url)
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, err
+	}
+	if v := os.Getenv("SINUELO_DB_MAX_CONNS"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 2 {
+			return nil, fmt.Errorf("SINUELO_DB_MAX_CONNS=%q: must be a number, at least 2", v)
+		}
+		cfg.MaxConns = int32(n)
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}

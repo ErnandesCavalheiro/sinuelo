@@ -212,7 +212,9 @@ func (s *Server) pollTask(w http.ResponseWriter, r *http.Request) {
 	}
 	wait := time.Duration(min(max(req.WaitSeconds, 0), 30)) * time.Second
 	deadline := time.Now().Add(wait)
+	s.tasks.start(s.Store, s.Logger.Warn)
 	for {
+		woken := s.tasks.wait() // before looking, so a task added meanwhile wakes us
 		tasks, err := s.Store.ClaimTasks(r.Context(), tenant(r), req.WorkerID, req.Queues, serves, s.taskLease(), min(max(req.MaxTasks, 1), maxTasksPerPoll))
 		if err != nil {
 			if r.Context().Err() != nil {
@@ -236,7 +238,8 @@ func (s *Server) pollTask(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 			return
-		case <-time.After(200 * time.Millisecond):
+		case <-woken:
+		case <-time.After(min(s.tasks.fallback(), time.Until(deadline))):
 		}
 	}
 }

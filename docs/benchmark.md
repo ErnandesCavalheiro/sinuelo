@@ -87,7 +87,7 @@ Times in ms. *queue*: created → started. *step gap*: a step's end → the next
 
    Throughput stays the same within the noise (the `steps` case, which this does not touch, varies ±20% between rounds), and work in progress finishes sooner. The approval cases do not improve end to end: after the decision their time goes to waiting for a tool-worker slot (finding 4), and tasks are still claimed FIFO.
 
-3. **The tool long-poll checks every 200 ms** (`internal/api/phase4.go`), while run claims use `NOTIFY` **(measured, on hold)**. A trigger on `tasks` and a `LISTEN` in the API that wakes the waiting polls was tried. A first A/B, before batching (finding 4), compared whole steps and saw no gain: model steps and queueing hid it. Retested with batching on and the task-wait metric, 4 workers, median of 3 interleaved rounds:
+3. **The tool long-poll checked every 200 ms** (`internal/api/phase4.go`), while run claims use `NOTIFY` **(fixed on this branch)**. A trigger on `tasks` (migration 6) notifies `sinuelo_tasks_pending`, and the API wakes the waiting polls; polling every second stays as fallback, every 200 ms while the listener is down. The listener uses a connection of its own: a pooled one held forever made `Pool.Close` hang on shutdown. A first A/B, before batching (finding 4), compared whole steps and saw no gain: model steps and queueing hid it. Retested with batching on and the task-wait metric, 4 workers, median of 3 interleaved rounds:
 
    | Case | Task wait, p50 | Run total, p50 | Approval decided → done, p50 | Lock-wait samples |
    |---|---|---|---|---|
@@ -96,7 +96,7 @@ Times in ms. *queue*: created → started. *step gap*: a step's end → the next
    | tools, 1000 runs | ≈0 → ≈0 | 9.2 → 7.1 s | | 21 → 164 |
    | approval, 1000 runs | ≈0 → ≈0 | 2.6 → 2.2 s | 890 → 857 ms | 27 → 182 |
 
-   A tool call at low load gets 40–90 ms faster, which is 2–5% of a step with a real model; under load the totals moved within the noise between rounds. The cost lands on the bottleneck: each notification wakes every waiting poll, they reach Postgres together, and lock-wait samples rise 5–8×. It also needs a connection outside `SINUELO_DB_MAX_CONNS`. Kept on the branch `perf/tool-task-notify` until it wakes one waiter per notification and the lock waits stay flat.
+   A tool call at low load gets 40–90 ms faster, which is 2–5% of a step with a real model; under load the totals moved within the noise between rounds. The cost lands on the bottleneck: each notification wakes every waiting poll, they reach Postgres together, and lock-wait samples rise 5–8×. It also needs a connection outside `SINUELO_DB_MAX_CONNS`. Before merging: wake one waiter per notification instead of all, and check that the lock waits stay flat.
 
 4. **Tool step p99 grows to 6–22 s at 1000 runs: tasks waited for tool workers that had room (fixed).** The step's clock starts when the task is created, so the wait counts as step time. Measuring it directly (task created → handed to a tool worker) showed that slots were never the limit: 0% of polls waited for a free slot, and a poll took 40–60 ms. But each poll returned **one** task, and a worker polls one at a time. That capped a tool worker at about 1 ÷ poll latency (≈20 tasks/s under load) however many slots it had, and tasks queued for 5–10 s.
 

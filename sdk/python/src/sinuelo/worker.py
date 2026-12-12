@@ -61,11 +61,19 @@ class ToolWorker:
         down_since = 0.0
         try:
             while not self._stop.is_set():
+                # Wait for one free slot, then take every other free one: a
+                # single poll fetches a task for each (each lease starts at
+                # once, so never ask for more than can start now).
                 await slots.acquire()
+                free = 1
+                while not slots.locked():
+                    await slots.acquire()
+                    free += 1
                 try:
-                    task = await self._poll(poller)
+                    tasks = await self._poll(poller, free)
                 except (httpx.HTTPError, ApiError) as e:
-                    slots.release()
+                    for _ in range(free):
+                        slots.release()
                     if not down_since:
                         down_since = time.monotonic()
                         log.warning("lost the Sinuelo server (%s); retrying every 2s", _short(e))
@@ -74,12 +82,12 @@ class ToolWorker:
                 if down_since:
                     log.info("server is back after %s", human_duration(time.monotonic() - down_since))
                     down_since = 0.0
-                if task is None:
+                for _ in range(free - len(tasks)):
                     slots.release()
-                    continue
-                t = asyncio.create_task(self._execute(task))
-                running.add(t)
-                t.add_done_callback(lambda f: (running.discard(f), slots.release()))
+                for task in tasks:
+                    t = asyncio.create_task(self._execute(task))
+                    running.add(t)
+                    t.add_done_callback(lambda f: (running.discard(f), slots.release()))
         finally:
             await poller.aclose()
             if running:
@@ -112,21 +120,23 @@ class ToolWorker:
         except asyncio.TimeoutError:
             pass
 
-    async def _poll(self, http: httpx.AsyncClient) -> dict[str, Any] | None:
+    async def _poll(self, http: httpx.AsyncClient, max_tasks: int) -> list[dict[str, Any]]:
         stop = asyncio.create_task(self._stop.wait())
         req = asyncio.create_task(http.post("/v1/tasks/poll", timeout=40, json={
-            "worker_id": self.worker_id, "queues": self.queues, "serves": self._serves(), "wait_seconds": 20}))
+            "worker_id": self.worker_id, "queues": self.queues, "serves": self._serves(), "wait_seconds": 20,
+            "max_tasks": max_tasks}))
         done, _ = await asyncio.wait({stop, req}, return_when=asyncio.FIRST_COMPLETED)
         if req not in done:
             req.cancel()
-            return None
+            return []
         stop.cancel()
         resp = req.result()
         if resp.status_code == 204:
-            return None
+            return []
         if resp.status_code >= 400:
             self.client._raise(resp)
-        return resp.json()
+        body = resp.json()
+        return body["tasks"] if "tasks" in body else [body]  # a server without max_tasks sends one task
 
     async def _execute(self, task: dict[str, Any]) -> None:
         tid, token = task["id"], task["fencing_token"]

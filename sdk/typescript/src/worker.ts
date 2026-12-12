@@ -80,9 +80,11 @@ export class ToolWorker {
         await Promise.race(running);
         continue;
       }
-      let task: Task | undefined;
+      // One poll fetches a task for every free slot. Each lease starts at
+      // once, so never ask for more than can start now.
+      let tasks: Task[];
       try {
-        task = await this.poll();
+        tasks = await this.poll(limit - running.size);
       } catch (e) {
         if (this.stopping.signal.aborted) break;
         if (!downSince) {
@@ -96,9 +98,10 @@ export class ToolWorker {
         this.log.log("info", `server is back after ${humanDuration(Date.now() - downSince)}`);
         downSince = 0;
       }
-      if (!task) continue;
-      const p = this.execute(task).finally(() => running.delete(p));
-      running.add(p);
+      for (const task of tasks) {
+        const p = this.execute(task).finally(() => running.delete(p));
+        running.add(p);
+      }
     }
     if (running.size) this.log.log("info", `stopping: waiting for ${running.size} running tool call(s)`);
     await Promise.allSettled(running);
@@ -133,15 +136,17 @@ export class ToolWorker {
     return out;
   }
 
-  private async poll(): Promise<Task | undefined> {
+  private async poll(maxTasks: number): Promise<Task[]> {
     try {
-      return await this.client.request<Task | undefined>("POST", "/v1/tasks/poll", {
-        body: { worker_id: this.workerId, queues: this.queues, serves: this.serves(), wait_seconds: 20 },
+      const body = await this.client.request<{ tasks: Task[] } | Task | undefined>("POST", "/v1/tasks/poll", {
+        body: { worker_id: this.workerId, queues: this.queues, serves: this.serves(), wait_seconds: 20, max_tasks: maxTasks },
         timeoutMs: 40_000,
         signal: this.stopping.signal,
       });
+      if (!body) return [];
+      return "tasks" in body ? body.tasks : [body]; // a server without max_tasks sends one task
     } catch (e) {
-      if (this.stopping.signal.aborted) return undefined;
+      if (this.stopping.signal.aborted) return [];
       throw e;
     }
   }

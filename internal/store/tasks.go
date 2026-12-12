@@ -72,46 +72,69 @@ type AgentTool struct {
 // the worker serves. Tool names alone are not enough: two agents may each
 // have a tool called `close_account` with different code.
 func (s *Store) ClaimTask(ctx context.Context, tenantID uuid.UUID, workerID string, queues []string, serves []AgentTool, leaseFor time.Duration) (*Task, error) {
+	tasks, err := s.ClaimTasks(ctx, tenantID, workerID, queues, serves, leaseFor, 1)
+	if err != nil || len(tasks) == 0 {
+		return nil, err
+	}
+	return &tasks[0], nil
+}
+
+// ClaimTasks leases up to max due tasks in one transaction, oldest first. A
+// tool worker asks for as many as it has free slots: each lease starts now,
+// so a task must not sit in a worker waiting for a slot.
+func (s *Store) ClaimTasks(ctx context.Context, tenantID uuid.UUID, workerID string, queues []string, serves []AgentTool, leaseFor time.Duration, max int) ([]Task, error) {
 	agents, tools := make([]string, len(serves)), make([]string, len(serves))
 	for i, at := range serves {
 		agents[i], tools[i] = at.Agent, at.Tool
 	}
-	var task *Task
+	var out []Task
 	err := s.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
-		var t Task
-		var needsStart bool
-		err := tx.QueryRow(ctx, `
+		out = out[:0]
+		rows, err := tx.Query(ctx, `
 			SELECT id, run_id, agent, step_key, queue, tool, input, idempotency_key, attempt, needs_start FROM tasks
 			WHERE tenant_id = $1 AND status = 'PENDING' AND available_at <= NOW()
 				AND queue = ANY($2) AND (agent, tool) IN (SELECT * FROM unnest($3::text[], $4::text[]))
 			ORDER BY available_at, id
 			FOR UPDATE SKIP LOCKED
-			LIMIT 1`, tenantID, queues, agents, tools).
-			Scan(&t.ID, &t.RunID, &t.Agent, &t.StepKey, &t.Queue, &t.Tool, &t.Input, &t.IdempotencyKey, &t.Attempt, &needsStart)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
-		}
+			LIMIT $5`, tenantID, queues, agents, tools, max)
 		if err != nil {
 			return err
 		}
-		err = tx.QueryRow(ctx, `
-			UPDATE tasks SET status = 'RUNNING', needs_start = FALSE, lease_owner = $2,
-				lease_expires_at = NOW() + $3 * INTERVAL '1 millisecond', fencing_token = fencing_token + 1, updated_at = NOW()
-			WHERE id = $1 RETURNING fencing_token, lease_expires_at`,
-			t.ID, workerID, leaseFor.Milliseconds()).Scan(&t.FencingToken, &t.LeaseExpiresAt)
-		if err != nil {
-			return err
-		}
-		if needsStart { // a retry: journal the new attempt
-			ev := events.MustNew(events.StepStarted, events.StepRefPayload{StepKey: t.StepKey})
-			if _, err := appendTx(ctx, tx, tenantID, t.RunID, nil, []events.Event{ev}); err != nil {
+		var needsStart []bool
+		for rows.Next() {
+			var t Task
+			var ns bool
+			if err := rows.Scan(&t.ID, &t.RunID, &t.Agent, &t.StepKey, &t.Queue, &t.Tool, &t.Input, &t.IdempotencyKey, &t.Attempt, &ns); err != nil {
+				rows.Close()
 				return err
 			}
+			out = append(out, t)
+			needsStart = append(needsStart, ns)
 		}
-		task = &t
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for i := range out {
+			t := &out[i]
+			err := tx.QueryRow(ctx, `
+				UPDATE tasks SET status = 'RUNNING', needs_start = FALSE, lease_owner = $2,
+					lease_expires_at = NOW() + $3 * INTERVAL '1 millisecond', fencing_token = fencing_token + 1, updated_at = NOW()
+				WHERE id = $1 RETURNING fencing_token, lease_expires_at`,
+				t.ID, workerID, leaseFor.Milliseconds()).Scan(&t.FencingToken, &t.LeaseExpiresAt)
+			if err != nil {
+				return err
+			}
+			if needsStart[i] { // a retry: journal the new attempt
+				ev := events.MustNew(events.StepStarted, events.StepRefPayload{StepKey: t.StepKey})
+				if _, err := appendTx(ctx, tx, tenantID, t.RunID, nil, []events.Event{ev}); err != nil {
+					return err
+				}
+			}
+		}
 		return nil
 	})
-	return task, err
+	return out, err
 }
 
 type taskRow struct {

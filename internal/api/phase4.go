@@ -174,6 +174,9 @@ func (s *Server) taskLease() time.Duration {
 	return 30 * time.Second
 }
 
+// maxTasksPerPoll caps max_tasks: a worker with more free slots polls again.
+const maxTasksPerPoll = 100
+
 func (s *Server) pollTask(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		WorkerID    string              `json:"worker_id"`
@@ -181,6 +184,10 @@ func (s *Server) pollTask(w http.ResponseWriter, r *http.Request) {
 		Serves      map[string][]string `json:"serves"` // agent name -> its tools this worker runs
 		Tools       []string            `json:"tools"`
 		WaitSeconds int                 `json:"wait_seconds"`
+		// MaxTasks > 0 asks for up to that many tasks in one response,
+		// {"tasks": [...]}: a worker passes its free slots. Without it the
+		// response is a single task, as before.
+		MaxTasks int `json:"max_tasks"`
 	}
 	if !decodeBody(w, r, &req) {
 		return
@@ -206,7 +213,7 @@ func (s *Server) pollTask(w http.ResponseWriter, r *http.Request) {
 	wait := time.Duration(min(max(req.WaitSeconds, 0), 30)) * time.Second
 	deadline := time.Now().Add(wait)
 	for {
-		task, err := s.Store.ClaimTask(r.Context(), tenant(r), req.WorkerID, req.Queues, serves, s.taskLease())
+		tasks, err := s.Store.ClaimTasks(r.Context(), tenant(r), req.WorkerID, req.Queues, serves, s.taskLease(), min(max(req.MaxTasks, 1), maxTasksPerPoll))
 		if err != nil {
 			if r.Context().Err() != nil {
 				return
@@ -214,8 +221,12 @@ func (s *Server) pollTask(w http.ResponseWriter, r *http.Request) {
 			s.storeError(w, r, err)
 			return
 		}
-		if task != nil {
-			writeJSON(w, http.StatusOK, task)
+		if len(tasks) > 0 {
+			if req.MaxTasks > 0 {
+				writeJSON(w, http.StatusOK, map[string]any{"tasks": tasks})
+			} else {
+				writeJSON(w, http.StatusOK, tasks[0])
+			}
 			return
 		}
 		if time.Now().After(deadline) {

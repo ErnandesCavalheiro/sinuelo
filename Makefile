@@ -2,15 +2,17 @@ DB_URL ?= postgres://sinuelo:sinuelo@localhost:55432/sinuelo?sslmode=disable
 # Tests and the chaos harness get databases of their own: workers serve every
 # tenant in a database, so a running `sinuelo dev` would pick up their runs.
 TEST_DB_URL ?= postgres://sinuelo:sinuelo@localhost:55432/sinuelo_test?sslmode=disable
+BENCH_DB_URL ?= postgres://sinuelo:sinuelo@localhost:55432/sinuelo_bench?sslmode=disable
 CHAOS_DB_URL ?= postgres://sinuelo:sinuelo@localhost:55432/sinuelo_chaos?sslmode=disable
 
 EXE := $(if $(filter Windows_NT,$(OS)),.exe,)
 
-.PHONY: ui dev doctor build up down test test-unit test-integration server tenant chaos chaos-demo chaos-sabotage
+.PHONY: ui dev doctor build up down test test-unit test-integration server tenant chaos chaos-demo chaos-sabotage bench bench-quick
 
 build:
 	go build -o bin/sinuelo$(EXE) ./cmd/sinuelo
 	go build -o bin/chaos$(EXE) ./cmd/chaos
+	go build -o bin/bench$(EXE) ./cmd/bench
 
 up:
 	docker compose up -d --wait
@@ -55,3 +57,12 @@ chaos-demo: up build
 # Proves the harness catches bugs: declares non-idempotent tools idempotent; must fail.
 chaos-sabotage: up build
 	! bin/chaos$(EXE) -bin bin/sinuelo$(EXE) -db "$(CHAOS_DB_URL)" -duration 45s -runs 50 -faults 0.3 -sabotage
+
+# Throughput and latency on the real runtime (fake model, no-op tools); see docs/benchmark.md.
+bench: up build
+	bin/bench$(EXE) -bin bin/sinuelo$(EXE) -db "$(BENCH_DB_URL)" -pool-max-conns 5 -json bin/benchmark.json
+
+# Short case: fails if steps/s drops more than 35% against docs/benchmark.json
+# (the steps case varies about 20% between rounds on one machine).
+bench-quick: up build
+	bin/bench$(EXE) -bin bin/sinuelo$(EXE) -db "$(BENCH_DB_URL)" -scenarios steps -workers 4 -runs 200 -pool-max-conns 5 -baseline docs/benchmark.json -max-regression 0.35

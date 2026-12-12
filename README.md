@@ -169,7 +169,7 @@ How tool failures are handled:
 - Any other exception is treated as an unknown outcome. It is retried only if `idempotent=True`; otherwise the step becomes `UNKNOWN` and the run is suspended until `sinuelo.runs.reconcile(...)`.
 
 **Endpoints for tools, approvals and reconciliation:**
-- `POST /v1/tasks/poll|{id}/heartbeat|{id}/complete|{id}/fail`: the tool-worker protocol. The poll declares `serves: {"<agent>": ["<tool>"]}`, because tasks are routed by agent and tool.
+- `POST /v1/tasks/poll|{id}/heartbeat|{id}/complete|{id}/fail`: the tool-worker protocol. The poll declares `serves: {"<agent>": ["<tool>"]}`, because tasks are routed by agent and tool. With `max_tasks: N` (a worker's free slots) one poll returns up to N tasks as `{"tasks": [...]}`; each lease starts at once, so ask only for what can start now. Both SDKs do this.
 - `GET /v1/approvals` and `POST /v1/runs/{id}/approvals/{aid}`.
 - `POST /v1/runs/{id}/steps/{key}/reconcile` and `POST /v1/runs/{id}/resume`.
 - `GET /v1/runs/{id}/events` with `Accept: text/event-stream`.

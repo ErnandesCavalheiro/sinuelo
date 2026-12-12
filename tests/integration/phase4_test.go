@@ -342,3 +342,50 @@ func TestWorkerTasksAreRoutedByAgent(t *testing.T) {
 		t.Fatalf("legacy poll: %d %v", code, body)
 	}
 }
+
+// A poll with max_tasks gets several tasks in one response, each with its own
+// lease, and never more than asked; without max_tasks the response is one task.
+func TestPollReturnsABatch(t *testing.T) {
+	drainQueue(t)
+	e := newEnv(t)
+	startLLMWorker(t, "http://127.0.0.1:1", "") // the script model needs no provider
+	agent := e.llmAgent(map[string]any{
+		"model": "script:batch", "tools": []any{workerTool("lookup", true, nil)},
+		"script": []any{map[string]any{"tool_calls": []any{map[string]any{"name": "lookup", "input": map[string]any{}}}}, map[string]any{"text": "done"}},
+	})
+	runs := map[uuid.UUID]bool{}
+	for range 4 {
+		runs[e.startRun(agent)] = true
+	}
+	waitFor(t, 10*time.Second, "4 tasks queued", func() bool {
+		var n int
+		_ = st.Pool.QueryRow(context.Background(), `SELECT COUNT(*) FROM tasks WHERE tenant_id = $1 AND status = 'PENDING'`, e.tenant).Scan(&n)
+		return n == 4
+	})
+
+	var batch struct{ Tasks []store.Task }
+	poll := map[string]any{"worker_id": "py-1", "serves": map[string][]string{"llm": {"lookup"}}, "wait_seconds": 1, "max_tasks": 3}
+	if code := e.do("POST", "/v1/tasks/poll", poll, nil, &batch); code != 200 || len(batch.Tasks) != 3 {
+		t.Fatalf("batch poll: %d, %d tasks", code, len(batch.Tasks))
+	}
+	single := e.poll("lookup") // the fourth, in the old shape
+	if single == nil {
+		t.Fatal("single poll got nothing")
+	}
+	seen := map[uuid.UUID]bool{}
+	for _, task := range append(batch.Tasks, *single) {
+		if seen[task.ID] || !runs[task.RunID] || task.FencingToken == 0 {
+			t.Fatalf("bad task in batch: %+v", task)
+		}
+		seen[task.ID] = true
+		if code := e.do("POST", "/v1/tasks/"+task.ID.String()+"/complete", map[string]any{"fencing_token": task.FencingToken, "output": 1}, nil, nil); code != 204 {
+			t.Fatalf("complete: %d", code)
+		}
+	}
+	for id := range runs {
+		e.waitStatus(id, domain.RunCompleted, 10*time.Second)
+	}
+	if code := e.do("POST", "/v1/tasks/poll", poll, nil, nil); code != http.StatusNoContent {
+		t.Fatalf("empty batch poll: %d", code)
+	}
+}

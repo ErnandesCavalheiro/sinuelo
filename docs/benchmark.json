@@ -1,0 +1,968 @@
+{
+  "environment": {
+    "date": "2026-12-11",
+    "os": "windows/amd64",
+    "cpus": 16,
+    "go": "go1.27.4",
+    "postgres": "17.12 (Debian 17.12-1.pgdg13+1)",
+    "commit": "4d9e7ae"
+  },
+  "results": [
+    {
+      "scenario": "steps",
+      "workers": 1,
+      "runs": 200,
+      "completed": 200,
+      "failed": 0,
+      "steps": 1000,
+      "wall_seconds": 9.9000626,
+      "runs_per_sec": 20.201892460760803,
+      "steps_per_sec": 101.00946230380401,
+      "create": {
+        "p50_ms": 56.412,
+        "p95_ms": 96.436,
+        "p99_ms": 100.586
+      },
+      "queue": {
+        "p50_ms": 4842.546,
+        "p95_ms": 8940.285,
+        "p99_ms": 9115.632
+      },
+      "step_gap": {
+        "p50_ms": 51.473,
+        "p95_ms": 73.28,
+        "p99_ms": 107.186
+      },
+      "step_duration": {
+        "p50_ms": 25.229,
+        "p95_ms": 37.404,
+        "p99_ms": 55.323
+      },
+      "total": {
+        "p50_ms": 5437.494,
+        "p95_ms": 9372.669,
+        "p99_ms": 9496.802
+      },
+      "after_decision": null,
+      "task_wait": null,
+      "poll": null,
+      "tool_slots_full": 0,
+      "events_per_run": 18,
+      "journal_bytes_per_run": 4455.96,
+      "pg_max_connections": 12,
+      "pg_lock_wait_samples": 1
+    },
+    {
+      "scenario": "steps",
+      "workers": 1,
+      "runs": 1000,
+      "completed": 1000,
+      "failed": 0,
+      "steps": 5000,
+      "wall_seconds": 49.0567443,
+      "runs_per_sec": 20.38455699148384,
+      "steps_per_sec": 101.9227849574192,
+      "create": {
+        "p50_ms": 62.552,
+        "p95_ms": 102.085,
+        "p99_ms": 147.586
+      },
+      "queue": {
+        "p50_ms": 23564.22,
+        "p95_ms": 43196.802,
+        "p99_ms": 44844.114
+      },
+      "step_gap": {
+        "p50_ms": 51.074,
+        "p95_ms": 75.372,
+        "p99_ms": 98.167
+      },
+      "step_duration": {
+        "p50_ms": 25.317,
+        "p95_ms": 38.088,
+        "p99_ms": 49.754
+      },
+      "total": {
+        "p50_ms": 24065.337,
+        "p95_ms": 43635.737,
+        "p99_ms": 45248.593
+      },
+      "after_decision": null,
+      "task_wait": null,
+      "poll": null,
+      "tool_slots_full": 0,
+      "events_per_run": 18,
+      "journal_bytes_per_run": 4456.208,
+      "pg_max_connections": 13,
+      "pg_lock_wait_samples": 2
+    },
+    {
+      "scenario": "steps",
+      "workers": 4,
+      "runs": 200,
+      "completed": 200,
+      "failed": 0,
+      "steps": 1000,
+      "wall_seconds": 4.9292517,
+      "runs_per_sec": 40.57410985931191,
+      "steps_per_sec": 202.87054929655955,
+      "create": {
+        "p50_ms": 102.161,
+        "p95_ms": 129.491,
+        "p99_ms": 145.176
+      },
+      "queue": {
+        "p50_ms": 1408.773,
+        "p95_ms": 2900.583,
+        "p99_ms": 3109.447
+      },
+      "step_gap": {
+        "p50_ms": 97.51,
+        "p95_ms": 144.429,
+        "p99_ms": 187
+      },
+      "step_duration": {
+        "p50_ms": 47.851,
+        "p95_ms": 71.098,
+        "p99_ms": 113.449
+      },
+      "total": {
+        "p50_ms": 2197.918,
+        "p95_ms": 3708.763,
+        "p99_ms": 3743.559
+      },
+      "after_decision": null,
+      "task_wait": null,
+      "poll": null,
+      "tool_slots_full": 0,
+      "events_per_run": 18,
+      "journal_bytes_per_run": 4455.825,
+      "pg_max_connections": 27,
+      "pg_lock_wait_samples": 2
+    },
+    {
+      "scenario": "steps",
+      "workers": 4,
+      "runs": 1000,
+      "completed": 1000,
+      "failed": 0,
+      "steps": 5000,
+      "wall_seconds": 22.8492518,
+      "runs_per_sec": 43.76510919276578,
+      "steps_per_sec": 218.8255459638289,
+      "create": {
+        "p50_ms": 107.748,
+        "p95_ms": 126.942,
+        "p99_ms": 142.743
+      },
+      "queue": {
+        "p50_ms": 8097.521,
+        "p95_ms": 15492.092,
+        "p99_ms": 16017.835
+      },
+      "step_gap": {
+        "p50_ms": 94.27,
+        "p95_ms": 139.019,
+        "p99_ms": 168.626
+      },
+      "step_duration": {
+        "p50_ms": 46.353,
+        "p95_ms": 70.864,
+        "p99_ms": 86.599
+      },
+      "total": {
+        "p50_ms": 8876.567,
+        "p95_ms": 16259.827,
+        "p99_ms": 16632.663
+      },
+      "after_decision": null,
+      "task_wait": null,
+      "poll": null,
+      "tool_slots_full": 0,
+      "events_per_run": 18,
+      "journal_bytes_per_run": 4456.256,
+      "pg_max_connections": 27,
+      "pg_lock_wait_samples": 5
+    },
+    {
+      "scenario": "steps",
+      "workers": 16,
+      "runs": 200,
+      "completed": 200,
+      "failed": 0,
+      "steps": 1000,
+      "wall_seconds": 32.1887442,
+      "runs_per_sec": 6.213352057394025,
+      "steps_per_sec": 31.066760286970126,
+      "create": {
+        "p50_ms": 209.651,
+        "p95_ms": 272.869,
+        "p99_ms": 296.528
+      },
+      "queue": {
+        "p50_ms": 114.447,
+        "p95_ms": 475.616,
+        "p99_ms": 504.824
+      },
+      "step_gap": {
+        "p50_ms": 207.908,
+        "p95_ms": 312.554,
+        "p99_ms": 560.848
+      },
+      "step_duration": {
+        "p50_ms": 101.026,
+        "p95_ms": 159.045,
+        "p99_ms": 251.13
+      },
+      "total": {
+        "p50_ms": 1992.745,
+        "p95_ms": 30516.638,
+        "p99_ms": 30588.609
+      },
+      "after_decision": null,
+      "task_wait": null,
+      "poll": null,
+      "tool_slots_full": 0,
+      "events_per_run": 18,
+      "journal_bytes_per_run": 4455.795,
+      "pg_max_connections": 86,
+      "pg_lock_wait_samples": 6
+    },
+    {
+      "scenario": "steps",
+      "workers": 16,
+      "runs": 1000,
+      "completed": 1000,
+      "failed": 0,
+      "steps": 5000,
+      "wall_seconds": 19.1140928,
+      "runs_per_sec": 52.31741890465238,
+      "steps_per_sec": 261.5870945232619,
+      "create": {
+        "p50_ms": 282.542,
+        "p95_ms": 379.949,
+        "p99_ms": 438.27
+      },
+      "queue": {
+        "p50_ms": 108.094,
+        "p95_ms": 167.793,
+        "p99_ms": 212.943
+      },
+      "step_gap": {
+        "p50_ms": 196.649,
+        "p95_ms": 298.867,
+        "p99_ms": 342.91
+      },
+      "step_duration": {
+        "p50_ms": 98.396,
+        "p95_ms": 157.195,
+        "p99_ms": 192.13
+      },
+      "total": {
+        "p50_ms": 1833.51,
+        "p95_ms": 2444.21,
+        "p99_ms": 2635.053
+      },
+      "after_decision": null,
+      "task_wait": null,
+      "poll": null,
+      "tool_slots_full": 0,
+      "events_per_run": 18,
+      "journal_bytes_per_run": 4456.439,
+      "pg_max_connections": 87,
+      "pg_lock_wait_samples": 32
+    },
+    {
+      "scenario": "tools",
+      "workers": 1,
+      "runs": 200,
+      "completed": 200,
+      "failed": 0,
+      "steps": 1000,
+      "wall_seconds": 11.9651016,
+      "runs_per_sec": 16.715278038257527,
+      "steps_per_sec": 83.57639019128763,
+      "create": {
+        "p50_ms": 86.517,
+        "p95_ms": 116.545,
+        "p99_ms": 126.296
+      },
+      "queue": {
+        "p50_ms": 5566.464,
+        "p95_ms": 10272.501,
+        "p99_ms": 10495.693
+      },
+      "step_gap": {
+        "p50_ms": 73.784,
+        "p95_ms": 226.918,
+        "p99_ms": 325.99
+      },
+      "step_duration": {
+        "p50_ms": 22.58,
+        "p95_ms": 198.308,
+        "p99_ms": 236.299
+      },
+      "total": {
+        "p50_ms": 6356.477,
+        "p95_ms": 10912.45,
+        "p99_ms": 11327.153
+      },
+      "after_decision": null,
+      "task_wait": {
+        "p50_ms": 368.866,
+        "p95_ms": 562.713,
+        "p99_ms": 633.955
+      },
+      "poll": {
+        "p50_ms": 224.88,
+        "p95_ms": 1045.56,
+        "p99_ms": 1489.004
+      },
+      "tool_slots_full": 0,
+      "events_per_run": 24,
+      "journal_bytes_per_run": 5880.675,
+      "pg_max_connections": 12,
+      "pg_lock_wait_samples": 4
+    },
+    {
+      "scenario": "tools",
+      "workers": 1,
+      "runs": 1000,
+      "completed": 1000,
+      "failed": 0,
+      "steps": 5000,
+      "wall_seconds": 60.0230973,
+      "runs_per_sec": 16.660253218888787,
+      "steps_per_sec": 83.30126609444395,
+      "create": {
+        "p50_ms": 74.256,
+        "p95_ms": 92.091,
+        "p99_ms": 100.927
+      },
+      "queue": {
+        "p50_ms": 28053.856,
+        "p95_ms": 53211.198,
+        "p99_ms": 54302.154
+      },
+      "step_gap": {
+        "p50_ms": 70.384,
+        "p95_ms": 225.907,
+        "p99_ms": 332.86
+      },
+      "step_duration": {
+        "p50_ms": 23.709,
+        "p95_ms": 206.049,
+        "p99_ms": 244.122
+      },
+      "total": {
+        "p50_ms": 28687.105,
+        "p95_ms": 53867.629,
+        "p99_ms": 55119.758
+      },
+      "after_decision": null,
+      "task_wait": {
+        "p50_ms": -436.376,
+        "p95_ms": 111.012,
+        "p99_ms": 197.491
+      },
+      "poll": {
+        "p50_ms": 415.612,
+        "p95_ms": 1246.902,
+        "p99_ms": 1906.413
+      },
+      "tool_slots_full": 0,
+      "events_per_run": 24,
+      "journal_bytes_per_run": 5880.816,
+      "pg_max_connections": 13,
+      "pg_lock_wait_samples": 18
+    },
+    {
+      "scenario": "tools",
+      "workers": 4,
+      "runs": 200,
+      "completed": 200,
+      "failed": 0,
+      "steps": 1000,
+      "wall_seconds": 6.5181595,
+      "runs_per_sec": 30.683508128329784,
+      "steps_per_sec": 153.4175406416489,
+      "create": {
+        "p50_ms": 249.37,
+        "p95_ms": 370.757,
+        "p99_ms": 390.666
+      },
+      "queue": {
+        "p50_ms": 1764.465,
+        "p95_ms": 2831.407,
+        "p99_ms": 2861.141
+      },
+      "step_gap": {
+        "p50_ms": 112.202,
+        "p95_ms": 257.963,
+        "p99_ms": 349.901
+      },
+      "step_duration": {
+        "p50_ms": 48.477,
+        "p95_ms": 560.704,
+        "p99_ms": 689.07
+      },
+      "total": {
+        "p50_ms": 2933.29,
+        "p95_ms": 3818.098,
+        "p99_ms": 3911.447
+      },
+      "after_decision": null,
+      "task_wait": {
+        "p50_ms": 217.554,
+        "p95_ms": 511.961,
+        "p99_ms": 562.773
+      },
+      "poll": {
+        "p50_ms": 113.039,
+        "p95_ms": 945.093,
+        "p99_ms": 1128.438
+      },
+      "tool_slots_full": 0.025423728813559324,
+      "events_per_run": 24,
+      "journal_bytes_per_run": 5881.275,
+      "pg_max_connections": 28,
+      "pg_lock_wait_samples": 4
+    },
+    {
+      "scenario": "tools",
+      "workers": 4,
+      "runs": 1000,
+      "completed": 1000,
+      "failed": 0,
+      "steps": 5000,
+      "wall_seconds": 30.6796604,
+      "runs_per_sec": 32.59488491600122,
+      "steps_per_sec": 162.97442458000612,
+      "create": {
+        "p50_ms": 250.095,
+        "p95_ms": 458.344,
+        "p99_ms": 568.501
+      },
+      "queue": {
+        "p50_ms": 6910.337,
+        "p95_ms": 11538.08,
+        "p99_ms": 12245.644
+      },
+      "step_gap": {
+        "p50_ms": 133.678,
+        "p95_ms": 276.47,
+        "p99_ms": 389.63
+      },
+      "step_duration": {
+        "p50_ms": 48.595,
+        "p95_ms": 529.748,
+        "p99_ms": 850.903
+      },
+      "total": {
+        "p50_ms": 8227.159,
+        "p95_ms": 12739.008,
+        "p99_ms": 12926.577
+      },
+      "after_decision": null,
+      "task_wait": {
+        "p50_ms": 28.497,
+        "p95_ms": 510.957,
+        "p99_ms": 567.617
+      },
+      "poll": {
+        "p50_ms": 216.76,
+        "p95_ms": 565.915,
+        "p99_ms": 871.926
+      },
+      "tool_slots_full": 0.006779661016949152,
+      "events_per_run": 24,
+      "journal_bytes_per_run": 5881.671,
+      "pg_max_connections": 28,
+      "pg_lock_wait_samples": 36
+    },
+    {
+      "scenario": "tools",
+      "workers": 16,
+      "runs": 200,
+      "completed": 200,
+      "failed": 0,
+      "steps": 1000,
+      "wall_seconds": 31.5035687,
+      "runs_per_sec": 6.348487116000925,
+      "steps_per_sec": 31.742435580004624,
+      "create": {
+        "p50_ms": 467.654,
+        "p95_ms": 752.327,
+        "p99_ms": 794.68
+      },
+      "queue": {
+        "p50_ms": 75.229,
+        "p95_ms": 124.515,
+        "p99_ms": 138.961
+      },
+      "step_gap": {
+        "p50_ms": 119.373,
+        "p95_ms": 195.234,
+        "p99_ms": 289.688
+      },
+      "step_duration": {
+        "p50_ms": 54.261,
+        "p95_ms": 1966.294,
+        "p99_ms": 2128.483
+      },
+      "total": {
+        "p50_ms": 3861.272,
+        "p95_ms": 4593.904,
+        "p99_ms": 30701.752
+      },
+      "after_decision": null,
+      "task_wait": {
+        "p50_ms": 851.632,
+        "p95_ms": 1572.432,
+        "p99_ms": 1717.928
+      },
+      "poll": {
+        "p50_ms": 437.395,
+        "p95_ms": 1445.956,
+        "p99_ms": 3275.767
+      },
+      "tool_slots_full": 0.11428571428571428,
+      "events_per_run": 24,
+      "journal_bytes_per_run": 5881.53,
+      "pg_max_connections": 87,
+      "pg_lock_wait_samples": 11
+    },
+    {
+      "scenario": "tools",
+      "workers": 16,
+      "runs": 1000,
+      "completed": 1000,
+      "failed": 0,
+      "steps": 5000,
+      "wall_seconds": 66.1960473,
+      "runs_per_sec": 15.106642175597091,
+      "steps_per_sec": 75.53321087798545,
+      "create": {
+        "p50_ms": 472.968,
+        "p95_ms": 707.337,
+        "p99_ms": 790.197
+      },
+      "queue": {
+        "p50_ms": 64.973,
+        "p95_ms": 101.644,
+        "p99_ms": 124.942
+      },
+      "step_gap": {
+        "p50_ms": 113.06,
+        "p95_ms": 184.27,
+        "p99_ms": 243.602
+      },
+      "step_duration": {
+        "p50_ms": 50.945,
+        "p95_ms": 6815.348,
+        "p99_ms": 7327.523
+      },
+      "total": {
+        "p50_ms": 10100.268,
+        "p95_ms": 13548.41,
+        "p99_ms": 13739.919
+      },
+      "after_decision": null,
+      "task_wait": {
+        "p50_ms": 4526.826,
+        "p95_ms": 7052.857,
+        "p99_ms": 7356.299
+      },
+      "poll": {
+        "p50_ms": 437.863,
+        "p95_ms": 692.26,
+        "p99_ms": 846.956
+      },
+      "tool_slots_full": 0.12607449856733524,
+      "events_per_run": 24.004,
+      "journal_bytes_per_run": 5882.463,
+      "pg_max_connections": 88,
+      "pg_lock_wait_samples": 37
+    },
+    {
+      "scenario": "approval",
+      "workers": 1,
+      "runs": 200,
+      "completed": 200,
+      "failed": 0,
+      "steps": 600,
+      "wall_seconds": 10.323255,
+      "runs_per_sec": 19.37373435026065,
+      "steps_per_sec": 58.12120305078195,
+      "create": {
+        "p50_ms": 114.419,
+        "p95_ms": 258.05,
+        "p99_ms": 272.373
+      },
+      "queue": {
+        "p50_ms": 3365.333,
+        "p95_ms": 6979.139,
+        "p99_ms": 7302.181
+      },
+      "step_gap": {
+        "p50_ms": 125.815,
+        "p95_ms": 235.306,
+        "p99_ms": 657.566
+      },
+      "step_duration": {
+        "p50_ms": 18.216,
+        "p95_ms": 166.599,
+        "p99_ms": 247.603
+      },
+      "total": {
+        "p50_ms": 3912.923,
+        "p95_ms": 7314.332,
+        "p99_ms": 7805.317
+      },
+      "after_decision": {
+        "p50_ms": 287.563,
+        "p95_ms": 562.496,
+        "p99_ms": 767.888
+      },
+      "task_wait": {
+        "p50_ms": 177.374,
+        "p95_ms": 394.642,
+        "p99_ms": 438.071
+      },
+      "poll": {
+        "p50_ms": 224.467,
+        "p95_ms": 1236.9,
+        "p99_ms": 1639.238
+      },
+      "tool_slots_full": 0,
+      "events_per_run": 20,
+      "journal_bytes_per_run": 4608.57,
+      "pg_max_connections": 13,
+      "pg_lock_wait_samples": 2
+    },
+    {
+      "scenario": "approval",
+      "workers": 1,
+      "runs": 1000,
+      "completed": 1000,
+      "failed": 0,
+      "steps": 3000,
+      "wall_seconds": 47.9463359,
+      "runs_per_sec": 20.85665111272872,
+      "steps_per_sec": 62.56995333818616,
+      "create": {
+        "p50_ms": 81.506,
+        "p95_ms": 103.716,
+        "p99_ms": 122.324
+      },
+      "queue": {
+        "p50_ms": 21550.154,
+        "p95_ms": 40866.88,
+        "p99_ms": 42617.951
+      },
+      "step_gap": {
+        "p50_ms": 126.413,
+        "p95_ms": 235.214,
+        "p99_ms": 354.921
+      },
+      "step_duration": {
+        "p50_ms": 18.723,
+        "p95_ms": 147.083,
+        "p99_ms": 231.17
+      },
+      "total": {
+        "p50_ms": 22029.551,
+        "p95_ms": 41291.592,
+        "p99_ms": 43056.985
+      },
+      "after_decision": {
+        "p50_ms": 293.364,
+        "p95_ms": 459.467,
+        "p99_ms": 529.143
+      },
+      "task_wait": {
+        "p50_ms": 561.928,
+        "p95_ms": 1146.528,
+        "p99_ms": 1242.62
+      },
+      "poll": {
+        "p50_ms": 218.383,
+        "p95_ms": 1035.764,
+        "p99_ms": 1545.694
+      },
+      "tool_slots_full": 0,
+      "events_per_run": 20,
+      "journal_bytes_per_run": 4608.855,
+      "pg_max_connections": 14,
+      "pg_lock_wait_samples": 10
+    },
+    {
+      "scenario": "approval",
+      "workers": 4,
+      "runs": 200,
+      "completed": 200,
+      "failed": 0,
+      "steps": 600,
+      "wall_seconds": 5.3780637,
+      "runs_per_sec": 37.18810545140995,
+      "steps_per_sec": 111.56431635422986,
+      "create": {
+        "p50_ms": 203.616,
+        "p95_ms": 622.111,
+        "p99_ms": 648.282
+      },
+      "queue": {
+        "p50_ms": 189.826,
+        "p95_ms": 1266.416,
+        "p99_ms": 1552.555
+      },
+      "step_gap": {
+        "p50_ms": 163.593,
+        "p95_ms": 1213.283,
+        "p99_ms": 1319.767
+      },
+      "step_duration": {
+        "p50_ms": 38.576,
+        "p95_ms": 697.571,
+        "p99_ms": 797.722
+      },
+      "total": {
+        "p50_ms": 1869.876,
+        "p95_ms": 2371.316,
+        "p99_ms": 2614.993
+      },
+      "after_decision": {
+        "p50_ms": 852.274,
+        "p95_ms": 1193.988,
+        "p99_ms": 1292.054
+      },
+      "task_wait": {
+        "p50_ms": 214.684,
+        "p95_ms": 450.434,
+        "p99_ms": 521.257
+      },
+      "poll": {
+        "p50_ms": 368.891,
+        "p95_ms": 1110.793,
+        "p99_ms": 1898.922
+      },
+      "tool_slots_full": 0.0625,
+      "events_per_run": 20,
+      "journal_bytes_per_run": 4609.155,
+      "pg_max_connections": 28,
+      "pg_lock_wait_samples": 9
+    },
+    {
+      "scenario": "approval",
+      "workers": 4,
+      "runs": 1000,
+      "completed": 1000,
+      "failed": 0,
+      "steps": 3000,
+      "wall_seconds": 25.3877131,
+      "runs_per_sec": 39.389132690332794,
+      "steps_per_sec": 118.16739807099837,
+      "create": {
+        "p50_ms": 316.787,
+        "p95_ms": 609.647,
+        "p99_ms": 832.989
+      },
+      "queue": {
+        "p50_ms": 657.402,
+        "p95_ms": 964.218,
+        "p99_ms": 1253.897
+      },
+      "step_gap": {
+        "p50_ms": 271.442,
+        "p95_ms": 1314.826,
+        "p99_ms": 1625.343
+      },
+      "step_duration": {
+        "p50_ms": 37.877,
+        "p95_ms": 731.737,
+        "p99_ms": 856.571
+      },
+      "total": {
+        "p50_ms": 2524.666,
+        "p95_ms": 3185.179,
+        "p99_ms": 3340.392
+      },
+      "after_decision": {
+        "p50_ms": 872.378,
+        "p95_ms": 1259.392,
+        "p99_ms": 1622.721
+      },
+      "task_wait": {
+        "p50_ms": -542.448,
+        "p95_ms": -36.932,
+        "p99_ms": 306.734
+      },
+      "poll": {
+        "p50_ms": 494.298,
+        "p95_ms": 1017.518,
+        "p99_ms": 1624.33
+      },
+      "tool_slots_full": 0.0427807486631016,
+      "events_per_run": 20,
+      "journal_bytes_per_run": 4608.975,
+      "pg_max_connections": 28,
+      "pg_lock_wait_samples": 23
+    },
+    {
+      "scenario": "approval",
+      "workers": 16,
+      "runs": 200,
+      "completed": 200,
+      "failed": 0,
+      "steps": 600,
+      "wall_seconds": 7.055791,
+      "runs_per_sec": 28.345510800986027,
+      "steps_per_sec": 85.03653240295807,
+      "create": {
+        "p50_ms": 311.609,
+        "p95_ms": 897.503,
+        "p99_ms": 943.106
+      },
+      "queue": {
+        "p50_ms": 64.552,
+        "p95_ms": 113.042,
+        "p99_ms": 155.915
+      },
+      "step_gap": {
+        "p50_ms": 378.648,
+        "p95_ms": 2070.974,
+        "p99_ms": 2333.644
+      },
+      "step_duration": {
+        "p50_ms": 45.146,
+        "p95_ms": 1040.855,
+        "p99_ms": 1479.184
+      },
+      "total": {
+        "p50_ms": 2600.459,
+        "p95_ms": 3663.012,
+        "p99_ms": 3807.662
+      },
+      "after_decision": {
+        "p50_ms": 1101.463,
+        "p95_ms": 1541.225,
+        "p99_ms": 1853.414
+      },
+      "task_wait": {
+        "p50_ms": 461.277,
+        "p95_ms": 684.934,
+        "p99_ms": 938.934
+      },
+      "poll": {
+        "p50_ms": 836.183,
+        "p95_ms": 1599.218,
+        "p99_ms": 1617.317
+      },
+      "tool_slots_full": 0.08823529411764706,
+      "events_per_run": 20,
+      "journal_bytes_per_run": 4608.675,
+      "pg_max_connections": 87,
+      "pg_lock_wait_samples": 5
+    },
+    {
+      "scenario": "approval",
+      "workers": 16,
+      "runs": 1000,
+      "completed": 1000,
+      "failed": 0,
+      "steps": 3000,
+      "wall_seconds": 36.6732141,
+      "runs_per_sec": 27.267858150453193,
+      "steps_per_sec": 81.80357445135958,
+      "create": {
+        "p50_ms": 544.909,
+        "p95_ms": 1052.074,
+        "p99_ms": 1413.442
+      },
+      "queue": {
+        "p50_ms": 60.702,
+        "p95_ms": 115.692,
+        "p99_ms": 149.483
+      },
+      "step_gap": {
+        "p50_ms": 275.564,
+        "p95_ms": 2247.537,
+        "p99_ms": 2759.244
+      },
+      "step_duration": {
+        "p50_ms": 45.034,
+        "p95_ms": 1113.445,
+        "p99_ms": 1508.132
+      },
+      "total": {
+        "p50_ms": 2793.884,
+        "p95_ms": 4187.29,
+        "p99_ms": 4602.117
+      },
+      "after_decision": {
+        "p50_ms": 1012.303,
+        "p95_ms": 1791.412,
+        "p99_ms": 2419.188
+      },
+      "task_wait": {
+        "p50_ms": 447.981,
+        "p95_ms": 1029.888,
+        "p99_ms": 1128.048
+      },
+      "poll": {
+        "p50_ms": 971.339,
+        "p95_ms": 1868.732,
+        "p99_ms": 2023.221
+      },
+      "tool_slots_full": 0.019230769230769232,
+      "events_per_run": 20,
+      "journal_bytes_per_run": 4608.759,
+      "pg_max_connections": 89,
+      "pg_lock_wait_samples": 32
+    },
+    {
+      "scenario": "idle",
+      "workers": 1,
+      "runs": 20,
+      "completed": 20,
+      "failed": 0,
+      "steps": 20,
+      "wall_seconds": 30.4592878,
+      "runs_per_sec": 0.6566141707357978,
+      "steps_per_sec": 0.6566141707357978,
+      "create": {
+        "p50_ms": 19.843,
+        "p95_ms": 38.717,
+        "p99_ms": 38.717
+      },
+      "queue": {
+        "p50_ms": 24.51,
+        "p95_ms": 49.769,
+        "p99_ms": 49.769
+      },
+      "step_gap": {
+        "p50_ms": 0,
+        "p95_ms": 0,
+        "p99_ms": 0
+      },
+      "step_duration": {
+        "p50_ms": 11.53,
+        "p95_ms": 13.934,
+        "p99_ms": 13.934
+      },
+      "total": {
+        "p50_ms": 79.196,
+        "p95_ms": 144.473,
+        "p99_ms": 144.473
+      },
+      "after_decision": null,
+      "task_wait": null,
+      "poll": null,
+      "tool_slots_full": 0,
+      "events_per_run": 6,
+      "journal_bytes_per_run": 1347.85,
+      "pg_max_connections": 8,
+      "pg_lock_wait_samples": 0
+    }
+  ]
+}

@@ -152,6 +152,8 @@ type result struct {
 	TaskWait      *dist   `json:"task_wait"`       // tool task created → handed to a tool worker
 	Poll          *dist   `json:"poll"`            // a poll that returned a task, client side
 	SlotsFull     float64 `json:"tool_slots_full"` // share of polls that waited for a free slot first
+	Stalled       int     `json:"stalled_runs"`    // runs that sat > 5 s between RUN_STARTED and their next event
+	Logs          string  `json:"logs,omitempty"`  // this case's process logs, when it had stalled runs
 	EventsPerRun  float64 `json:"events_per_run"`
 	BytesPerRun   float64 `json:"journal_bytes_per_run"`
 	MaxConns      int     `json:"pg_max_connections"`
@@ -399,6 +401,15 @@ func (c *bcase) measure(ctx context.Context, wall time.Duration, creates []float
 			WHERE a.tenant_id = $1 AND a.decided_at IS NOT NULL AND r.completed_at IS NOT NULL`))
 		r.AfterDecision = &d
 	}
+	// A worker holds a run from RUN_STARTED until its next event; nothing in
+	// these scenarios should take seconds there. Seen once at 16 workers.
+	must(c.st.Pool.QueryRow(ctx, `SELECT COUNT(DISTINCT run_id) FROM (
+			SELECT run_id, event_type, created_at - LAG(created_at) OVER w AS gap, LAG(event_type) OVER w AS prev
+			FROM run_events WHERE tenant_id = $1 WINDOW w AS (PARTITION BY run_id ORDER BY sequence)) e
+		WHERE prev = 'RUN_STARTED' AND gap > INTERVAL '5 seconds'`, c.tenant).Scan(&r.Stalled))
+	if r.Stalled > 0 {
+		r.Logs = filepath.Join(c.opts.logDir, c.tag+"-*.log")
+	}
 	var events, bytes float64
 	must(c.st.Pool.QueryRow(ctx, `SELECT COUNT(*)::float8, COALESCE(SUM(pg_column_size(e.*)), 0)::float8 FROM run_events e WHERE tenant_id = $1`, c.tenant).Scan(&events, &bytes))
 	if n := float64(r.Completed + r.Failed); n > 0 {
@@ -616,6 +627,9 @@ func report(e envInfo, rs []result) {
 		fmt.Printf("%-9s %3d %5d  %8.1f %8.1f  %-17s %-17s %-17s %-17s  %6.1f %7.0f %5d %5d\n",
 			r.Scenario, r.Workers, r.Runs, r.RunsPerSec, r.StepsPerSec, pp(r.Queue), pp(r.StepGap), pp(r.StepDuration), pp(r.Total),
 			r.EventsPerRun, r.BytesPerRun, r.MaxConns, r.LockWaits)
+		if r.Stalled > 0 {
+			fmt.Printf("          ! %d runs sat > 5 s after RUN_STARTED; logs: %s\n", r.Stalled, r.Logs)
+		}
 		if r.Failed > 0 {
 			fmt.Printf("          ! %d runs failed\n", r.Failed)
 		}

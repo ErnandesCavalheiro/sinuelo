@@ -1,0 +1,8 @@
+version: "2"
+
+linters:
+  exclusions:
+    # Unchecked errors from Close, Flush, Fprint* and similar: the usual
+    # idiom in Go, and checking them adds noise without catching bugs.
+    presets:
+      - std-error-handling

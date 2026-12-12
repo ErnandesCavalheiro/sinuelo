@@ -49,12 +49,12 @@ func (m *fakeModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		m.count("overloaded")
 		w.Header().Set("retry-after", "1")
 		w.WriteHeader(529)
-		io.WriteString(w, `{"type":"error","error":{"type":"overloaded_error","message":"chaos"}}`)
+		_, _ = io.WriteString(w, `{"type":"error","error":{"type":"overloaded_error","message":"chaos"}}`)
 		return
 	case roll < m.faultRate:
 		m.count("rate_limited")
 		w.WriteHeader(429)
-		io.WriteString(w, `{"type":"error","error":{"type":"rate_limit_error","message":"chaos"}}`)
+		_, _ = io.WriteString(w, `{"type":"error","error":{"type":"rate_limit_error","message":"chaos"}}`)
 		return
 	}
 
@@ -92,7 +92,7 @@ func (m *fakeModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		"usage": map[string]int{"input_tokens": 200 + 50*done, "output_tokens": 20},
 	})
 	w.Header().Set("Content-Type", "application/json")
-	w.Write(body)
+	_, _ = w.Write(body)
 }
 
 func textOf(raw json.RawMessage) string {
@@ -206,5 +206,5 @@ func (e *effects) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	e.count("ok")
 	w.Header().Set("Content-Type", "application/json")
-	w.Write(out)
+	_, _ = w.Write(out)
 }

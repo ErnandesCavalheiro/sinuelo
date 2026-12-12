@@ -188,7 +188,7 @@ func TestInvalidJournals(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			j := newJournal(t)
 			build(j)
-			j.mustFail()
+			_ = j.mustFail()
 		})
 	}
 }
@@ -196,7 +196,7 @@ func TestInvalidJournals(t *testing.T) {
 func TestSequenceGapRejected(t *testing.T) {
 	j := newJournal(t).add(RunStarted, RunStartedPayload{})
 	j.evs[1].Sequence = 3
-	j.mustFail()
+	_ = j.mustFail()
 }
 
 func TestDirtyTracking(t *testing.T) {

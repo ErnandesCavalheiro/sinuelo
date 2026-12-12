@@ -287,7 +287,7 @@ func (h *harness) start(name string) {
 		return
 	}
 	p := &proc{cmd: cmd, done: make(chan struct{})}
-	go func() { cmd.Wait(); f.Close(); close(p.done) }()
+	go func() { _ = cmd.Wait(); f.Close(); close(p.done) }()
 	h.procs[name] = p
 }
 
@@ -461,7 +461,7 @@ func allTerminal(ctx context.Context, st *store.Store, tenantID uuid.UUID) bool 
 func serve(h http.Handler) string {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	must(err)
-	go http.Serve(ln, h)
+	go func() { _ = http.Serve(ln, h) }()
 	return "http://" + ln.Addr().String()
 }
 

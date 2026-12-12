@@ -150,7 +150,7 @@ func (r *Registry) Write(w io.Writer) {
 			fmt.Fprintf(&b, "%s_count%s %d\n", f.name, wrap(s.labels), s.count)
 		}
 	}
-	io.WriteString(w, b.String())
+	_, _ = io.WriteString(w, b.String())
 }
 
 func renderLabels(kv []string) string {

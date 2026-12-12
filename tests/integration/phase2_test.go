@@ -420,3 +420,30 @@ func TestWorkersEndpoint(t *testing.T) {
 		return false
 	})
 }
+
+// A run that goes back to the queue (here released; a tool, an approval or a
+// sleep end the same way) is claimed before runs created after it.
+func TestRequeuedRunKeepsItsPlace(t *testing.T) {
+	drainQueue(t)
+	e := newEnv(t)
+	ctx := context.Background()
+	agent := e.fakeAgent(1, 0)
+	older, _ := e.createRun(agent, "")
+	_, _ = st.Pool.Exec(ctx, `UPDATE runs SET available_at = NOW() WHERE id = $1`, older.ID)
+	l, err := st.ClaimRun(ctx, "w", time.Minute)
+	if err != nil || l == nil || l.RunID != older.ID {
+		t.Fatalf("first claim: %+v %v", l, err)
+	}
+	newer, _ := e.createRun(agent, "")
+	_, _ = st.Pool.Exec(ctx, `UPDATE runs SET available_at = NOW() WHERE id = $1`, newer.ID)
+	if err := st.ReleaseRun(ctx, l, "test"); err != nil { // older is claimable again, later than newer
+		t.Fatal(err)
+	}
+	next, err := st.ClaimRun(ctx, "w", time.Minute)
+	if err != nil || next == nil {
+		t.Fatalf("second claim: %+v %v", next, err)
+	}
+	if next.RunID != older.ID {
+		t.Fatalf("claimed the newer run %s before the requeued older run %s", next.RunID, older.ID)
+	}
+}

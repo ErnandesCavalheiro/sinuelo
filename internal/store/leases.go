@@ -22,7 +22,10 @@ type Lease struct {
 	ExpiresAt time.Time
 }
 
-// ClaimRun atomically picks the oldest claimable run, takes a lease on it with
+// ClaimRun atomically picks the oldest claimable run (by creation, not by
+// when it became claimable: a run resuming after a tool, an approval or a
+// sleep keeps its place ahead of runs created since, so work in progress
+// finishes before new work starts), takes a lease on it with
 // a fresh fencing token and appends RUN_STARTED. Returns nil when idle.
 func (s *Store) ClaimRun(ctx context.Context, workerID string, leaseFor time.Duration) (*Lease, error) {
 	var lease *Lease
@@ -31,7 +34,7 @@ func (s *Store) ClaimRun(ctx context.Context, workerID string, leaseFor time.Dur
 		err := tx.QueryRow(ctx, `
 			SELECT id, tenant_id FROM runs
 			WHERE status = 'PENDING' AND available_at <= NOW()
-			ORDER BY available_at, id
+			ORDER BY created_at, id
 			FOR UPDATE SKIP LOCKED
 			LIMIT 1`).Scan(&runID, &tenantID)
 		if errors.Is(err, pgx.ErrNoRows) {

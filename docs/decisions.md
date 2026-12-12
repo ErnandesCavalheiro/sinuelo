@@ -217,6 +217,10 @@ The spec's endpoints, plus these:
 - **`end`** completes after the current reply, or at once if the agent is waiting. Ending is an event, not a status, so an in-flight reply is never lost.
 - **Not yet:** token streaming (a reply arrives whole) and a cap on conversation length (limits still apply: `max_steps` counts every model call of the conversation).
 
+## Claim order
+
+- **Runs are claimed by `created_at`, not by `available_at`.** `available_at` only says *when* a run may be claimed (backoff, sleeps); among claimable runs the oldest goes first. A run resuming after a tool, an approval or a sleep used to get `available_at = NOW()` and wait behind every run created since; under load that put ~300 ms of queueing between a tool's result and the next model call. Measured in `docs/benchmark.md` (finding 2).
+
 ## Open questions (to decide during testing)
 
 - The default policy for an uncertain LLM call (repeat vs. suspend).

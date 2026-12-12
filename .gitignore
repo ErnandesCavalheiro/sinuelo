@@ -6,3 +6,7 @@ bin/
 __pycache__/
 *.pyc
 .pytest_cache/
+
+.sinuelo/
+node_modules/
+sdk/typescript/dist/

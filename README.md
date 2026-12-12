@@ -1,5 +1,7 @@
 # Sinuelo
 
+[![CI](https://github.com/ErnandesCavalheiro/sinuelo/actions/workflows/ci.yml/badge.svg)](https://github.com/ErnandesCavalheiro/sinuelo/actions/workflows/ci.yml) [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
 A durable runtime for AI agents: persistent, recoverable and observable runs, with a Go core, PostgreSQL as the source of truth, and Python and TypeScript SDKs.
 
 > Agents decide what to do. The runtime controls how execution happens, persists progress, and guarantees recoverability within its defined execution boundaries.
@@ -290,3 +292,11 @@ Report from the last run: [`docs/chaos-report.md`](docs/chaos-report.md). The sa
 | `examples` | runnable examples, most without a model key |
 | `site` | static landing page |
 | `migrations` | SQL embedded in the binary |
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). To report a vulnerability, see [SECURITY.md](SECURITY.md).
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).

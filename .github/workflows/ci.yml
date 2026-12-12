@@ -27,8 +27,8 @@ jobs:
           --health-timeout 3s
           --health-retries 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
       - run: go vet ./...
@@ -36,18 +36,23 @@ jobs:
       - run: go test -race ./internal/...
       - name: Integration tests
         env:
-          SINUELO_TEST_DATABASE_URL: postgres://sinuelo:sinuelo@localhost:55432/sinuelo_test?sslmode=disable
-        run: go test -count=1 ./tests/integration/...
+          # pgx defaults to max(4, CPUs) connections: 4 on a CI runner, too few
+          # for the tests that run several workers on one shared pool.
+          SINUELO_TEST_DATABASE_URL: postgres://sinuelo:sinuelo@localhost:55432/sinuelo_test?sslmode=disable&pool_max_conns=40
+        run: go test -count=1 -timeout 15m ./tests/integration/...
 
   lint:
     name: golangci-lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - uses: golangci/golangci-lint-action@v6
+      # v2 of golangci-lint: v1 is built with Go 1.24 and refuses a go 1.27 module.
+      - uses: golangci/golangci-lint-action@v8
+        with:
+          version: latest
 
   python-sdk:
     name: Python SDK
@@ -56,8 +61,8 @@ jobs:
       run:
         working-directory: sdk/python
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
@@ -70,8 +75,8 @@ jobs:
       run:
         working-directory: sdk/typescript
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm

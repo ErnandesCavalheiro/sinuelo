@@ -57,6 +57,7 @@ type options struct {
 	timeout            time.Duration
 	poolMax            int
 	batch              bool
+	logLevel           string
 }
 
 func main() {
@@ -79,6 +80,7 @@ func main() {
 	flag.IntVar(&o.creators, "creators", 16, "concurrent clients creating runs")
 	flag.IntVar(&o.toolWorkers, "toolworkers", 4, "SDK-style tool workers (in this process) for tools/approval")
 	flag.IntVar(&o.poolMax, "pool-max-conns", 0, "SINUELO_DB_MAX_CONNS for each server/worker process; 0 = default (max(4, CPUs))")
+	flag.StringVar(&o.logLevel, "log-level", "warn", "SINUELO_LOG_LEVEL for server and workers; logs go to -logs, one file per case and process")
 	flag.BoolVar(&o.batch, "batch", true, "tool workers fetch a task for every free slot per poll (max_tasks), as the SDKs do")
 	flag.DurationVar(&o.timeout, "timeout", 10*time.Minute, "max time for one case to finish")
 	flag.Parse()
@@ -150,6 +152,8 @@ type result struct {
 	TaskWait      *dist   `json:"task_wait"`       // tool task created → handed to a tool worker
 	Poll          *dist   `json:"poll"`            // a poll that returned a task, client side
 	SlotsFull     float64 `json:"tool_slots_full"` // share of polls that waited for a free slot first
+	Stalled       int     `json:"stalled_runs"`    // runs that sat > 5 s between RUN_STARTED and their next event
+	Logs          string  `json:"logs,omitempty"`  // this case's process logs, when it had stalled runs
 	EventsPerRun  float64 `json:"events_per_run"`
 	BytesPerRun   float64 `json:"journal_bytes_per_run"`
 	MaxConns      int     `json:"pg_max_connections"`
@@ -160,7 +164,8 @@ func (r result) key() string { return fmt.Sprintf("%s/w%d/r%d", r.Scenario, r.Wo
 
 func runCase(ctx context.Context, st *store.Store, o options, scenario string, workers, runs int) result {
 	log.Printf("case %s: %d workers, %d runs", scenario, workers, runs)
-	c := &bcase{opts: o, st: st, scenario: scenario, received: map[string]time.Time{}}
+	c := &bcase{opts: o, st: st, scenario: scenario, received: map[string]time.Time{},
+		tag: fmt.Sprintf("%s-w%d-r%d", scenario, workers, runs)}
 	c.tenant, c.key = createTenant(o, "bench-"+scenario+"-"+time.Now().Format("150405.000"))
 	c.api = "http://127.0.0.1:" + freePort()
 	cleanup = c.stopAll
@@ -212,6 +217,7 @@ type bcase struct {
 	slotWaits int
 	pollCount int
 	scenario  string
+	tag       string // names this case's log files
 	tenant    uuid.UUID
 	key, api  string
 	mu        sync.Mutex
@@ -224,7 +230,7 @@ func (c *bcase) start(name string) {
 		"SINUELO_DB_MAX_CONNS="+c.opts.poolEnv(),
 		"SINUELO_HTTP_ADDR="+strings.TrimPrefix(c.api, "http://"),
 		"SINUELO_WORKER_ID="+name+"-"+uuid.NewString()[:6],
-		"SINUELO_LOG_FORMAT=json", "SINUELO_LOG_LEVEL=warn",
+		"SINUELO_LOG_FORMAT=json", "SINUELO_LOG_LEVEL="+c.opts.logLevel,
 		"SINUELO_UI=off",
 	)
 	var cmd *exec.Cmd
@@ -234,7 +240,7 @@ func (c *bcase) start(name string) {
 		cmd = exec.Command(c.opts.bin, "worker")
 	}
 	cmd.Env = env
-	f, err := os.Create(filepath.Join(c.opts.logDir, c.scenario+"-"+name+".log"))
+	f, err := os.Create(filepath.Join(c.opts.logDir, c.tag+"-"+name+".log"))
 	must(err)
 	cmd.Stdout, cmd.Stderr = f, f
 	must(cmd.Start())
@@ -394,6 +400,15 @@ func (c *bcase) measure(ctx context.Context, wall time.Duration, creates []float
 		d := percentiles(q(`SELECT EXTRACT(EPOCH FROM r.completed_at - a.decided_at) * 1000 FROM approvals a JOIN runs r ON r.id = a.run_id
 			WHERE a.tenant_id = $1 AND a.decided_at IS NOT NULL AND r.completed_at IS NOT NULL`))
 		r.AfterDecision = &d
+	}
+	// A worker holds a run from RUN_STARTED until its next event; nothing in
+	// these scenarios should take seconds there. Seen once at 16 workers.
+	must(c.st.Pool.QueryRow(ctx, `SELECT COUNT(DISTINCT run_id) FROM (
+			SELECT run_id, event_type, created_at - LAG(created_at) OVER w AS gap, LAG(event_type) OVER w AS prev
+			FROM run_events WHERE tenant_id = $1 WINDOW w AS (PARTITION BY run_id ORDER BY sequence)) e
+		WHERE prev = 'RUN_STARTED' AND gap > INTERVAL '5 seconds'`, c.tenant).Scan(&r.Stalled))
+	if r.Stalled > 0 {
+		r.Logs = filepath.Join(c.opts.logDir, c.tag+"-*.log")
 	}
 	var events, bytes float64
 	must(c.st.Pool.QueryRow(ctx, `SELECT COUNT(*)::float8, COALESCE(SUM(pg_column_size(e.*)), 0)::float8 FROM run_events e WHERE tenant_id = $1`, c.tenant).Scan(&events, &bytes))
@@ -612,6 +627,9 @@ func report(e envInfo, rs []result) {
 		fmt.Printf("%-9s %3d %5d  %8.1f %8.1f  %-17s %-17s %-17s %-17s  %6.1f %7.0f %5d %5d\n",
 			r.Scenario, r.Workers, r.Runs, r.RunsPerSec, r.StepsPerSec, pp(r.Queue), pp(r.StepGap), pp(r.StepDuration), pp(r.Total),
 			r.EventsPerRun, r.BytesPerRun, r.MaxConns, r.LockWaits)
+		if r.Stalled > 0 {
+			fmt.Printf("          ! %d runs sat > 5 s after RUN_STARTED; logs: %s\n", r.Stalled, r.Logs)
+		}
 		if r.Failed > 0 {
 			fmt.Printf("          ! %d runs failed\n", r.Failed)
 		}

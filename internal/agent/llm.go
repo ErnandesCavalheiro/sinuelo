@@ -347,7 +347,7 @@ func (a *LLMAgent) runModel(ctx context.Context, state *events.RunState, step *e
 		return nil, nil, &StepError{Info: events.ErrorInfo{Code: "llm_error", Message: err.Error()}, FailRun: true}
 	}
 	if a.cfg.Pricing != nil {
-		resp.Usage.CostUSD = a.cfg.Pricing.Cost(resp.Usage.InputTokens, resp.Usage.OutputTokens)
+		resp.Usage.CostUSD = a.cfg.Pricing.Cost(resp.Usage)
 	}
 	out, err := json.Marshal(resp)
 	if err != nil {

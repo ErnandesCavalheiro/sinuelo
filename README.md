@@ -124,7 +124,7 @@ The worker reads `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`, and optionally `*_BASE_
 - Header values written as `env:NAME` are read from the worker's environment. Secrets never reach the journal.
 - Tools are **not idempotent by default**. If the outcome is unknown (timeout, 5xx), the step becomes `UNKNOWN` and the run is suspended for reconciliation instead of being retried blindly. `429`/`503` and refused connections are always retried.
 - A definite tool error (4xx) goes back to the model as a `tool_result` with an error, and the run continues.
-- The cost of each call comes from the price table in `internal/llm`, or from `"pricing": {"input_per_mtok", "output_per_mtok"}` in the configuration.
+- The cost of each call comes from the price table in `internal/llm`, or from `"pricing": {"input_per_mtok", "output_per_mtok"}` in the configuration (optionally with `"cache_read_per_mtok"` and `"cache_write_per_mtok"`). On Anthropic models the conversation is cached between steps, and cached tokens are priced as such.
 
 ## Python SDK
 
@@ -200,9 +200,9 @@ Complete examples are in [`examples/`](examples).
 
 It needs Node 20+ and has one dependency (Zod).
 
-The TypeScript package is prepared for versioned npm distribution as `sinuelo`. The package name is not yet published; no version or tag is available until the first reviewed release. Once released, install a pinned version with `npm install sinuelo@<version> zod`. In the meantime, build a local installable tarball with `cd sdk/typescript && npm ci && npm pack`; the CI workflow also installs this tarball in a clean Node consumer. It runs on Node.js services and workers, not Cloudflare Workers. Run output is arbitrary JSON; validate it in the consuming application before relying on its shape.
+The TypeScript SDK is published on npm as [`sinuelo@0.1.0`](https://www.npmjs.com/package/sinuelo). Install it with `npm install sinuelo@0.1.0 zod` (or `npm install sinuelo zod` to follow the latest release). The CI workflow packs the SDK and installs it in a clean Node consumer. It runs on Node.js services and workers, not Cloudflare Workers. Run output is arbitrary JSON; validate it in the consuming application before relying on its shape.
 
-The API contract for tenant credentials, idempotent run creation, the outbound Node tool worker protocol, and resumable SSE is documented in [`sdk/typescript/README.md`](sdk/typescript/README.md#saas-run-and-worker-contract). The release procedure and its npm trusted-publishing prerequisite are documented there too.
+The API contract for tenant credentials, idempotent run creation, the outbound Node tool worker protocol, and resumable SSE is documented in [`sdk/typescript/README.md`](sdk/typescript/README.md#saas-run-and-worker-contract). For a future release, bump the package version and lockfile, merge the change, then push a matching `sdk-typescript-v<version>` tag. The release workflow verifies the tag and publishes with provenance; npm trusted publishing must be configured for the repository and workflow.
 
 ```ts
 const getCustomer = tool({

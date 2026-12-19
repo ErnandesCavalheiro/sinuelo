@@ -150,7 +150,9 @@ type StepRefPayload struct {
 type Usage struct {
 	Provider          string  `json:"provider,omitempty"`
 	Model             string  `json:"model,omitempty"`
-	InputTokens       int     `json:"input_tokens,omitempty"`
+	InputTokens       int     `json:"input_tokens,omitempty"` // all of them, cached ones included
+	CacheReadTokens   int     `json:"cache_read_tokens,omitempty"`
+	CacheWriteTokens  int     `json:"cache_write_tokens,omitempty"`
 	OutputTokens      int     `json:"output_tokens,omitempty"`
 	CostUSD           float64 `json:"cost_usd,omitempty"`
 	LatencyMS         int64   `json:"latency_ms,omitempty"`

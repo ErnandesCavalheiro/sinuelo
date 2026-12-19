@@ -74,6 +74,17 @@ func (a *Anthropic) Complete(ctx context.Context, req Request) (*Response, error
 		}
 	}
 
+	// Every step resends the conversation, so cache it up to the newest message:
+	// the next step reads it at a fraction of the price. A single question
+	// without tools has no next step and would only pay for the write.
+	if n := len(params.Messages); n > 1 || (n == 1 && len(req.Tools) > 0) {
+		if last := params.Messages[n-1].OfUser; last != nil && len(last.Content) > 0 {
+			if cc := last.Content[len(last.Content)-1].GetCacheControl(); cc != nil {
+				*cc = anthropic.NewCacheControlEphemeralParam()
+			}
+		}
+	}
+
 	start := time.Now()
 	msg, err := a.client.Messages.New(ctx, params)
 	if err != nil {
@@ -96,8 +107,10 @@ func (a *Anthropic) Complete(ctx context.Context, req Request) (*Response, error
 			resp.ToolCalls = append(resp.ToolCalls, ToolCall{ID: b.ID, Name: b.Name, Input: b.Input})
 		}
 	}
-	in := int(msg.Usage.InputTokens + msg.Usage.CacheCreationInputTokens + msg.Usage.CacheReadInputTokens)
-	resp.Usage = usage("anthropic", req.Model, in, int(msg.Usage.OutputTokens), time.Since(start), msg.ID)
+	read, write := int(msg.Usage.CacheReadInputTokens), int(msg.Usage.CacheCreationInputTokens)
+	resp.Usage = usage("anthropic", req.Model, int(msg.Usage.InputTokens)+read+write, int(msg.Usage.OutputTokens), time.Since(start), msg.ID)
+	resp.Usage.CacheReadTokens, resp.Usage.CacheWriteTokens = read, write
+	resp.Usage.CostUSD = Prices[req.Model].Cost(resp.Usage)
 	return resp, nil
 }
 
@@ -121,8 +134,10 @@ func classifyAnthropic(err error) error {
 }
 
 func usage(provider, model string, in, out int, latency time.Duration, reqID string) events.Usage {
-	return events.Usage{
+	u := events.Usage{
 		Provider: provider, Model: model, InputTokens: in, OutputTokens: out,
-		CostUSD: Prices[model].Cost(in, out), LatencyMS: latency.Milliseconds(), ProviderRequestID: reqID,
+		LatencyMS: latency.Milliseconds(), ProviderRequestID: reqID,
 	}
+	u.CostUSD = Prices[model].Cost(u)
+	return u
 }

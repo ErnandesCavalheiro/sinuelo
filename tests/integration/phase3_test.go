@@ -179,7 +179,8 @@ func TestAnthropicAgentCallsToolAndAnswers(t *testing.T) {
 		steps["tool:1:toolu_1"].Status != domain.StepCompleted || steps["llm:2"].Status != domain.StepCompleted {
 		t.Fatalf("steps = %+v", steps)
 	}
-	want := llm.Prices["claude-opus-5-5"].Cost(100, 20) + llm.Prices["claude-opus-5-5"].Cost(150, 30)
+	want := llm.Prices["claude-opus-5-5"].Cost(events.Usage{InputTokens: 100, OutputTokens: 20}) +
+		llm.Prices["claude-opus-5-5"].Cost(events.Usage{InputTokens: 150, OutputTokens: 30})
 	if d := r.CostUSD - want; d > 1e-6 || d < -1e-6 {
 		t.Fatalf("cost = %v, want %v", r.CostUSD, want)
 	}

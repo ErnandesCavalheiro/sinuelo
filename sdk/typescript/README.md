@@ -7,14 +7,16 @@ Node 20+. One dependency: [Zod](https://zod.dev) (v4), for tool inputs.
 ## Quickstart
 
 ```sh
-npm install sinuelo zod
+npm install sinuelo@0.1.0 zod
 ```
 
-The package requires Node.js 20 or newer. Install and run the Sinuelo server separately; start a local server with `docker compose up -d && sinuelo dev` from the Sinuelo repository root. The SDK uses Node APIs (`node:fs`, `node:os`, `node:crypto`, `process`) and is intended for Node.js applications and tool workers, not Cloudflare Workers or other edge runtimes. `serve()` is an outbound long-polling worker and does not open a port.
+The SDK is published as [`sinuelo@0.1.0`](https://www.npmjs.com/package/sinuelo). Use `npm install sinuelo zod` if you want npm to select the latest published version. The package requires Node.js 20 or newer. Install and run the Sinuelo server separately; start a local server with `docker compose up -d && sinuelo dev` from the Sinuelo repository root. The SDK uses Node APIs (`node:fs`, `node:os`, `node:crypto`, `process`) and is intended for Node.js applications and tool workers, not Cloudflare Workers or other edge runtimes. `serve()` is an outbound long-polling worker and does not open a port.
 
-Before the first npm release, install a versioned package from a GitHub release artifact or a locally built tarball. From a Sinuelo checkout, run `npm ci && npm pack` in `sdk/typescript`, then install the generated `.tgz` in the consumer project. After the first public release, use `npm install sinuelo@<version> zod`. Do not use a floating Git branch as a production dependency.
+## Releasing a new SDK version
 
-The first public release requires an npm account to publish the currently unclaimed `sinuelo` name once from an authenticated maintainer session; npm only lets maintainers configure trusted publishing after the package exists. Then configure the npm trusted publisher for this repository and `release-typescript-sdk.yml`. For subsequent releases, bump `version` and `package-lock.json`, merge the change, then create and push `sdk-typescript-v<version>` at that commit; the workflow verifies the match and publishes with provenance using GitHub OIDC. It runs on Node 24 with npm 11.9, which meets npm's current trusted-publishing requirements. This repository had no tags before the first release.
+From `sdk/typescript`, run `npm ci`, `npm run typecheck`, `npm test`, and `npm pack` to verify the package locally. The repository CI also installs the packed tarball in an isolated Node consumer and imports the public entry point.
+
+For a release, bump `version` in `package.json` and `package-lock.json`, merge the change, then push a matching `sdk-typescript-v<version>` tag at that commit. The release workflow verifies the tag/version match, runs typecheck/tests/build, and publishes with provenance through GitHub Actions OIDC. Configure npm trusted publishing for this repository and workflow before pushing the release tag. Do not publish manually or use a floating Git branch as a production dependency.
 
 ```ts
 import { Agent, Sinuelo, tool } from "sinuelo";

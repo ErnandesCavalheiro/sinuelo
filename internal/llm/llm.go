@@ -155,28 +155,40 @@ func ParseRetryAfter(v string) time.Duration {
 	return 0
 }
 
-// Price is USD per million tokens.
+// Price is USD per million tokens. Without cache prices, a cache read costs a
+// tenth of the input price and a cache write 1.25 times it.
 type Price struct {
-	InputPerMTok  float64 `json:"input_per_mtok"`
-	OutputPerMTok float64 `json:"output_per_mtok"`
+	InputPerMTok      float64 `json:"input_per_mtok"`
+	OutputPerMTok     float64 `json:"output_per_mtok"`
+	CacheReadPerMTok  float64 `json:"cache_read_per_mtok,omitempty"`
+	CacheWritePerMTok float64 `json:"cache_write_per_mtok,omitempty"`
 }
 
 // Prices are list prices; agents can override them in their configuration.
 var Prices = map[string]Price{
-	"claude-fable-5-2":  {8, 40},
-	"claude-opus-5-5":   {4, 20},
-	"claude-opus-5":     {5, 25},
-	"claude-opus-4-8":   {5, 25},
-	"claude-sonnet-5-5": {2, 10},
-	"claude-sonnet-5":   {2, 10},
-	"claude-sonnet-4-6": {3, 15},
-	"claude-haiku-5-5":  {0.10, 0.50},
-	"claude-haiku-4-5":  {1, 5},
-	"gpt-4.1":           {2, 8},
-	"gpt-4.1-mini":      {0.4, 1.6},
-	"gpt-4.1-nano":      {0.1, 0.4},
+	"claude-fable-5-2":  {InputPerMTok: 8, OutputPerMTok: 40, CacheReadPerMTok: 0.20},
+	"claude-opus-5-5":   {InputPerMTok: 4, OutputPerMTok: 20, CacheReadPerMTok: 0.20},
+	"claude-opus-5":     {InputPerMTok: 5, OutputPerMTok: 25},
+	"claude-opus-4-8":   {InputPerMTok: 5, OutputPerMTok: 25},
+	"claude-sonnet-5-5": {InputPerMTok: 2, OutputPerMTok: 10, CacheReadPerMTok: 0.10},
+	"claude-sonnet-5":   {InputPerMTok: 2, OutputPerMTok: 10},
+	"claude-sonnet-4-6": {InputPerMTok: 3, OutputPerMTok: 15},
+	"claude-haiku-5-5":  {InputPerMTok: 0.10, OutputPerMTok: 0.50},
+	"claude-haiku-4-5":  {InputPerMTok: 1, OutputPerMTok: 5},
+	"gpt-4.1":           {InputPerMTok: 2, OutputPerMTok: 8},
+	"gpt-4.1-mini":      {InputPerMTok: 0.4, OutputPerMTok: 1.6},
+	"gpt-4.1-nano":      {InputPerMTok: 0.1, OutputPerMTok: 0.4},
 }
 
-func (p Price) Cost(in, out int) float64 {
-	return (float64(in)*p.InputPerMTok + float64(out)*p.OutputPerMTok) / 1e6
+func (p Price) Cost(u events.Usage) float64 {
+	read, write := p.CacheReadPerMTok, p.CacheWritePerMTok
+	if read == 0 {
+		read = p.InputPerMTok * 0.1
+	}
+	if write == 0 {
+		write = p.InputPerMTok * 1.25
+	}
+	fresh := u.InputTokens - u.CacheReadTokens - u.CacheWriteTokens
+	return (float64(fresh)*p.InputPerMTok + float64(u.CacheReadTokens)*read +
+		float64(u.CacheWriteTokens)*write + float64(u.OutputTokens)*p.OutputPerMTok) / 1e6
 }

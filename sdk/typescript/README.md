@@ -14,7 +14,7 @@ The package requires Node.js 20 or newer. Install and run the Sinuelo server sep
 
 Before the first npm release, install a versioned package from a GitHub release artifact or a locally built tarball. From a Sinuelo checkout, run `npm ci && npm pack` in `sdk/typescript`, then install the generated `.tgz` in the consumer project. After the first public release, use `npm install sinuelo@<version> zod`. Do not use a floating Git branch as a production dependency.
 
-The first public release requires an npm account to reserve/publish the currently unclaimed `sinuelo` name and configure npm trusted publishing for this GitHub repository's `Release TypeScript SDK` workflow. After review, bump `version` and `package-lock.json`, merge the change, then create and push `sdk-typescript-v<version>` at that commit; the workflow verifies the match and publishes with provenance. This repository currently has no tags, and no release is created by this change.
+The first public release requires an npm account to publish the currently unclaimed `sinuelo` name once from an authenticated maintainer session; npm only lets maintainers configure trusted publishing after the package exists. Then configure the npm trusted publisher for this repository and `release-typescript-sdk.yml`. For subsequent releases, bump `version` and `package-lock.json`, merge the change, then create and push `sdk-typescript-v<version>` at that commit; the workflow verifies the match and publishes with provenance using GitHub OIDC. It runs on Node 24 with npm 11.9, which meets npm's current trusted-publishing requirements. This repository had no tags before the first release.
 
 ```ts
 import { Agent, Sinuelo, tool } from "sinuelo";

@@ -221,6 +221,13 @@ The spec's endpoints, plus these:
 
 - **Runs are claimed by `created_at`, not by `available_at`.** `available_at` only says *when* a run may be claimed (backoff, sleeps); among claimable runs the oldest goes first. A run resuming after a tool, an approval or a sleep used to get `available_at = NOW()` and wait behind every run created since; under load that put ~300 ms of queueing between a tool's result and the next model call. Measured in `docs/benchmark.md` (finding 2).
 
+## TypeScript SDK distribution
+
+- **Ship `sdk/typescript` as the `sinuelo` npm package with semver versions.** The package includes built ESM JavaScript, declarations, and its README; Zod is the only runtime dependency. It targets Node.js 20+ because the client and tool worker use Node APIs. Cloudflare Workers and other edge runtimes are outside this SDK's runtime contract.
+- **Build and verify an npm tarball before release.** CI packs the SDK, installs it with Zod into an isolated consumer, and imports its public entry point. A `sdk-typescript-v<version>` tag runs checks and publishes with npm provenance through GitHub Actions trusted publishing.
+- **No public release is part of this change.** The registry currently returns 404 for `sinuelo`; the npm name must be available/reserved by the maintainer, and the repository must be configured as a trusted publisher. The current package version is `0.1.0`; no version tag exists yet.
+- **Run outputs stay untrusted JSON.** `RunResult.output` remains `unknown` and consumers validate it against their own schema, because the result shape is defined by each agent and its tools.
+
 ## Open questions (to decide during testing)
 
 - The default policy for an uncertain LLM call (repeat vs. suspend).

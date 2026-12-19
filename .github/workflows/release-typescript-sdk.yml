@@ -1,0 +1,31 @@
+name: Release TypeScript SDK
+
+on:
+  push:
+    tags: ["sdk-typescript-v*"]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  npm:
+    name: Verify and publish to npm
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sdk/typescript
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Check tag matches package version
+        shell: bash
+        run: test "${GITHUB_REF_NAME}" = "sdk-typescript-v$(node -p 'require("./package.json").version')"
+      - run: npm publish --provenance --access public

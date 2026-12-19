@@ -84,3 +84,12 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - name: Build and pack SDK
+        run: npm pack --pack-destination "$RUNNER_TEMP"
+      - name: Install packed SDK in a clean consumer
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/sinuelo-consumer"
+          npm install --prefix "$RUNNER_TEMP/sinuelo-consumer" "$RUNNER_TEMP"/sinuelo-*.tgz zod
+          cd "$RUNNER_TEMP/sinuelo-consumer"
+          node --input-type=module -e 'import { Agent, Sinuelo, tool } from "sinuelo"; import { z } from "zod"; if (!Agent || !Sinuelo || !tool || !z.object) process.exit(1); console.log("packed SDK import OK")'

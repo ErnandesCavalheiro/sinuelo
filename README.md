@@ -200,6 +200,10 @@ Complete examples are in [`examples/`](examples).
 
 It needs Node 20+ and has one dependency (Zod).
 
+The TypeScript package is prepared for versioned npm distribution as `sinuelo`. The package name is not yet published; no version or tag is available until the first reviewed release. Once released, install a pinned version with `npm install sinuelo@<version> zod`. In the meantime, build a local installable tarball with `cd sdk/typescript && npm ci && npm pack`; the CI workflow also installs this tarball in a clean Node consumer. It runs on Node.js services and workers, not Cloudflare Workers. Run output is arbitrary JSON; validate it in the consuming application before relying on its shape.
+
+The API contract for tenant credentials, idempotent run creation, the outbound Node tool worker protocol, and resumable SSE is documented in [`sdk/typescript/README.md`](sdk/typescript/README.md#saas-run-and-worker-contract). The release procedure and its npm trusted-publishing prerequisite are documented there too.
+
 ```ts
 const getCustomer = tool({
   name: "get_customer", description: "Look up a customer by id.",

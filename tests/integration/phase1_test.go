@@ -235,6 +235,23 @@ func TestIdempotentCreateUnderConcurrency(t *testing.T) {
 	}
 }
 
+func TestIdempotencyKeyIsScopedToTenantAndReplaysOriginalRun(t *testing.T) {
+	a := newEnv(t)
+	b := newEnv(t)
+	first, code := a.createRun(a.createAgent("idem-a").ID, "shared-key")
+	if code != http.StatusCreated {
+		t.Fatalf("first create: %d", code)
+	}
+	replayed, code := a.createRun(a.createAgent("unused-a").ID, "shared-key")
+	if code != http.StatusOK || replayed.ID != first.ID {
+		t.Fatalf("same tenant/key did not replay original run: code=%d id=%s want=%s", code, replayed.ID, first.ID)
+	}
+	other, code := b.createRun(b.createAgent("idem-b").ID, "shared-key")
+	if code != http.StatusCreated || other.ID == first.ID {
+		t.Fatalf("idempotency key leaked across tenants: code=%d id=%s first=%s", code, other.ID, first.ID)
+	}
+}
+
 // Phase 1 Definition of Done: a run receives events and its state can be
 // rebuilt from the journal, matching the persisted projection.
 func TestJournalRebuildMatchesProjection(t *testing.T) {

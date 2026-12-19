@@ -9,6 +9,8 @@ sinuelo dev
 
 `sinuelo dev` creates a local tenant and saves its API key to `.sinuelo/dev.json`. Both the SDK and the CLI find that file, so the examples need no configuration.
 
+The TypeScript example manifests use `file:../../sdk/typescript` so they exercise the SDK source from this checkout before its first npm release. For a standalone application, install a pinned published package version as described in [`sdk/typescript/README.md`](../sdk/typescript/README.md#quickstart).
+
 Most examples need no model key: their agents use `model="script:..."`, a scripted model that replays a fixed list of replies (tool calls included). Everything else is real: the journal, the workers, the tools, the crashes. Swap in `anthropic:claude-opus-5-5` and drop the `script` to run them against a real model.
 
 | Example | Needs | Shows |

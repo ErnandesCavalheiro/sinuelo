@@ -99,6 +99,25 @@ describe("credentials", () => {
   });
 });
 
+describe("run creation contract", () => {
+  it("sends a tenant bearer credential and the idempotency key", async () => {
+    const c = new Sinuelo({ apiKey: "tenant-secret", url: "http://sinuelo.test" });
+    let seen: Request | undefined;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      seen = new Request(input, init);
+      return new Response(JSON.stringify({ id: "run-1", agent_id: "agent-1", agent_version: 1, status: "PENDING", input: { message: "hello" }, cost_usd: 0, steps_completed: 0, created_at: "now" }), { status: 201 });
+    });
+    try {
+      await c.run("support", "hello", { register: false, idempotencyKey: "ticket-42" });
+      expect(seen?.headers.get("Authorization")).toBe("Bearer tenant-secret");
+      expect(seen?.headers.get("Idempotency-Key")).toBe("ticket-42");
+      expect(await seen?.json()).toMatchObject({ agent_name: "support", input: { message: "hello" } });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe("errors", () => {
   it("are typed by status and code, with hints", () => {
     expect(apiError(401, "unauthorized", "bad key")).toBeInstanceOf(Unauthorized);

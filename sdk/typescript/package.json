@@ -2,7 +2,26 @@
   "name": "sinuelo",
   "version": "0.1.0",
   "description": "TypeScript SDK for Sinuelo, a durable runtime for AI agents",
+  "keywords": [
+    "sinuelo",
+    "ai-agents",
+    "durable-execution",
+    "workflow"
+  ],
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ErnandesCavalheiro/sinuelo.git",
+    "directory": "sdk/typescript"
+  },
+  "homepage": "https://github.com/ErnandesCavalheiro/sinuelo/tree/main/sdk/typescript#readme",
+  "bugs": {
+    "url": "https://github.com/ErnandesCavalheiro/sinuelo/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "sideEffects": false,
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -23,7 +42,8 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "prepare": "npm run build"
+    "prepare": "npm run build",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
   },
   "dependencies": {
     "zod": "^4.0.0"
@@ -31,6 +51,6 @@
   "devDependencies": {
     "@types/node": "^24.0.0",
     "typescript": "^5.9.0",
-    "vitest": "^3.2.0"
+    "vitest": "^4.1.12"
   }
 }

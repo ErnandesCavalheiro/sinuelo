@@ -56,6 +56,8 @@ Runtime (dev, server, worker)
   SINUELO_DB_MAX_CONNS        Postgres connections per process (default max(4, CPUs));
                               keep processes × this under Postgres max_connections
                               default postgres://sinuelo:sinuelo@localhost:55432/sinuelo?sslmode=disable
+  SINUELO_STATE_CACHE_MB      memory for the run states a process keeps (default 64;
+                              0 keeps none)
   SINUELO_HTTP_ADDR           API listen address (default :8090)
   SINUELO_LOG_FORMAT          auto | pretty | json  (auto: pretty on a terminal, json otherwise)
   SINUELO_LOG_LEVEL           debug | info | warn | error (default info)

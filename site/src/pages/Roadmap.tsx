@@ -8,8 +8,8 @@ const strip = (html: string) => html.replace(/(<h\d) id="[^"]*"/g, "$1");
 export default function Roadmap() {
   return (
     <>
-      <PageHead title={<>In order, <em>with an end</em></>}>
-        Each phase uses what the previous one delivered, and each item says what has to be true before we call it done. There are no dates.
+      <PageHead title="Roadmap">
+        Phases are in order, and each item says what has to be true before it is done. There are no dates.
       </PageHead>
       {phases.map((p) => (
         <section className="wrap phase" key={p.name}>

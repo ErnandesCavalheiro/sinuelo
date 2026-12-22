@@ -13,7 +13,7 @@ const component = (name: string, prefix: string, link: string, install: string) 
 export default function Releases() {
   return (
     <>
-      <PageHead title={<>What changed, <em>and what it breaks</em></>}>
+      <PageHead title="Releases">
         The runtime and each SDK have their own version. Before 1.0, a minor version may break compatibility; those changes are marked.
       </PageHead>
       <section className="wrap">

@@ -11,8 +11,8 @@ const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1);
 export default function Examples() {
   return (
     <>
-      <PageHead title={<>One program, <em>one promise</em></>}>
-        Each example is short and shows one thing. Most use a scripted model, so they cost nothing; the journal, the workers, the tools and the crashes are real.
+      <PageHead title="Examples">
+        Each example is short and shows one thing. Most use a scripted model, so they need no model key. Everything else is real: the journal, the workers, the tools and the crashes.
       </PageHead>
       <section className="wrap examples">
         {examples.map((e) => (
@@ -24,7 +24,7 @@ export default function Examples() {
         ))}
       </section>
       <section className="wrap band">
-        <h2>Start with <em>the payment</em></h2>
+        <h2>The payment example</h2>
         <p className="lead">With <code>sinuelo dev</code> running, this is the run shown on the home page. Run it three times; it dies in the first two.</p>
         <Html html={codeBlock(".venv/bin/python examples/payments/payments.py --crash   # dies after charging the card\n.venv/bin/python examples/payments/payments.py --crash   # no second charge; dies after the wire\n.venv/bin/python examples/payments/payments.py           # the run asks you what happened", "sh")} />
       </section>

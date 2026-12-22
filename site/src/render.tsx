@@ -19,7 +19,7 @@ import Roadmap from "./pages/Roadmap";
 type Page = { title: string; description: string; Body: () => React.JSX.Element };
 
 const pages: Record<string, Page> = {
-  "/": { title: "Sinuelo: durable execution for AI agents", description: "Open-source runtime for long-running AI agents. Every step is saved in Postgres, so runs survive crashes and no payment is made twice by a blind retry.", Body: Home },
+  "/": { title: "Sinuelo: durable execution for AI agents", description: "Open-source runtime for long-running AI agents. Every step is saved in Postgres, so a run continues after a crash or a deploy without repeating finished work.", Body: Home },
   "/how-it-works/": { title: "How it works", description: "The event journal, leases, recovery and unknown outcomes: how Sinuelo resumes an agent run after a crash.", Body: HowItWorks },
   "/guarantees/": { title: "Guarantees", description: "What Sinuelo guarantees, what it does not, and the chaos test that kills real processes to check it.", Body: Guarantees },
   "/benchmarks/": { title: "Benchmarks", description: "Sinuelo next to a plain loop and LangGraph, its throughput and the cost of a step in a 1000-step run, with the machine, the commands and the cases Sinuelo is slow at.", Body: Benchmarks },

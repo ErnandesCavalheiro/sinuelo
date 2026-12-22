@@ -34,7 +34,9 @@ class Setup:
     def env(self, dsn: str) -> dict[str, str]:
         env = dict(os.environ)
         env.update(BENCH_DSN=dsn, BENCH_MODEL_URL=self.ctx.model_url, ANTHROPIC_API_KEY="fake-key",
-                   ANTHROPIC_BASE_URL=self.ctx.model_url, PYTHONPATH=str(HERE), LANGSMITH_TRACING="false")
+                   ANTHROPIC_BASE_URL=self.ctx.model_url, LANGSMITH_TRACING="false",
+                   # The SDK of this checkout, not a copy installed in the virtualenv.
+                   PYTHONPATH=os.pathsep.join([str(HERE), str(HERE.parents[1] / "sdk" / "python" / "src")]))
         return env
 
     def spawn(self, name: str, argv: list[str], env: dict[str, str], **kw) -> subprocess.Popen:

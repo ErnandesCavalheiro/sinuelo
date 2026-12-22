@@ -11,8 +11,8 @@ Results and their reading: [`docs/comparison.md`](../../docs/comparison.md).
 Needs Go, Python 3.11+ and a Postgres whose user may create databases
 (`--db`, or `BENCH_DATABASE_URL`; default `postgres://sinuelo:sinuelo@localhost:5432/postgres`).
 The script creates a virtualenv in `bench/compare/.venv` (`BENCH_VENV` to change)
-from `requirements.txt`, builds `bin/sinuelo` and installs the SDK from this
-checkout. It creates and drops databases named `sinuelo_cmp_*`. No model
+from `requirements.txt` and builds `bin/sinuelo`. The Python SDK is read from
+`sdk/python/src` of this checkout. It creates and drops databases named `sinuelo_cmp_*`. No model
 provider is called.
 
 Useful options: `--setups plain,sinuelo-sdk`, `--scenarios long --long-steps 1000`,

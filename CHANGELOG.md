@@ -20,6 +20,7 @@ The runtime and each SDK are versioned and released separately; see [docs/releas
 - `rate_limit_max_wait_seconds` in an agent's configuration (`rate_limit_max_wait_seconds` in Python, `rateLimitMaxWaitSeconds` in TypeScript): how long to wait for a rate limited or overloaded model provider.
 - A `fanout` benchmark scenario: a reply with 5 slow tool calls.
 - A comparison with a plain loop and LangGraph on the same agent, with its code and raw results: [docs/comparison.md](docs/comparison.md).
+- MCP tools: an agent can use the tools of an MCP server over Streamable HTTP (`executor: {"type": "mcp"}`), listed with `mcp_tools` in the Python SDK and `mcpTools` in TypeScript. They have the guarantees and limits of HTTP tools. Upgrade the server and workers before registering such an agent.
 
 ### Changed
 
@@ -42,6 +43,7 @@ The runtime and each SDK are versioned and released separately; see [docs/releas
 
 - CI runs the integration tests; it was skipping them and reporting success.
 - A tool result with a NUL character, half of a surrogate pair or invalid UTF-8 is stored, with U+FFFD in its place. Postgres refused it, so a call that worked ended as unknown, or its run never completed. Requests to the API get the same treatment.
+- An HTTP tool call could be sent twice without a journal record when a reused connection closed before the response, even for a non-idempotent tool. It is now an unknown outcome.
 - TypeScript SDK: aborting the `signal` of `wait()` or `reply()` rejects with the abort reason. It used to send requests without pause until the run ended.
 
 ## TypeScript SDK 0.1.0 - 2026-12-19

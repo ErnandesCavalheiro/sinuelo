@@ -70,6 +70,7 @@ The API derives tenant identity from the Bearer API key on every request; the SD
 |---|---|---|
 | `tool({ ... })` | this process, via `serve()` | your code: databases, internal APIs |
 | `httpTool({ ... })` | the Go worker, over HTTP | an HTTP API; `"env:NAME"` header values come from the worker's environment, so secrets never enter runs. The worker must bind the variable to the tool's host in `SINUELO_TOOL_ENV` (`NAME=host[:port],...`; by default none is readable) |
+| `await mcpTools(url, { ... })` | the Go worker, over MCP (Streamable HTTP) | the tools of an MCP server, listed when the agent is defined; `headers` take only `"env:NAME"`; `idempotent` and `requiresApproval` take the server's tool names. See [MCP tools](https://github.com/ErnandesCavalheiro/sinuelo#mcp-tools) |
 | `sleepTool()` | nowhere: the run is parked in Postgres | letting the model wait minutes or days |
 
 How a failure is treated depends on what you throw:

@@ -24,6 +24,9 @@ export class ConnectionFailed extends SinueloError {
   }
 }
 
+/** An MCP server could not be listed (see `mcpTools`). */
+export class McpError extends SinueloError {}
+
 /** The server answered with an error. `code` is stable; match on it. */
 export class ApiError extends SinueloError {
   constructor(

@@ -51,6 +51,19 @@ What a tool raises decides what happens next:
 | `NotProcessed` | Retries: you are saying that nothing happened. |
 | Anything else | Treats the outcome as unknown. Retries only if the tool is idempotent; otherwise it asks a person. |
 
+## Tools from an MCP server
+
+List a server's tools when you define the agent. The runtime calls them, so your process runs nothing for them.
+
+```python
+tools = await mcp_tools("https://mcp.example.com/mcp",
+                        headers={"Authorization": "env:CRM_TOKEN"},
+                        idempotent=["orders.get"], requires_approval=["orders.refund"])
+agent = Agent(name="support", model="anthropic:claude-opus-5-5", tools=tools)
+```
+
+A tool is not idempotent unless you list it, whatever the server says. `env:NAME` is read by the runtime's worker, from variables bound to that host in `SINUELO_TOOL_ENV`. Only Streamable HTTP is supported, not stdio. See [MCP tools](../README.md#mcp-tools) for the details.
+
 ## When a run needs you
 
 The web UI lists these under “Needs you”. From a terminal:
@@ -91,7 +104,7 @@ sinuelo tenant create --name acme  # prints its API key once
 
 - Keep the number of processes times `SINUELO_DB_MAX_CONNS`, plus the few connections that listen for notifications, under Postgres's `max_connections`.
 - `/metrics` has no authentication by default. Set `SINUELO_METRICS_ADDR` or `SINUELO_METRICS_TOKEN` if others can reach the API port.
-- HTTP tools can read an environment variable only when you bind it to a host in `SINUELO_TOOL_ENV`. If you do not trust your tenants, also set `SINUELO_TOOL_ALLOWED_HOSTS`.
+- HTTP and MCP tools can read an environment variable only when you bind it to a host in `SINUELO_TOOL_ENV`. If you do not trust your tenants, also set `SINUELO_TOOL_ALLOWED_HOSTS`.
 - API keys have no scopes yet: each key has full access to its tenant.
 
 `sinuelo doctor` checks the database, the workers and the model keys. `sinuelo help env` lists every variable.

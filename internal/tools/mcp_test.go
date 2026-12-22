@@ -388,14 +388,20 @@ func TestMCPPolicy(t *testing.T) {
 // in them.
 func TestMCPErrorsCarryNoSecret(t *testing.T) {
 	t.Setenv("TOOL_SECRET", secret)
-	for _, server := range []func(*fakeMCP){
-		answers(200, "result", `{"isError":true,"content":[{"type":"text","text":"bad token `+secret+`"}]}`),
-		answers(400, "error", `{"code":1,"message":"`+secret+`"}`),
-	} {
-		f := newFakeMCP(t, server)
-		_, err := mcp(policy(t, "TOOL_SECRET="+f.Listener.Addr().String(), ""), f.URL, map[string]string{"X-Key": "env:TOOL_SECRET"})
-		if err == nil || strings.Contains(err.Error(), secret) || !strings.Contains(err.Error(), "[redacted]") {
-			t.Fatalf("err = %v", err)
+	t.Setenv("TOOL_SECRET", "Bearer "+secret)
+	long := strings.Repeat("x", 295) // the secret straddles the cut of a snippet
+	for _, sse := range []bool{false, true} {
+		for _, server := range []func(*fakeMCP){
+			answers(200, "result", `{"isError":true,"content":[{"type":"text","text":"bad token `+secret+`"}]}`),
+			answers(200, "result", `{"content":[{"type":"text","text":"you sent Bearer `+secret+`"}]}`),
+			answers(200, "error", `{"code":1,"message":"`+long+secret+`"}`),
+			answers(400, "error", `{"code":1,"message":"`+secret+`"}`),
+		} {
+			f := newFakeMCP(t, server, func(f *fakeMCP) { f.sse = sse })
+			out, err := mcp(policy(t, "TOOL_SECRET="+f.Listener.Addr().String(), ""), f.URL, map[string]string{"X-Key": "env:TOOL_SECRET"})
+			if all := fmt.Sprint(out, err); strings.Contains(all, secret[:5]) || !strings.Contains(all, "[") {
+				t.Fatalf("sse=%v: %s", sse, all)
+			}
 		}
 	}
 	_, err := mcp(nil, "http://127.0.0.1:1/mcp?apiKey=abc", nil)

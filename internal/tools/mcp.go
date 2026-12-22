@@ -79,20 +79,24 @@ func (x Executor) executeMCP(ctx context.Context, timeout time.Duration, p *Poli
 	defer cancel()
 	m := &mcpConn{x: x, p: p}
 	out, err := m.run(ctx2, c)
-	if err == nil {
-		return out, nil
-	}
-	if ctx.Err() != nil {
+	if err != nil && ctx.Err() != nil {
 		return nil, ctx.Err() // run interrupted, not a tool failure
 	}
-	// A server may echo what it was sent; errors are journaled.
-	var te *Error
-	if errors.As(err, &te) {
-		for _, s := range m.secrets {
-			te.Message = strings.ReplaceAll(te.Message, s, "[redacted]")
+	return out, err
+}
+
+// redact removes the values read from the environment from what the server
+// sent: it may echo them, and results and errors are journaled. A value like
+// "Bearer abc..." is also removed without its first word.
+func (m *mcpConn) redact(b []byte) []byte {
+	for _, secret := range m.secrets {
+		for _, part := range append([]string{secret}, strings.Fields(secret)...) {
+			if len(part) >= 8 { // shorter is not a secret, and would mangle text
+				b = bytes.ReplaceAll(b, []byte(part), []byte("[redacted]"))
+			}
 		}
 	}
-	return nil, err
+	return b
 }
 
 // run opens a session and calls the tool. Until tools/call is sent the tool
@@ -300,6 +304,7 @@ func (m *mcpConn) exchange(ctx context.Context, msg rpcMessage, extra http.Heade
 		return res, reply, nil, nil
 	}
 	raw, err := io.ReadAll(body)
+	raw = m.redact(raw)
 	if m.session != "" && res.StatusCode == http.StatusNotFound {
 		return nil, nil, nil, errSessionExpired
 	}
@@ -330,7 +335,7 @@ func (m *mcpConn) readStream(ctx context.Context, r io.Reader, id json.RawMessag
 			continue
 		}
 		var msg rpcMessage
-		err := json.Unmarshal(data, &msg)
+		err := json.Unmarshal(m.redact(data), &msg)
 		data = data[:0]
 		switch {
 		case err != nil: // an empty or unrelated event

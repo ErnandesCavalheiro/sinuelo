@@ -87,6 +87,9 @@ func (x Executor) Execute(ctx context.Context, p *Policy, c Call) (json.RawMessa
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Idempotency-Key", c.IdempotencyKey)
+	// Without this, net/http sends a request with an Idempotency-Key again by
+	// itself when a reused connection drops. Retries belong to the journal.
+	req.GetBody = nil
 	client, err := p.client(req)
 	if err != nil {
 		return nil, &Error{Kind: Permanent, Message: err.Error()}

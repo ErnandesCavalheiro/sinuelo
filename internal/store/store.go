@@ -695,7 +695,6 @@ func loadEvents(ctx context.Context, q querier, tenantID, runID uuid.UUID, after
 	})
 }
 
-// ListEvents returns journal entries with sequence > after.
 // LastSequenceOf is the sequence of the run's last event of one of types, up
 // to upTo; 0 if there is none.
 func (s *Store) LastSequenceOf(ctx context.Context, tenantID, runID uuid.UUID, upTo int64, types []events.Type) (int64, error) {
@@ -710,6 +709,7 @@ func (s *Store) LastSequenceOf(ctx context.Context, tenantID, runID uuid.UUID, u
 	return seq, err
 }
 
+// ListEvents returns journal entries with sequence > after.
 func (s *Store) ListEvents(ctx context.Context, tenantID, runID uuid.UUID, after int64, limit int) ([]events.Event, error) {
 	if _, err := s.GetRun(ctx, tenantID, runID); err != nil {
 		return nil, err

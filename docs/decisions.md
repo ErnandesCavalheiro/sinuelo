@@ -403,6 +403,7 @@ Both come from the [comparison](comparison.md) with LangGraph.
 - `wait()` and `reply()` of the SDKs hold for 20 s at a time. A server that does not know `wait_seconds` answers at once, and they go back to checking from 50 ms up to the poll interval. If a held request drops, they ask once without holding, which fails if the server is gone.
 - The Python client holds 50 at most, half of the connections httpx opens, so waiting never blocks other calls.
 - A server that shuts down answers the held requests first.
+
 ## Token streaming
 
 A client sees a reply as the model writes it. The journal does not change: it keeps the complete reply, once, and replay and recovery read only that. Deltas may be lost at any point.
@@ -439,4 +440,3 @@ A client sees a reply as the model writes it. The journal does not change: it ke
 Not measured: a real provider, a remote Postgres, or many listeners on one run. Every server receives the deltas of every watched run, also those followed on another server.
 
 `NOTIFY` also takes a lock at commit that all notifying transactions share. At the rates above it did not show; with thousands of listened replies at once, a direct stream would be the thing to reconsider.
-

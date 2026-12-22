@@ -28,7 +28,6 @@ export default function Compare() {
           <p>If you need one of these today, choose something else or wait. They are on the <A to="/roadmap/">roadmap</A>, except the last two.</p>
         </div>
         <ul className="ticks">
-          <li>Token streaming</li>
           <li>Schedules and agents that start other agents</li>
           <li>Automatic deletion of old runs</li>
           <li>API keys with limited permissions</li>

@@ -23,7 +23,17 @@ import (
 // asked to cancel the run; the engine then journals RUN_CANCELLED.
 var ErrCancelRequested = errors.New("run cancellation requested")
 
+// Deltas passes on the text of a model call while it is written. Nothing it
+// does is journaled or affects the run.
+type Deltas interface {
+	// Open starts the text of one attempt, identified by the sequence of its
+	// STEP_STARTED event. write never blocks; done ends the attempt.
+	Open(runID uuid.UUID, stepKey string, seq int64) (write func(string), done func())
+}
+
 type Engine struct {
+	// Deltas, if set, receives model replies as they are written.
+	Deltas Deltas
 	Store  *store.Store
 	Agents agent.Registry
 	Logger *slog.Logger
@@ -167,7 +177,14 @@ func (x *execution) runStep(ctx context.Context, ag agent.Agent, step *events.St
 	}
 	step, _ = state.Step(key)
 	start := time.Now()
-	out, usage, err := ag.RunStep(ctx, state, step)
+	runCtx, done := ctx, func() {}
+	if x.e.Deltas != nil && step.Type == domain.StepLLMCall {
+		var write func(string)
+		write, done = x.e.Deltas.Open(x.lease.RunID, key, state.LastSequence)
+		runCtx = agent.WithDeltas(ctx, write)
+	}
+	out, usage, err := ag.RunStep(runCtx, state, step)
+	done()
 	if err != nil && ctx.Err() != nil {
 		// The step was cut short (lease lost, cancel, shutdown). Its outcome
 		// is unknown to the journal; recovery decides on the next claim.

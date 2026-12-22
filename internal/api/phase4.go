@@ -3,7 +3,6 @@ package api
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -13,63 +12,6 @@ import (
 	"github.com/ErnandesCavalheiro/sinuelo/internal/events"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/store"
 )
-
-// streamEvents serves the run journal as Server-Sent Events. Each event's id
-// is its sequence, so clients resume with Last-Event-ID. The stream ends once
-// the run is terminal and fully delivered.
-func (s *Server) streamEvents(w http.ResponseWriter, r *http.Request, runID uuid.UUID, after int64) {
-	ctx := r.Context()
-	tid := tenant(r)
-	if _, err := s.Store.GetRun(ctx, tid, runID); err != nil {
-		s.storeError(w, r, err)
-		return
-	}
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		writeError(w, http.StatusInternalServerError, "internal", "streaming unsupported")
-		return
-	}
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("X-Accel-Buffering", "no")
-	w.WriteHeader(http.StatusOK)
-	flusher.Flush()
-
-	tick := time.NewTicker(250 * time.Millisecond)
-	defer tick.Stop()
-	keepalive := time.Now()
-	for {
-		evs, err := s.Store.ListEvents(ctx, tid, runID, after, 500)
-		if err != nil {
-			return
-		}
-		for _, e := range evs {
-			data, _ := json.Marshal(e)
-			fmt.Fprintf(w, "id: %d\nevent: %s\ndata: %s\n\n", e.Sequence, e.Type, data)
-			after = e.Sequence
-		}
-		if len(evs) > 0 {
-			flusher.Flush()
-			keepalive = time.Now()
-		}
-		if len(evs) < 500 {
-			run, err := s.Store.GetRun(ctx, tid, runID)
-			if err != nil || (run.Status.Terminal() && run.LastSequence <= after) {
-				return
-			}
-		}
-		if time.Since(keepalive) > 15*time.Second {
-			fmt.Fprint(w, ": keepalive\n\n")
-			flusher.Flush()
-			keepalive = time.Now()
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-		}
-	}
-}
 
 func (s *Server) resumeRun(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r)

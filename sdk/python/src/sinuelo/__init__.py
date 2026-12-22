@@ -1,7 +1,7 @@
 """Sinuelo Python SDK: define agents, serve tools, start and follow runs."""
 
 from .agent import Agent
-from .client import Run, RunResult, Sinuelo
+from .client import ReplyChunk, Run, RunResult, Sinuelo
 from .errors import (
     ApiError,
     ConfigError,
@@ -24,5 +24,5 @@ from .worker import ToolWorker
 __all__ = [
     "Agent", "ApiError", "ConfigError", "Conflict", "ConnectionFailed", "LeaseLost", "McpError", "NotFound",
     "Unauthorized", "Unavailable", "NotProcessed", "PermanentToolError", "Run", "RunResult",
-    "Sinuelo", "SinueloError", "Tool", "ToolContext", "ToolError", "ToolWorker", "http_tool", "mcp_tools", "sleep_tool", "tool",
+    "ReplyChunk", "Sinuelo", "SinueloError", "Tool", "ToolContext", "ToolError", "ToolWorker", "http_tool", "mcp_tools", "sleep_tool", "tool",
 ]

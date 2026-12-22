@@ -81,7 +81,7 @@ export default function Benchmarks() {
           ["Step 1000 against step 10, p50", "at most ×1.5", `Met at the median without a tool worker: ×${longRuns.map((v) => v.after.ratio).join(", ×")}. Not met with one: ×6.4 in one run`],
           ["Overhead per step at low load, p95", "at most 50 ms", `Met: ${over.http} ms with HTTP tools, ${over.worker} ms with a tool worker`],
           ["Several tool calls in one reply", "as long as the slowest call", "Met: five 2 s calls take 2.07 s over HTTP, 2.25 s with tool workers"],
-          ["Time to first token", "at most 100 ms more than the provider", "No token streaming yet"],
+          ["Time to first token, p95", "at most 100 ms more than the provider", "Met one run at a time: 9 to 14 ms added. Not always with 20 or 50 started at once: 83 to 168 ms. Against a stub of the provider"],
           ["Tokens billed at full price", "no more than a direct loop with caching", "Met in a simulation of the cache; not yet confirmed on a real bill"],
         ]} />
       </section>

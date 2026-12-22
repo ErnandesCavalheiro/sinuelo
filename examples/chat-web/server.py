@@ -1,6 +1,7 @@
 """A web chat on Sinuelo: the browser posts a message and gets 202 right away;
-the agent's reply (made by a worker, as a job) arrives over SSE. Approvals
-arrive the same way and are decided with a button in the chat.
+the agent's reply (made by a worker, as a job) arrives over SSE, shown as it is
+written. Approvals arrive the same way and are decided with a button in the
+chat.
 
     sinuelo dev                                         # terminal 1
     pip install -r examples/chat-web/requirements.txt
@@ -16,7 +17,7 @@ conversation lives in Sinuelo's journal, and reloading the page replays it.
     browser --POST /api/chats/{id}/messages--> server --run.send()--> Sinuelo
             <-------------- 202 ---------------
     browser --GET /api/chats/{id}/events (SSE)--> server --run.stream()--> Sinuelo
-            <--- reply / approval / done -------
+            <--- delta / reply / approval ------
 """
 
 import asyncio
@@ -55,12 +56,13 @@ assistant = Agent(
     conversation=True,
     tools=[get_order, issue_refund],
     extra={"script": [
-        {"text": "Hi! I can help with refunds. What's your order number?", "delay_ms": 700},
-        {"text": "Let me look that up.", "tool_calls": [{"name": "get_order", "input": {"order_id": "A-1001"}}], "delay_ms": 500},
-        {"text": "Order A-1001 was delivered damaged (R$ 129.90). Shall I refund it in full?", "delay_ms": 700},
-        {"text": "Refunding now.", "tool_calls": [{"name": "issue_refund", "input": {"order_id": "A-1001", "amount": 129.90}}], "delay_ms": 500},
-        {"text": "Done: {{result}}. Anything else?", "delay_ms": 700},
-        {"text": "Glad I could help! You can end the chat now.", "delay_ms": 500},
+        # chunk_delay_ms paces the words, as a real model streaming its reply does.
+        {"text": "Hi! I can help with refunds. What's your order number?", "delay_ms": 700, "chunk_delay_ms": 60},
+        {"text": "Let me look that up.", "tool_calls": [{"name": "get_order", "input": {"order_id": "A-1001"}}], "delay_ms": 500, "chunk_delay_ms": 60},
+        {"text": "Order A-1001 was delivered damaged (R$ 129.90). Shall I refund it in full?", "delay_ms": 700, "chunk_delay_ms": 60},
+        {"text": "Refunding now.", "tool_calls": [{"name": "issue_refund", "input": {"order_id": "A-1001", "amount": 129.90}}], "delay_ms": 500, "chunk_delay_ms": 60},
+        {"text": "Done: {{result}}. Anything else?", "delay_ms": 700, "chunk_delay_ms": 60},
+        {"text": "Glad I could help! You can end the chat now.", "delay_ms": 500, "chunk_delay_ms": 60},
     ]},
 )
 
@@ -133,9 +135,14 @@ async def end(chat_id: str):
 
 
 def to_chat_event(ev: dict) -> tuple[str, dict] | None:
-    """Map a journal event to what the chat shows; None for everything else."""
+    """Map a journal event, or a piece of the reply being written, to what the
+    chat shows; None for everything else."""
     p = ev["payload"]
     match ev["type"]:
+        case "step.delta":
+            return "delta", {"text": p["text"], "first": p.get("first", False)}
+        case "step.reset":
+            return "reset", {}
         case "RUN_CREATED":
             msg = p["input"].get("message") if isinstance(p["input"], dict) else p["input"]
             return "user", {"text": msg}
@@ -166,13 +173,16 @@ async def events(chat_id: str, request: Request):
 
     async def stream():
         yield "retry: 1000\n\n"
-        async for ev in run.stream(after=after):
+        async for ev in run.stream(after=after, deltas=True):
             if await request.is_disconnected():
                 return
             mapped = to_chat_event(ev)
             if mapped:
                 kind, data = mapped
-                yield f"id: {ev['sequence']}\nevent: {kind}\ndata: {json.dumps(data)}\n\n"
+                # Deltas are not in the journal: no id, so a reconnect resumes
+                # from the last real event.
+                event_id = f"id: {ev['sequence']}\n" if "sequence" in ev else ""
+                yield f"{event_id}event: {kind}\ndata: {json.dumps(data)}\n\n"
 
     return StreamingResponse(stream(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

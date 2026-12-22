@@ -31,4 +31,4 @@ tools = await mcp_tools("https://mcp.example.com/mcp", headers={"Authorization":
 
 `headers` take only `env:NAME`, so no secret is registered. See [MCP tools](https://github.com/ErnandesCavalheiro/sinuelo#mcp-tools).
 
-See the main README for runs, approvals, reconciliation and streaming.
+See the main README for runs, approvals, reconciliation, and streaming events and replies (`run.reply_stream()`).

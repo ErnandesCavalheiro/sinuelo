@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ErnandesCavalheiro/sinuelo/internal/deltas"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/engine"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/retry"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/store"
@@ -30,6 +31,9 @@ type Config struct {
 	// ErrorRetry spaces out the executions of a run that keeps ending in an
 	// unexpected error, and limits them. Zero MaxAttempts means the default.
 	ErrorRetry retry.Policy
+	// NoStreaming asks the model provider for whole replies, for servers that
+	// cannot stream. Clients then see each reply at once, when it is complete.
+	NoStreaming bool
 }
 
 // defaultErrorRetry gives up after about 4 minutes. That is longer than a
@@ -83,13 +87,22 @@ type Worker struct {
 	mu       sync.Mutex
 	inflight map[uuid.UUID]context.CancelCauseFunc
 	wake     chan struct{}
+	deltas   *deltas.Publisher
 }
 
 func New(cfg Config, st *store.Store, eng *engine.Engine, log *slog.Logger) *Worker {
 	cfg = cfg.WithDefaults()
 	killCtx, kill := context.WithCancelCause(context.Background())
+	// Model replies are published as they are written, on a copy of the
+	// engine so that each worker has its own.
+	pub := deltas.NewPublisher(st.Pool, log)
+	own := *eng
+	if !cfg.NoStreaming {
+		own.Deltas = pub
+	}
 	return &Worker{
-		cfg: cfg, store: st, engine: eng, log: log.With("worker_id", cfg.ID),
+		deltas: pub,
+		cfg:    cfg, store: st, engine: &own, log: log.With("worker_id", cfg.ID),
 		killCtx: killCtx, kill: kill,
 		inflight: map[uuid.UUID]context.CancelCauseFunc{},
 		wake:     make(chan struct{}, 1),
@@ -122,7 +135,7 @@ func (w *Worker) Run(ctx context.Context) error {
 		}
 	}()
 	var bg sync.WaitGroup
-	for _, loop := range []func(context.Context){w.listen, w.reapLoop, w.registryLoop} {
+	for _, loop := range []func(context.Context){w.listen, w.reapLoop, w.registryLoop, w.deltas.Run} {
 		bg.Add(1)
 		go func() { defer bg.Done(); loop(bgCtx) }()
 	}
@@ -347,7 +360,7 @@ func (w *Worker) listenOnce(ctx context.Context) error {
 		return err
 	}
 	defer conn.Release()
-	if _, err := conn.Exec(ctx, "LISTEN sinuelo_runs_pending"); err != nil {
+	if _, err := conn.Exec(ctx, "LISTEN sinuelo_runs_pending; LISTEN "+deltas.WatchChannel); err != nil {
 		return err
 	}
 	defer func() {
@@ -355,8 +368,13 @@ func (w *Worker) listenOnce(ctx context.Context) error {
 		_, _ = conn.Exec(context.Background(), "UNLISTEN *")
 	}()
 	for {
-		if _, err := conn.Conn().WaitForNotification(ctx); err != nil {
+		n, err := conn.Conn().WaitForNotification(ctx)
+		if err != nil {
 			return err
+		}
+		if n.Channel == deltas.WatchChannel {
+			w.deltas.Watch(n.Payload)
+			continue
 		}
 		select {
 		case w.wake <- struct{}{}:

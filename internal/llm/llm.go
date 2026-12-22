@@ -59,6 +59,10 @@ type Request struct {
 	// SingleCall says no later request will extend this one, so caching its
 	// history would only cost the write premium.
 	SingleCall bool
+	// OnDelta, when set, makes the call use the provider's streaming API and
+	// receives the reply's text as it is written, in order. The Response is
+	// the same either way; OnDelta is called on the goroutine of Complete.
+	OnDelta func(text string)
 }
 
 // Response is journaled as the LLM step's output.

@@ -236,4 +236,32 @@ describe.skipIf(!e2e)("e2e", () => {
       expect((await run.wait({ pollMs: 200, timeoutMs: 30_000 })).status).toBe("CANCELLED");
     });
   });
+
+  it("streams a reply as it is written", async () => {
+    const story = "one two three four five six seven eight nine ten";
+    const a = new Agent({
+      name: `stream-${randomUUID().slice(0, 6)}`,
+      model: "script:stream",
+      conversation: true,
+      extra: { script: [{ text: story, delay_ms: 200, chunk_delay_ms: 80 }, { text: "bye now", delay_ms: 100, chunk_delay_ms: 80 }] },
+    });
+    const s = new Sinuelo({ apiKey: key, url: `http://127.0.0.1:${PORT}` });
+    const run = await s.run(a, "hi");
+    const read = async () => {
+      let text = "";
+      let chunks = 0;
+      for await (const chunk of run.replyStream()) {
+        text = chunk.reset ? chunk.text : text + chunk.text;
+        chunks++;
+      }
+      return { text, chunks };
+    };
+    const first = await read();
+    expect(first.text).toBe(story);
+    expect(first.chunks).toBeGreaterThan(1);
+    expect(run.awaitingMessage).toBe(true);
+    await run.send("more");
+    expect((await read()).text).toBe("bye now");
+    await run.end();
+  });
 });

@@ -421,10 +421,12 @@ func (a *LLMAgent) runModel(ctx context.Context, state *events.RunState, step *e
 	for _, t := range a.cfg.Tools {
 		defs = append(defs, llm.ToolDef{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema})
 	}
+	onDelta, _ := ctx.Value(deltaKey{}).(func(string))
 	resp, err := a.provider.Complete(ctx, llm.Request{
 		Model: a.model, System: a.cfg.Instructions, Tools: defs, Turns: turns,
 		MaxTokens: a.cfg.MaxTokens, Effort: a.cfg.Effort,
 		SingleCall: len(a.cfg.Tools) == 0 && !a.cfg.Conversation,
+		OnDelta:    onDelta,
 	})
 	if err != nil {
 		if ctx.Err() != nil {

@@ -10,6 +10,7 @@ export {
   type ClientOptions,
   type RunOptions,
   type RunData,
+  type ReplyChunk,
   type RunEvent,
   type RunStatus,
   type Step,

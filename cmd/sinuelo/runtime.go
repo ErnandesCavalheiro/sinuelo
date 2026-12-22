@@ -197,6 +197,7 @@ func workerConfig(mode string) worker.Config {
 		LeaseDuration:     envDuration("SINUELO_LEASE_DURATION", lease),
 		HeartbeatInterval: envDuration("SINUELO_HEARTBEAT_INTERVAL", 0),
 		ShutdownGrace:     envDuration("SINUELO_SHUTDOWN_GRACE", 0),
+		NoStreaming:       strings.EqualFold(os.Getenv("SINUELO_STREAMING"), "off"),
 	}.WithDefaults()
 }
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 from dataclasses import dataclass
@@ -47,6 +48,15 @@ class RunResult:
         return self.output if isinstance(self.output, str) else None
 
 
+@dataclass
+class ReplyChunk:
+    """A piece of a reply being written, from Run.reply_stream()."""
+
+    text: str
+    #: Throw away what you have shown so far, then add ``text``.
+    reset: bool = False
+
+
 class Run:
     def __init__(self, client: "Sinuelo", data: dict[str, Any]):
         self._client, self.data = client, data
@@ -66,14 +76,72 @@ class Run:
         self.data = await self._client._request("GET", f"/v1/runs/{self.id}")
         return self
 
-    async def stream(self, after: int = 0) -> AsyncIterator[dict[str, Any]]:
-        """Yield journal events (SSE) until the run ends. Reconnects on drops."""
-        last = after
+    async def stream(self, after: int = 0, *, deltas: bool = False) -> AsyncIterator[dict[str, Any]]:
+        """Yield journal events (SSE) until the run ends. Reconnects on drops.
+
+        With ``deltas=True``, also yield the reply as it is written:
+        ``{"type": "step.delta", "payload": {"step_key", "text", "first"?}}``
+        (``first``: replace the text, otherwise append) and ``{"type":
+        "step.reset", ...}`` (discard the text). These are not journal events
+        and have no ``sequence``. A dropped connection also gives a reset.
+        """
+        params = {"deltas": "true"} if deltas else {}
+        async for _, data in self._frames(after, params):
+            yield data
+
+    async def reply_stream(self) -> AsyncIterator[ReplyChunk]:
+        """Yield the reply to the latest message as it is written, until it is
+        complete (or the run ends).
+
+        Apply each chunk with ``text = chunk.text if chunk.reset else text +
+        chunk.text``: afterwards ``text`` is what reply() returns. A reset
+        happens when a model call is retried or its worker dies, when the
+        model starts another call (after using a tool), or when the connection
+        drops. Text that could not be streamed arrives whole at the end.
+        """
+        shown, final = "", None
+        async with contextlib.aclosing(self._frames(0, {"deltas": "true", "from": "turn"})) as frames:
+            async for resp, data in frames:
+                if "sinuelo-deltas" not in resp.headers:
+                    break  # a server that does not stream replies
+                kind, payload = data["type"], data.get("payload") or {}
+                if kind == "step.delta":
+                    reset = bool(payload.get("first")) and shown != ""
+                    shown = payload["text"] if payload.get("first") else shown + payload["text"]
+                    yield ReplyChunk(payload["text"], reset)
+                elif kind == "step.reset":
+                    if shown:
+                        shown = ""
+                        yield ReplyChunk("", True)
+                elif kind == "AGENT_REPLIED":
+                    final = payload.get("text", "")
+                    break
+                elif kind == "RUN_COMPLETED":
+                    out = payload.get("output")
+                    final = out.get("text") if isinstance(out, dict) else None
+                    break
+                elif kind in ("RUN_FAILED", "RUN_CANCELLED"):
+                    await self.refresh()
+                    return  # no reply to this message
+        if final is None:
+            final = await self.reply()  # no reply, or a server without streaming
+        else:
+            await self.refresh()
+        # The journal has the last word on what the reply is.
+        if final is not None and final != shown:
+            more = final.startswith(shown)
+            yield ReplyChunk(final[len(shown):] if more else final, not more)
+
+    async def _frames(self, after: int, params: dict[str, str]) -> AsyncIterator[tuple[httpx.Response, dict[str, Any]]]:
+        last, step = after, None
+        resp: httpx.Response | None = None
         while True:
             try:
+                headers = {"Accept": "text/event-stream"}
+                if last:
+                    headers["Last-Event-ID"] = str(last)
                 async with self._client._http.stream(
-                    "GET", f"/v1/runs/{self.id}/events",
-                    headers={"Accept": "text/event-stream", "Last-Event-ID": str(last)},
+                    "GET", f"/v1/runs/{self.id}/events", params=params, headers=headers,
                     timeout=httpx.Timeout(10.0, read=60.0),
                 ) as resp:
                     if resp.status_code != 200:
@@ -84,12 +152,19 @@ class Run:
                         if line.startswith("data: "):
                             data_lines.append(line[6:])
                         elif line == "" and data_lines:
-                            ev = json.loads("\n".join(data_lines))
+                            data = json.loads("\n".join(data_lines))
                             data_lines = []
-                            last = ev["sequence"]
-                            yield ev
+                            if "sequence" in data:
+                                last = data["sequence"]
+                            else:
+                                step = data["payload"]["step_key"]
+                            yield resp, data
                 return  # server closes the stream once the run is terminal
             except (httpx.ReadTimeout, httpx.RemoteProtocolError, httpx.ConnectError):
+                # Partial text is only good on the connection that sent it.
+                if step is not None:
+                    yield resp, {"type": "step.reset", "payload": {"step_key": step}}
+                    step = None
                 await asyncio.sleep(1)
 
     async def wait(self, poll_interval: float = 1.0, timeout: float | None = None) -> RunResult:

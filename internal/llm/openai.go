@@ -71,6 +71,10 @@ func (o *OpenAI) Complete(ctx context.Context, req Request) (*Response, error) {
 		}
 		body["tools"] = tools
 	}
+	if req.OnDelta != nil {
+		body["stream"] = true
+		body["stream_options"] = map[string]any{"include_usage": true}
+	}
 	payload, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
@@ -92,11 +96,26 @@ func (o *OpenAI) Complete(ctx context.Context, req Request) (*Response, error) {
 		return nil, &Error{Provider: "openai", Code: "network_error", Message: err.Error(), Retryable: true}
 	}
 	defer res.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(res.Body, 32<<20))
+	reqID := res.Header.Get("x-request-id")
+	var raw []byte
+	// A server that answers with plain JSON to a streaming request (some
+	// gateways do) is read as usual.
+	if res.StatusCode < 300 && req.OnDelta != nil && isEventStream(res) {
+		raw, err = readOpenAIStream(res.Body, req.OnDelta)
+	} else {
+		raw, err = io.ReadAll(io.LimitReader(res.Body, 32<<20))
+	}
 	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			return nil, err
+		}
+		var le *Error
+		if errors.As(err, &le) {
+			le.RequestID, le.RetryAfter = reqID, ParseRetryAfter(res.Header.Get("Retry-After"))
+			return nil, le
+		}
 		return nil, &Error{Provider: "openai", Code: "network_error", Message: err.Error(), Retryable: true}
 	}
-	reqID := res.Header.Get("x-request-id")
 	if res.StatusCode >= 300 {
 		code, retryable := Classify(res.StatusCode)
 		// OpenAI answers 429 to an account without credit too; waiting

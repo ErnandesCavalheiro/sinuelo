@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ErnandesCavalheiro/sinuelo/internal/agent"
+	"github.com/ErnandesCavalheiro/sinuelo/internal/deltas"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/domain"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/events"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/llm"
@@ -36,6 +37,7 @@ type Server struct {
 	routes []*http.ServeMux
 	tasks  taskWake
 	runs   runWake
+	deltas deltas.Hub
 }
 
 // Route names the pattern a request matches, like "GET /v1/runs/{id}":
@@ -362,6 +364,15 @@ func (s *Server) listEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
 	if strings.Contains(r.Header.Get("Accept"), "text/event-stream") {
+		// ?from=turn starts at the latest turn, to follow the reply to it.
+		if r.URL.Query().Get("from") == "turn" {
+			start, err := s.turnStart(r.Context(), tenant(r), id)
+			if err != nil {
+				s.storeError(w, r, err)
+				return
+			}
+			after = start
+		}
 		if last, err := strconv.ParseInt(r.Header.Get("Last-Event-ID"), 10, 64); err == nil {
 			after = last
 		}

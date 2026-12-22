@@ -148,14 +148,21 @@ export const api = {
 /**
  * Follow a run's journal live (SSE over fetch, so the API key travels in a
  * header, never in the URL). Reconnects from the last event. Returns a stop function.
+ *
+ * onReply gets the text of the model reply being written, "" when it must be
+ * discarded: none of it is in the journal until the step completes.
  */
-export function follow(runId: string, after: number, onEvent: (e: RunEvent) => void, onEnd: () => void): () => void {
+export function follow(runId: string, after: number, onEvent: (e: RunEvent) => void, onEnd: () => void, onReply: (text: string) => void): () => void {
   const ctrl = new AbortController();
   let last = after;
+  let reply = "";
+  const show = (text: string) => {
+    if (text !== reply) onReply((reply = text));
+  };
   (async () => {
     while (!ctrl.signal.aborted) {
       try {
-        const r = await fetch(`/v1/runs/${runId}/events`, {
+        const r = await fetch(`/v1/runs/${runId}/events?deltas=true`, {
           headers: { Authorization: `Bearer ${auth.key ?? ""}`, Accept: "text/event-stream", "Last-Event-ID": String(last) },
           signal: ctrl.signal,
         });
@@ -175,8 +182,13 @@ export function follow(runId: string, after: number, onEvent: (e: RunEvent) => v
             else if (line === "" && data.length) {
               const ev = JSON.parse(data.join("\n")) as RunEvent;
               data = [];
-              last = ev.sequence;
-              onEvent(ev);
+              if (ev.type === "step.delta") show(ev.payload.first ? ev.payload.text : reply + ev.payload.text);
+              else if (ev.type === "step.reset") show("");
+              else {
+                last = ev.sequence;
+                if (ev.type === "STEP_COMPLETED") show("");
+                onEvent(ev);
+              }
             }
           }
         }
@@ -184,6 +196,7 @@ export function follow(runId: string, after: number, onEvent: (e: RunEvent) => v
         return;
       } catch {
         if (ctrl.signal.aborted) return;
+        show(""); // partial text is only good on the connection that sent it
         await new Promise((res) => setTimeout(res, 1500));
       }
     }

@@ -5,11 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"time"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/anthropics/anthropic-sdk-go/v2/packages/param"
+	"github.com/anthropics/anthropic-sdk-go/v2/packages/ssestream"
+	"github.com/anthropics/anthropic-sdk-go/v2/shared"
 
 	"github.com/ErnandesCavalheiro/sinuelo/internal/events"
 )
@@ -78,7 +82,13 @@ func (a *Anthropic) Complete(ctx context.Context, req Request) (*Response, error
 	}
 
 	start := time.Now()
-	msg, err := a.client.Messages.New(ctx, params)
+	var msg *anthropic.Message
+	var err error
+	if req.OnDelta != nil {
+		msg, err = a.stream(ctx, params, req.OnDelta)
+	} else {
+		msg, err = a.client.Messages.New(ctx, params)
+	}
 	if err != nil {
 		return nil, classifyAnthropic(err)
 	}
@@ -110,11 +120,64 @@ func (a *Anthropic) Complete(ctx context.Context, req Request) (*Response, error
 	return resp, nil
 }
 
+// stream makes the same request with "stream": true and accumulates the events
+// into the message a plain request would have returned. A server that answers
+// with plain JSON anyway (some gateways do) is read as such.
+func (a *Anthropic) stream(ctx context.Context, params anthropic.MessageNewParams, onDelta func(string)) (*anthropic.Message, error) {
+	var res *http.Response
+	if err := a.client.Post(ctx, "v1/messages", params, &res, option.WithJSONSet("stream", true)); err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	var msg anthropic.Message
+	if !isEventStream(res) {
+		return &msg, json.NewDecoder(res.Body).Decode(&msg)
+	}
+
+	stream := ssestream.NewStream[anthropic.MessageStreamEventUnion](ssestream.NewDecoder(res), nil)
+	stopped := false
+	for stream.Next() {
+		ev := stream.Current()
+		if err := msg.Accumulate(ev); err != nil {
+			return nil, err
+		}
+		switch {
+		case ev.Type == "content_block_start" && ev.ContentBlock.Type == "text" && ev.ContentBlock.Text != "":
+			onDelta(ev.ContentBlock.Text)
+		case ev.Type == "content_block_delta" && ev.Delta.Type == "text_delta" && ev.Delta.Text != "":
+			onDelta(ev.Delta.Text)
+		case ev.Type == "message_stop":
+			stopped = true
+		}
+	}
+	if err := stream.Err(); err != nil {
+		return nil, err
+	}
+	if !stopped {
+		return nil, io.ErrUnexpectedEOF // cut off: what arrived is not the reply
+	}
+	return &msg, nil
+}
+
+// streamErrorStatus is the HTTP status each error type stands for, for an
+// error that arrives inside a stream that had already answered 200.
+var streamErrorStatus = map[shared.ErrorType]int{
+	"invalid_request_error": 400, "authentication_error": 401, "billing_error": 402,
+	"permission_error": 403, "not_found_error": 404, "rate_limit_error": 429,
+	"api_error": 500, "timeout_error": 408, "overloaded_error": 529,
+}
+
 func classifyAnthropic(err error) error {
 	var apiErr *anthropic.Error
 	if errors.As(err, &apiErr) {
-		code, retryable := Classify(apiErr.StatusCode)
-		e := &Error{Provider: "anthropic", Status: apiErr.StatusCode, Code: code, Retryable: retryable,
+		status := apiErr.StatusCode
+		if status < 300 { // mid-stream
+			if status = streamErrorStatus[apiErr.Type()]; status == 0 {
+				status = 500
+			}
+		}
+		code, retryable := Classify(status)
+		e := &Error{Provider: "anthropic", Status: status, Code: code, Retryable: retryable,
 			Message: apiErr.Error(), RequestID: apiErr.RequestID}
 		if apiErr.Response != nil {
 			e.RetryAfter = ParseRetryAfter(apiErr.Response.Header.Get("Retry-After"))

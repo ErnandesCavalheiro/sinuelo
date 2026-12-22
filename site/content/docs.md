@@ -87,6 +87,18 @@ print(await run.reply())
 await run.end()
 ```
 
+## Streaming the reply
+
+`reply_stream()` in Python and `replyStream()` in TypeScript give the answer as the model writes it:
+
+```python
+text = ""
+async for chunk in run.reply_stream():
+    text = chunk.text if chunk.reset else text + chunk.text
+```
+
+At the end `text` is what `reply()` returns. `reset` means: replace what you have shown. It happens when a model call is retried or its worker dies, when the model starts again after using a tool, or when the connection drops.
+
 ## Limits
 
 A run can have `max_steps`, `max_cost` and `max_duration`. There is no limit unless you set one, so set at least `max_steps` for an agent that runs unattended. A run that reaches a limit pauses instead of failing, so you can raise it and resume.

@@ -52,7 +52,7 @@
 const $ = (id) => document.getElementById(id);
 const log = $("log"), text = $("text"), send = $("send"), endBtn = $("end");
 let chatId = location.hash.slice(1) || null;
-let source = null, typing = null, busy = false, over = false;
+let source = null, typing = null, draft = null, busy = false, over = false;
 
 function add(cls, content) {
   const el = document.createElement("div");
@@ -66,6 +66,13 @@ function add(cls, content) {
 function setTyping(label) {
   typing?.remove();
   typing = label ? add("typing", label) : null;
+}
+
+// The reply being written. It is not saved yet: it goes away when the reply,
+// which is, arrives, or when what was written has to be discarded.
+function dropDraft() {
+  draft?.remove();
+  draft = null;
 }
 
 function setBusy(b) {
@@ -110,10 +117,18 @@ function follow() {
   // A fresh EventSource replays the conversation from the start; after a
   // dropped connection it resumes with Last-Event-ID, so nothing repeats.
   source = new EventSource(`/api/chats/${chatId}/events`);
+  source.onerror = dropDraft; // partial text is only good on the connection that sent it
   const on = (kind, f) => source.addEventListener(kind, (e) => f(JSON.parse(e.data)));
   on("user", (d) => { add("msg user", d.text); setTyping("Assistant is typing"); setBusy(true); });
-  on("working", (d) => setTyping(`Running ${d.tool}`));
-  on("reply", (d) => { setTyping(null); add("msg agent", d.text); setBusy(false); });
+  on("delta", (d) => {
+    setTyping(null);
+    if (!draft) draft = add("msg agent", "");
+    draft.textContent = d.first ? d.text : draft.textContent + d.text;
+    log.scrollTop = log.scrollHeight;
+  });
+  on("reset", () => { dropDraft(); setTyping("Assistant is typing"); });
+  on("working", (d) => { dropDraft(); setTyping(`Running ${d.tool}`); });
+  on("reply", (d) => { dropDraft(); setTyping(null); add("msg agent", d.text); setBusy(false); });
   on("approval", approvalCard);
   on("decided", (d) => {
     const el = document.getElementById("approval-" + d.id);
@@ -128,6 +143,7 @@ function follow() {
 
 function finish(note) {
   over = true;
+  dropDraft();
   setTyping(null);
   add("note", note);
   setBusy(false);

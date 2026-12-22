@@ -31,6 +31,8 @@ h1 em{font-style:normal;color:var(--accent)}
 .btn.s{border:1px solid var(--line);color:var(--text);background:var(--card)}.btn.s:hover{border-color:var(--accent)}
 pre{background:var(--code);color:var(--code-t);padding:18px 20px;border-radius:var(--r);overflow-x:auto;margin:0;line-height:1.55}
 pre .c{color:#9c8f84}pre .k{color:#f0a37f}pre .s{color:#c9d89a}
+#quickstart pre{font-size:.82em}
+.note{font-size:.85rem;color:var(--muted);margin:10px 0 0}
 .term-h{font-size:.8rem;color:var(--muted);margin:0 0 8px;font-weight:600;text-transform:uppercase;letter-spacing:.06em}
 section{padding:64px 0;border-top:1px solid var(--line)}
 h2{font-size:clamp(1.5rem,3vw,2rem);margin:0 0 12px;letter-spacing:-.01em}
@@ -95,17 +97,23 @@ footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px}
     </div>
   </div>
   <div id="quickstart">
-    <p class="term-h">Quickstart · no model key needed</p>
-<pre><span class="c"># Postgres (needs Docker)</span>
-docker compose up -d
+    <p class="term-h">Quickstart from source · no model key needed</p>
+<pre><span class="c"># needs Go 1.27.4+, Docker and Python 3.11+</span>
+git clone https://github.com/ErnandesCavalheiro/sinuelo
+cd sinuelo
+go install ./cmd/sinuelo
+docker compose up -d --wait
 
 <span class="c"># the runtime: API, worker and web UI on :8090</span>
-go install github.com/ErnandesCavalheiro/sinuelo/cmd/sinuelo@latest
 sinuelo dev
 
-<span class="c"># in another terminal: a run that survives killing the server</span>
-python examples/hello/hello.py
+<span class="c"># in another terminal, in the same folder</span>
+python3 -m venv .venv
+.venv/bin/pip install ./sdk/python
+<span class="c"># a run that survives killing the server</span>
+.venv/bin/python examples/hello/hello.py
 sinuelo runs tail &lt;id&gt;</pre>
+    <p class="note"><code>$(go env GOPATH)/bin</code> must be on your <code>PATH</code>. On Windows, use <code>.venv\Scripts</code> instead of <code>.venv/bin</code>. <a href="https://github.com/ErnandesCavalheiro/sinuelo#quickstart">More in the README</a>.</p>
   </div>
 </div>
 
@@ -179,6 +187,7 @@ sinuelo runs tail &lt;id&gt;</pre>
 <section id="code">
   <h2>Define agents and tools in your language</h2>
   <p class="sub">The agent loop runs in the Go workers; your tools run in your own process, in Python or TypeScript. One agent can mix both.</p>
+  <p class="sub">TypeScript: <code>npm install sinuelo zod</code>. Python: not on PyPI yet, so run <code>pip install ./sdk/python</code> from a checkout.</p>
   <div class="tabs" role="tablist">
     <button role="tab" aria-selected="true" aria-controls="py" id="t-py">Python</button>
     <button role="tab" aria-selected="false" aria-controls="ts" id="t-ts">TypeScript</button>
@@ -274,7 +283,7 @@ refunds = Agent(
 </main>
 
 <footer><div class="wrap">
-  <span><strong>Sinuelo</strong> · open source · License: TBD</span>
+  <span><strong>Sinuelo</strong> · open source · <a href="https://github.com/ErnandesCavalheiro/sinuelo/blob/main/LICENSE">Apache License 2.0</a></span>
   <span><a href="https://github.com/ErnandesCavalheiro/sinuelo">github.com/ErnandesCavalheiro/sinuelo</a></span>
 </div></footer>
 

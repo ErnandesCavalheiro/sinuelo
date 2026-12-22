@@ -25,6 +25,7 @@ import (
 	"github.com/ErnandesCavalheiro/sinuelo/internal/logx"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/observe"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/store"
+	"github.com/ErnandesCavalheiro/sinuelo/internal/tools"
 	webui "github.com/ErnandesCavalheiro/sinuelo/internal/ui"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/worker"
 )
@@ -89,6 +90,18 @@ func runtimeCmd(mode string, args []string) error {
 	ctx, stop := shutdownContext(u)
 	defer stop()
 
+	runServer, runWorker := mode != "worker", mode != "server"
+	var toolPolicy *tools.Policy
+	if runWorker {
+		// Before anything else: a mistake here must stop the start, not
+		// surface later as a failed tool call.
+		p, err := tools.ParsePolicy(os.Getenv(tools.ToolEnvVar), os.Getenv(tools.AllowedHostsVar))
+		if err != nil {
+			return userError{msg: err.Error(), hints: []string{"see `sinuelo help env`"}}
+		}
+		toolPolicy = p
+	}
+
 	logOpts := logx.FromEnv()
 	logger := logx.New(os.Stdout, logOpts)
 	pretty := logOpts.Pretty(os.Stdout)
@@ -113,7 +126,6 @@ func runtimeCmd(mode string, args []string) error {
 	tel.serveMetrics(ctx, logger)
 
 	addr := env("SINUELO_HTTP_ADDR", ":8090")
-	runServer, runWorker := mode != "worker", mode != "server"
 	if runServer {
 		if err := portFree(addr); err != nil {
 			return err
@@ -150,7 +162,7 @@ func runtimeCmd(mode string, args []string) error {
 			eng := &engine.Engine{Store: st, Agents: agent.NewRegistry(
 				llm.NewAnthropic(os.Getenv("ANTHROPIC_API_KEY"), os.Getenv("ANTHROPIC_BASE_URL")),
 				llm.NewOpenAI(os.Getenv("OPENAI_API_KEY"), os.Getenv("OPENAI_BASE_URL")),
-			), Logger: logger}
+			).WithToolPolicy(toolPolicy), Logger: logger}
 			errs <- worker.New(wcfg, st, eng, logger).Run(ctx)
 		}()
 	}

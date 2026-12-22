@@ -129,6 +129,7 @@ type LLMAgent struct {
 	model    string
 	provider llm.Provider
 	tools    map[string]ToolConfig
+	policy   *tools.Policy // limits on HTTP tools; nil grants nothing extra
 }
 
 func LLMFactory(p llm.Provider) Factory {
@@ -153,6 +154,23 @@ func NewRegistry(providers ...llm.Provider) Registry {
 		r[p.Name()] = LLMFactory(p)
 	}
 	return r
+}
+
+// WithToolPolicy returns a registry whose agents call HTTP tools under p, the
+// operator's policy. It is applied when a step runs, not when an agent is
+// registered.
+func (r Registry) WithToolPolicy(p *tools.Policy) Registry {
+	out := Registry{}
+	for name, factory := range r {
+		out[name] = func(raw json.RawMessage) (Agent, error) {
+			a, err := factory(raw)
+			if l, ok := a.(*LLMAgent); ok && l != nil {
+				l.policy = p
+			}
+			return a, err
+		}
+	}
+	return out
 }
 
 // scriptFactory builds an LLM agent whose model is the script in its own
@@ -383,7 +401,7 @@ func (a *LLMAgent) runTool(ctx context.Context, state *events.RunState, step *ev
 		}
 		return nil, nil, &Deferred{Queue: queue, Tool: in.Tool, Input: in.Input}
 	}
-	out, err := t.Executor.Execute(ctx, tools.Call{
+	out, err := t.Executor.Execute(ctx, a.policy, tools.Call{
 		RunID: state.RunID.String(), StepKey: step.Key, IdempotencyKey: step.IdempotencyKey,
 		Tool: in.Tool, Input: in.Input,
 	})

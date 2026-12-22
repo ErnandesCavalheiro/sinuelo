@@ -228,6 +228,17 @@ The spec's endpoints, plus these:
 - **No public release is part of this change.** The registry currently returns 404 for `sinuelo`; the npm name must be available/reserved by the maintainer, and the repository must be configured as a trusted publisher. The current package version is `0.1.0`; no version tag exists yet.
 - **Run outputs stay untrusted JSON.** `RunResult.output` remains `unknown` and consumers validate it against their own schema, because the result shape is defined by each agent and its tools.
 
+## HTTP tool limits
+
+Agent configurations come from API clients, while HTTP tools are called by the Go worker, with the worker's environment and network. So the operator grants access on the worker; the configuration cannot.
+
+- **Environment variables are bound to hosts** by `SINUELO_TOOL_ENV` (`NAME=host[:port]`, comma-separated). Empty by default. This breaks `env:NAME` headers that relied on reading any variable. Binding the variable to hosts, and not only listing its name, matters because the agent also chooses the URL. A binding applies to every tenant; per-tenant secrets are still left for later (D10).
+- **Checked at execution**, so runs whose agent snapshot predates a policy are covered too.
+- **A refused call is permanent.** Nothing was sent (D5), and only a change of configuration would change the result, so retrying does not help. The model receives the error, which names the variable and the setting.
+- **Redirects are not followed,** because custom headers would travel to a host that was never checked. `307`/`308` ask for the request to be sent elsewhere, so it was not handled: permanent. `301`/`302`/`303` (and other 3xx) are also used to answer a handled POST, so the outcome is ambiguous: an idempotent tool is retried and a non-idempotent one goes to reconciliation.
+- **Link-local and metadata addresses are always refused,** in the dialer, after name resolution, so a name cannot change its answer between check and connect. Behind an HTTP proxy the dialer only sees the proxy; the worker then checks what it can resolve, and the proxy has to enforce the rest.
+- **Private networks and localhost stay reachable,** because self-hosted tools live there. `SINUELO_TOOL_ALLOWED_HOSTS` is the strict allowlist for deployments with untrusted tenants.
+
 ## Open questions (to decide during testing)
 
 - The default policy for an uncertain LLM call (repeat vs. suspend).

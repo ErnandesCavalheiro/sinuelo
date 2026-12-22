@@ -121,9 +121,31 @@ The worker reads `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`, and optionally `*_BASE_
 
 - `model` is `provider:model` (`anthropic:…`, `openai:…`, `script:…`, `fake:echo`).
 - The tool receives a POST with `{run_id, step_key, idempotency_key, tool, input}` and an `Idempotency-Key` header. Both stay the same on every attempt of the same step.
-- Header values written as `env:NAME` are read from the worker's environment. Secrets never reach the journal.
+- Header values written as `env:NAME` are read from the worker's environment, if the operator allows that variable for the tool's host (see [HTTP tool limits](#http-tool-limits)). Secrets never reach the journal.
 - Tools are **not idempotent by default**. If the outcome is unknown (timeout, 5xx), the step becomes `UNKNOWN` and the run is suspended for reconciliation instead of being retried blindly. `429`/`503` and refused connections are always retried.
 - A definite tool error (4xx) goes back to the model as a `tool_result` with an error, and the run continues.
+- Redirects are not followed; use the tool's final URL. A `301`, `302` or `303` counts as an unknown outcome, because it can be the answer to a call that was handled. A `307` or `308` counts as a definite error.
+
+### HTTP tool limits
+
+Agents are defined by API clients, but HTTP tools are called by the worker. What the worker may read and reach is set by the operator, on the worker, and checked every time a tool runs.
+
+```sh
+# Which variables tool headers may read, and where each may be sent.
+SINUELO_TOOL_ENV="CRM_TOKEN=crm.internal,STRIPE_KEY=api.stripe.com:443"
+# Optional: the only hosts HTTP tools may call.
+SINUELO_TOOL_ALLOWED_HOSTS="crm.internal,api.stripe.com"
+```
+
+> **Breaking change:** `env:NAME` headers used to read any variable. `SINUELO_TOOL_ENV` is empty by default, so add an entry for each variable your agents use, or those tool calls fail with an error naming the variable.
+
+- Entries are `host` (any port) or `host:port`, matched exactly and ignoring case. There are no wildcards; repeat a variable name to allow several hosts. Invalid syntax stops the worker at startup.
+- A listed variable is available to the agents of **every tenant**, for the hosts it is bound to. Only list a variable for a host where that is acceptable.
+- An entry does not require TLS. Use `https://` URLs for any tool that receives a secret across a network you do not trust.
+- A variable that is not allowed, or allowed but unset, fails the call without sending the request.
+- Link-local and cloud metadata addresses (`169.254.0.0/16`, `fe80::/10`, `fd00:ec2::254` and similar) are always refused, checked against the address actually dialled.
+- Private networks and `localhost` are reachable by default, for self-hosted tools. **If your tenants are not trusted, set `SINUELO_TOOL_ALLOWED_HOSTS`.**
+- With `HTTP_PROXY`/`HTTPS_PROXY`, the proxy resolves names and connects. The worker still refuses names that it can see resolve to a refused address, but the proxy must enforce the same rules.
 - The cost of each call comes from the price table in `internal/llm`, or from `"pricing": {"input_per_mtok", "output_per_mtok"}` in the configuration.
 
 ## Python SDK

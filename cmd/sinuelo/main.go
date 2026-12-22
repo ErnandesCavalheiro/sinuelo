@@ -76,6 +76,20 @@ Worker
   SINUELO_SHUTDOWN_GRACE                  time to finish steps on Ctrl+C before handing runs back (20s)
   SINUELO_TASK_LEASE                      tool worker lease between heartbeats (30s)
 
+HTTP tools (dev, worker)
+  SINUELO_TOOL_ENV            variables that "env:NAME" tool headers may read, each bound to
+                              the hosts it may be sent to: NAME=host or NAME=host:port,
+                              comma-separated; repeat NAME for more hosts. No wildcards.
+                              Every tenant's agents may use a listed variable with its hosts.
+                              default: empty, no variable can be read
+                              e.g. CRM_TOKEN=crm.internal,STRIPE_KEY=api.stripe.com:443
+  SINUELO_TOOL_ALLOWED_HOSTS  the only hosts HTTP tools may call: host or host:port,
+                              comma-separated (default: any). Set it if tenants are untrusted:
+                              private networks and localhost are otherwise reachable.
+  Link-local and cloud metadata addresses are always refused, and redirects are not
+  followed. With HTTP_PROXY/HTTPS_PROXY set, the proxy resolves names itself, so it
+  must enforce the address rules too.
+
 Operator commands (runs, approvals, reconcile, agents, workers)
   SINUELO_URL                 API address (default from .sinuelo/dev.json, else http://localhost:8090)
   SINUELO_API_KEY             API key (default from .sinuelo/dev.json, written by ` + "`sinuelo dev`" + `)

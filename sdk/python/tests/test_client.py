@@ -57,3 +57,41 @@ def test_api_errors_are_typed():
     assert isinstance(api_error(503, "unavailable", "db down"), sinuelo.Unavailable)
     err = api_error(401, "unauthorized", "bad key")
     assert err.code == "unauthorized" and "hint:" in str(err)
+
+
+class EndsAfter:
+    """A client whose run completes once ``checks`` status checks were made."""
+
+    def __init__(self, checks: int):
+        self.left = checks
+
+    async def _request(self, method, path, **kw):
+        self.left -= 1
+        return {"id": "r", "status": "RUNNING" if self.left > 0 else "COMPLETED"}
+
+
+@pytest.mark.parametrize("call, longest", [("wait", 1.0), ("reply", 0.5)])
+def test_waiting_checks_often_at_first_and_then_at_the_interval(monkeypatch, call, longest):
+    delays = []
+
+    async def sleep(seconds):
+        delays.append(seconds)
+
+    monkeypatch.setattr("sinuelo.client.asyncio.sleep", sleep)
+    run = sinuelo.client.Run(EndsAfter(30), {"id": "r", "status": "PENDING"})
+    asyncio.run(getattr(run, call)())
+    assert len(delays) == 29 and delays[0] == 0.05
+    assert delays == sorted(delays) and delays[-1] == longest
+    # Never much longer than a quarter of the time already waited.
+    assert all(d <= 0.05 + sum(delays[:i]) * 0.25 + 1e-9 for i, d in enumerate(delays))
+
+
+def test_a_short_poll_interval_is_respected(monkeypatch):
+    delays = []
+
+    async def sleep(seconds):
+        delays.append(seconds)
+
+    monkeypatch.setattr("sinuelo.client.asyncio.sleep", sleep)
+    asyncio.run(sinuelo.client.Run(EndsAfter(4), {"id": "r"}).wait(poll_interval=0.01))
+    assert delays == [0.01] * 3

@@ -31,7 +31,7 @@ function Article({ src }: { src: string }) {
 
 export const HowItWorks = () => (
   <>
-    <PageHead title={<>Write it down first, <em>then act.</em></>}>
+    <PageHead title="How it works">
       Sinuelo records what a run is about to do before it does it. When a process dies, the next one reads the record and knows what is safe to repeat.
     </PageHead>
     <Article src={how} />
@@ -40,7 +40,7 @@ export const HowItWorks = () => (
 
 export const Docs = () => (
   <>
-    <PageHead title={<>From clone to <em>first run.</em></>}>
+    <PageHead title="Docs">
       Start locally without a model key, then define your own agent and take it to production.
     </PageHead>
     <Article src={docs} />

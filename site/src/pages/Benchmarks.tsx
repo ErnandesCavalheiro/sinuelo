@@ -28,8 +28,8 @@ const versus: string[][] = [
 export default function Benchmarks() {
   return (
     <>
-      <PageHead title={<>What durability <em>costs</em></>}>
-        Saving every step has a price. These are the numbers for the runtime alone: the model and the tools are fake and answer at once, so everything you see is Sinuelo and Postgres.
+      <PageHead title="Benchmarks">
+        What Sinuelo adds to a run. The model and the tools are fake and answer at once unless a table says otherwise, so the time measured is the runtime and Postgres.
       </PageHead>
 
       <section className="wrap figures">
@@ -39,8 +39,8 @@ export default function Benchmarks() {
       </section>
 
       <section className="wrap band">
-        <h2 id="long-runs">Step 1000 costs <em>about the same as step 10</em></h2>
-        <p className="lead">It did not until December 2026. Every write used to read the run's whole history first, so an agent got slower the longer it lived. Now the worker reads only what it has not seen.</p>
+        <h2 id="long-runs">Cost of a step in a long run</h2>
+        <p className="lead">Step 1000 costs about the same as step 10. Until December 2026 every write read the whole history of the run first, so long runs got slower.</p>
         <LongRuns />
         <details><summary>Show the numbers</summary>
           <Table head={["Outputs", "Before: early → late", "Growth", "Now: early → late", "Growth (range over 6 rounds)"]}
@@ -50,8 +50,8 @@ export default function Benchmarks() {
       </section>
 
       <section className="wrap band">
-        <h2 id="throughput">Postgres is <em>the ceiling</em></h2>
-        <p className="lead">Adding workers helps until the database is busy. From 4 to 16 workers, plain steps gain a little and runs with tools get slower.</p>
+        <h2 id="throughput">Throughput</h2>
+        <p className="lead">Postgres is the limit. Adding workers helps until the database is busy. From 4 to 16 workers, plain steps gain a little and runs with tools get slower.</p>
         <Island name="Throughput" scenarios={throughput} />
         <details><summary>Show the numbers</summary>
           <Table head={["Scenario", "Workers", "Steps/s, 200 runs", "Steps/s, 1000 runs"]}
@@ -61,7 +61,7 @@ export default function Benchmarks() {
       </section>
 
       <section className="wrap band">
-        <h2 id="comparison">Next to a plain loop <em>and LangGraph</em></h2>
+        <h2 id="comparison">Compared with a plain loop and LangGraph</h2>
         <p className="lead">The same agent, the same tools and the same fake model. A plain loop saves nothing and is the fastest at one run at a time. LangGraph saves to Postgres too, and starts and steps short runs faster than Sinuelo. Sinuelo stores less, and gets more runs through when the model answers at once. With a slow model its default settings hold it back.</p>
         <Table head={["What", "Plain loop", "LangGraph", "Sinuelo, HTTP tools", "Sinuelo, Python tool worker"]} rows={versus} />
         <p className="fine">2026-12-22, Linux, 4 CPUs, Postgres 16.16. Medians of 3 rounds. LangGraph 1.3.5 with its Postgres checkpointer and default durability. A worker runs 10 runs at a time by default and a run keeps its place while the model answers, so with a slow model raise <code>SINUELO_WORKER_CONCURRENCY</code>. The plain loop and LangGraph ran in one Python process.</p>
@@ -69,13 +69,13 @@ export default function Benchmarks() {
       </section>
 
       <section className="wrap band">
-        <h2 id="gaps">Where we lose, <em>and what we are changing</em></h2>
+        <h2 id="gaps">Where Sinuelo is slower, and what we are changing</h2>
         <p className="lead">LangGraph is ahead of us in four places. Each has a known cause and a change on the <A to="/roadmap/">roadmap</A>. We will run the same comparison again after each one and publish the result, better or not.</p>
         <Table head={gaps.head} rows={gaps.rows.map((r) => r.map((c) => <Html html={inline(c, "docs/")} />))} />
       </section>
 
       <section className="wrap band">
-        <h2 id="budget">The budget we <em>hold ourselves to</em></h2>
+        <h2 id="budget">Performance targets</h2>
         <p className="lead">Moving an agent to Sinuelo should not make it slower or more expensive. These are the targets, and where each one stands.</p>
         <Table head={["What", "Target", "Today"]} rows={[
           ["Step 1000 against step 10, p50", "at most ×1.5", `Met at the median without a tool worker: ×${longRuns.map((v) => v.after.ratio).join(", ×")}. Not met with one: ×6.4 in one run`],
@@ -87,7 +87,7 @@ export default function Benchmarks() {
       </section>
 
       <section className="wrap band">
-        <h2 id="reproduce">Run it <em>yourself</em></h2>
+        <h2 id="reproduce">Reproduce it</h2>
         <Html html={codeBlock("make bench                      # the full matrix, in bin/benchmark.json\nbin/bench -bin bin/sinuelo -scenarios long   # one 1000-step run per variant", "sh")} />
         <p>The <a href={blob("docs/benchmark.md")}>full report</a> has every case, p99s, connections and locks, and the four problems the first run found. The <a href={blob("docs/benchmark.json")}>raw data</a> is there too.</p>
       </section>

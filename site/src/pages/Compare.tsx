@@ -10,8 +10,8 @@ const options = [
 export default function Compare() {
   return (
     <>
-      <PageHead title={<>When to use it, <em>and when not to</em></>}>
-        Most agents do not need a durable runtime on day one. Here is how we would choose.
+      <PageHead title="When to use it">
+        Many agents do not need a durable runtime. This is how we would choose.
       </PageHead>
       <section className="wrap options">
         {options.map((o) => (
@@ -24,7 +24,7 @@ export default function Compare() {
       </section>
       <section className="wrap band split top-aligned">
         <div>
-          <h2>Not yet <em>in Sinuelo</em></h2>
+          <h2>Not available yet</h2>
           <p>If you need one of these today, choose something else or wait. They are on the <A to="/roadmap/">roadmap</A>, except the last two.</p>
         </div>
         <ul className="ticks">

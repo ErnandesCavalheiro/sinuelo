@@ -9,8 +9,8 @@ const report = /```\n([\s\S]+?)\n```/.exec(chaosReport)![1]!;
 export default function Guarantees() {
   return (
     <>
-      <PageHead title={<>Promises <em>with edges</em></>}>
-        No runtime can make an outside system do something exactly once. This is what Sinuelo does promise, where that stops, and how we try to break it.
+      <PageHead title="Guarantees">
+        What Sinuelo guarantees, what it does not, and how we test it.
       </PageHead>
       <section className="wrap two">
         <div className="panel yes">
@@ -35,8 +35,8 @@ export default function Guarantees() {
       </section>
       <section className="dark">
         <div className="wrap">
-          <h2>We kill it <em>on purpose</em></h2>
-          <p className="lead">The chaos test starts a server, three workers and two tool workers as separate processes, and gives them random agents. Then it kills processes with no warning, restarts Postgres, and makes the outside world fail after the effect already happened.</p>
+          <h2>The chaos test</h2>
+          <p className="lead">It starts a server, three workers and two tool workers as separate processes and gives them random agents. While they run, it kills processes, restarts Postgres and makes tools fail after they have already taken effect.</p>
           <div className="figures">
             <div><b>{chaos.runs}</b><span>runs, all finished</span></div>
             <div><b>{chaos.kills}</b><span>processes killed</span></div>
@@ -50,8 +50,8 @@ export default function Guarantees() {
       </section>
       <section className="wrap band split top-aligned">
         <div>
-          <h2>Who tests <em>the test?</em></h2>
-          <p>A checker that always says zero is worthless. So there is a sabotage mode: it lies to the runtime, declaring unsafe tools as idempotent, and the checker must catch the damage. In a 60-second run it found 6 duplicated effects and failed, as it should.</p>
+          <h2>Checking the checker</h2>
+          <p>To show that the checker can find a problem, a sabotage mode declares unsafe tools as idempotent. In a 60-second run it found 6 duplicated effects and failed, as it should.</p>
           <p>A 60-second session runs on every pull request that touches the runtime, and a 10-minute one with Postgres restarts is scheduled every night.</p>
           <p><a className="more" href={blob("docs/chaos-report.md")}>How to read the report</a></p>
         </div>

@@ -9,6 +9,7 @@
   --ink: #1f1c18;
   --ink-2: #57514a;
   --ink-3: #8a8279;
+  --bell: #54781f;
   --brand: #b4532a;
   --brand-2: #9a4522;
   --brand-ink: #ffffff;
@@ -38,6 +39,7 @@
   --ink: #eee9e2;
   --ink-2: #b6aea4;
   --ink-3: #857d72;
+  --bell: #c4f05b;
   --brand: #e07a4b;
   --brand-2: #ea8b5e;
   --brand-ink: #1a1512;
@@ -89,7 +91,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
   background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5;
 }
 .brand { display: flex; align-items: center; gap: 9px; font-weight: 680; font-size: 15px; letter-spacing: -0.01em; }
-.brand-mark { width: 26px; height: 26px; border-radius: 7px; background: var(--brand); display: grid; place-items: center; flex: none; }
+.brand-mark { width: 24px; height: 24px; flex: none; fill: var(--ink); }
+.brand-mark .clapper { fill: var(--bell); }
 .nav { display: flex; align-items: stretch; gap: 2px; height: 100%; }
 .nav a {
   display: flex; align-items: center; gap: 7px; padding: 0 12px; color: var(--ink-2); font-weight: 550; font-size: 13.5px;

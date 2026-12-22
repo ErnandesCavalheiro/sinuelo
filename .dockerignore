@@ -1,0 +1,15 @@
+# Only the Go sources, migrations and the built UI are needed.
+.git
+.github
+.sinuelo
+**/.env
+bin
+**/node_modules
+**/.venv
+**/__pycache__
+docs
+examples
+sdk
+site
+ui
+tests

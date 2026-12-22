@@ -17,6 +17,7 @@ The runtime and each SDK are versioned and released separately; see [docs/releas
 - Prompt caching of the conversation history on Anthropic models. Cached tokens are recorded, priced and shown in the metrics and on the run page.
 - A `long` benchmark scenario: what a step costs early and late in a 1000-step run.
 - `max_parallel_tools` in an agent's configuration (`max_parallel_tools` in the Python SDK, `maxParallelTools` in TypeScript): how many tool calls of one reply run at once, 10 by default, 1 to run them in order.
+- `rate_limit_max_wait_seconds` in an agent's configuration (`rate_limit_max_wait_seconds` in Python, `rateLimitMaxWaitSeconds` in TypeScript): how long to wait for a rate limited or overloaded model provider.
 - A `fanout` benchmark scenario: a reply with 5 slow tool calls.
 
 ### Changed
@@ -29,6 +30,8 @@ The runtime and each SDK are versioned and released separately; see [docs/releas
 - **Behavior change:** the tool calls of one model reply run at the same time instead of one after the other, and the model is called again when all have ended. If your tools depend on the order of the calls, set `max_parallel_tools` to 1. Runs created before the upgrade keep running their calls one at a time.
 - **Breaking (upgrade):** the journal has a new event, `STEP_DISPATCHED`, that older servers and workers cannot read. Upgrade the server and all workers together.
 - A call that needs approval or becomes `UNKNOWN` no longer stops the other calls of the same reply. An approved call starts without waiting for the other decisions. A run waiting for several tool workers has reason `tools`.
+- **Behavior change:** a rate limited or overloaded model provider (429, 529) no longer fails the run after 5 attempts. It is retried for up to 1 hour, parked between attempts, within `max_duration`. Agents with an explicit `retry` behave as before.
+- OpenAI's `insufficient_quota` fails the run at once instead of being retried.
 - `sinuelo version` reports the release version, or the module version Go built the binary from.
 
 ### Fixed

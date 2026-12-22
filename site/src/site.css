@@ -39,8 +39,8 @@ h2+.lead{margin-top:20px}
 
 .top{border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--paper);z-index:5}
 .top .wrap{display:flex;align-items:center;gap:28px;height:68px}
-.logo{font-size:24px;font-weight:600;letter-spacing:-.06em;text-decoration:none;margin-right:auto}
-.logo span{color:var(--mark)}
+.logo{margin-right:auto}
+.logo svg{display:block;height:34px;width:auto}
 .links{display:flex;gap:26px;font-size:15px}
 .links a{text-decoration:none;padding:10px 0;border-bottom:2px solid transparent}
 .links a:hover,.links a[aria-current]{border-color:var(--mark)}

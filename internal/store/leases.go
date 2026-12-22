@@ -20,6 +20,9 @@ type Lease struct {
 	WorkerID  string
 	Token     int64
 	ExpiresAt time.Time
+	// State is the run as of the claim, so the worker doesn't replay the
+	// journal a second time. It may be behind by the time it is used.
+	State *events.RunState
 }
 
 // ClaimRun atomically picks the oldest claimable run (by creation, not by
@@ -54,7 +57,7 @@ func (s *Store) ClaimRun(ctx context.Context, workerID string, leaseFor time.Dur
 			return err
 		}
 		ev := events.MustNew(events.RunStarted, events.RunStartedPayload{WorkerID: workerID, FencingToken: l.Token})
-		if _, err := appendTx(ctx, tx, tenantID, runID, &l.Token, []events.Event{ev}); err != nil {
+		if l.State, err = appendTx(ctx, tx, tenantID, runID, &l.Token, nil, []events.Event{ev}); err != nil {
 			return err
 		}
 		lease = &l
@@ -94,7 +97,7 @@ func (s *Store) ReleaseRun(ctx context.Context, l *Lease, reason string) error {
 		ev := events.MustNew(events.RunRecovered, events.RunRecoveredPayload{
 			PreviousWorker: l.WorkerID, FencingToken: l.Token, Reason: reason,
 		})
-		_, err = appendTx(ctx, tx, l.TenantID, l.RunID, nil, []events.Event{ev})
+		_, err = appendTx(ctx, tx, l.TenantID, l.RunID, nil, nil, []events.Event{ev})
 		return err
 	})
 }
@@ -145,7 +148,7 @@ func (s *Store) Reap(ctx context.Context, batch int) (RecoverStats, error) {
 			ev := events.MustNew(events.RunRecovered, events.RunRecoveredPayload{
 				PreviousWorker: owner, FencingToken: e.Token, Reason: "lease_expired",
 			})
-			if _, err := appendTx(ctx, tx, e.TenantID, e.RunID, nil, []events.Event{ev}); err != nil {
+			if _, err := appendTx(ctx, tx, e.TenantID, e.RunID, nil, nil, []events.Event{ev}); err != nil {
 				return err
 			}
 			stats.Recovered++
@@ -169,7 +172,7 @@ func (s *Store) Reap(ctx context.Context, batch int) (RecoverStats, error) {
 		}
 		for _, d := range due {
 			ev := events.MustNew(events.RunResumed, events.ReasonPayload{Reason: "timer_due"})
-			if _, err := appendTx(ctx, tx, d[1], d[0], nil, []events.Event{ev}); err != nil {
+			if _, err := appendTx(ctx, tx, d[1], d[0], nil, nil, []events.Event{ev}); err != nil {
 				return err
 			}
 			stats.Resumed++

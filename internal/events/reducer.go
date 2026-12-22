@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -17,30 +20,38 @@ var ErrInvalidEvent = errors.New("invalid event")
 // RunState is the projection of a run's journal. It is a pure function of the
 // events: Reduce(journal) must always equal what the store persisted.
 type RunState struct {
-	RunID           uuid.UUID
-	Status          domain.RunStatus
-	AgentID         uuid.UUID
-	AgentVersion    int
-	Input           json.RawMessage
-	Output          json.RawMessage
-	Error           *ErrorInfo
-	Limits          Limits
-	SuspendReason   string
+	RunID         uuid.UUID
+	Status        domain.RunStatus
+	AgentID       uuid.UUID
+	AgentVersion  int
+	Input         json.RawMessage
+	Output        json.RawMessage
+	Error         *ErrorInfo
+	Limits        Limits
+	SuspendReason string
 	// Messages sent after the first one (the run's input), in order.
 	Messages []Message
 	// ConversationEnded: complete after the current reply instead of waiting.
 	ConversationEnded bool
-	WaitUntil       *time.Time
-	CancelRequested bool
-	CostUSD         float64
-	LastSequence    int64
-	CreatedAt       time.Time
-	StartedAt       *time.Time
-	CompletedAt     *time.Time
+	WaitUntil         *time.Time
+	CancelRequested   bool
+	CostUSD           float64
+	LastSequence      int64
+	CreatedAt         time.Time
+	StartedAt         *time.Time
+	CompletedAt       *time.Time
+
+	// LLMCalls counts the LLM_CALL steps, so a message can be placed without
+	// scanning every step.
+	LLMCalls int
 
 	Steps []*StepState
-	byKey map[string]*StepState
+	byKey map[string]int // index in Steps
 	dirty map[string]struct{}
+	// gen marks the steps this state may change in place; the others are
+	// shared with a clone and are copied first (see mutable).
+	gen        uint64
+	sharedKeys bool // byKey is shared with a clone
 }
 
 // Message is a user message of a conversation. AfterLLM is how many model
@@ -68,6 +79,7 @@ type StepState struct {
 	StartedAt      *time.Time
 	CompletedAt    *time.Time
 	Approval       *ApprovalState
+	gen            uint64 // the RunState.gen that may change this step in place
 }
 
 type ApprovalState struct {
@@ -82,7 +94,43 @@ type ApprovalState struct {
 }
 
 func NewRunState(runID uuid.UUID) *RunState {
-	return &RunState{RunID: runID, byKey: map[string]*StepState{}, dirty: map[string]struct{}{}}
+	return &RunState{RunID: runID, byKey: map[string]int{}, dirty: map[string]struct{}{}, gen: nextGen()}
+}
+
+var generation atomic.Uint64
+
+func nextGen() uint64 { return generation.Add(1) }
+
+// Clone returns a state that can take more events without changing s, and
+// without s's later events changing it. Steps are copied only when one of the
+// two changes them, so the cost does not depend much on how long the run is.
+// The clone starts with no dirty steps. Raw JSON, errors and times are never
+// changed in place, so both keep sharing them.
+func (s *RunState) Clone() *RunState {
+	c := *s
+	c.Steps = slices.Clone(s.Steps)
+	c.Messages = slices.Clip(s.Messages)
+	c.dirty = map[string]struct{}{}
+	// Neither side owns the existing steps or the index any more.
+	s.gen, c.gen = nextGen(), nextGen()
+	s.sharedKeys, c.sharedKeys = true, true
+	return &c
+}
+
+// mutable returns st, or a copy that replaces it in s if st is shared with a
+// clone. Every change to a step goes through here.
+func (s *RunState) mutable(st *StepState) *StepState {
+	if st.gen == s.gen {
+		return st
+	}
+	cp := *st
+	cp.gen = s.gen
+	if st.Approval != nil {
+		ap := *st.Approval
+		cp.Approval = &ap
+	}
+	s.Steps[cp.Sequence-1] = &cp
+	return &cp
 }
 
 // Reduce folds a full journal into a RunState.
@@ -97,9 +145,14 @@ func Reduce(runID uuid.UUID, evs []Event) (*RunState, error) {
 	return s, nil
 }
 
+// Step returns the step with the given key. It is read-only: changes go
+// through events.
 func (s *RunState) Step(key string) (*StepState, bool) {
-	st, ok := s.byKey[key]
-	return st, ok
+	i, ok := s.byKey[key]
+	if !ok {
+		return nil, false
+	}
+	return s.Steps[i], true
 }
 
 func (s *RunState) StepsCompleted() int {
@@ -115,11 +168,12 @@ func (s *RunState) StepsCompleted() int {
 // DirtySteps returns steps touched since the last ClearDirty, in sequence order.
 func (s *RunState) DirtySteps() []*StepState {
 	var out []*StepState
-	for _, st := range s.Steps {
-		if _, ok := s.dirty[st.Key]; ok {
+	for key := range s.dirty {
+		if st, ok := s.Step(key); ok {
 			out = append(out, st)
 		}
 	}
+	slices.SortFunc(out, func(a, b *StepState) int { return a.Sequence - b.Sequence })
 	return out
 }
 
@@ -162,11 +216,11 @@ func (s *RunState) stepFor(e Event, key string) (*StepState, error) {
 	if s.Status != domain.RunRunning && s.Status != domain.RunWaiting && s.Status != domain.RunSuspended {
 		return nil, invalid("%s while run is %s", e.Type, s.Status)
 	}
-	st, ok := s.byKey[key]
+	st, ok := s.Step(key)
 	if !ok {
 		return nil, invalid("%s for unknown step %q", e.Type, key)
 	}
-	return st, nil
+	return s.mutable(st), nil
 }
 
 func tp(t time.Time) *time.Time { return &t }
@@ -297,12 +351,19 @@ func (s *RunState) Apply(e Event) error {
 			return invalid("step %q already scheduled", p.StepKey)
 		}
 		st := &StepState{
-			ID: p.StepID, Key: p.StepKey, Sequence: len(s.Steps) + 1, Type: p.StepType,
+			gen: s.gen,
+			ID:  p.StepID, Key: p.StepKey, Sequence: len(s.Steps) + 1, Type: p.StepType,
 			Name: p.Name, Status: domain.StepReady, Input: p.Input,
 			IdempotencyKey: p.IdempotencyKey, CreatedAt: at,
 		}
+		if s.sharedKeys {
+			s.byKey, s.sharedKeys = maps.Clone(s.byKey), false
+		}
+		s.byKey[st.Key] = len(s.Steps)
 		s.Steps = append(s.Steps, st)
-		s.byKey[st.Key] = st
+		if st.Type == domain.StepLLMCall {
+			s.LLMCalls++
+		}
 		s.dirty[st.Key] = struct{}{}
 
 	case StepStarted:
@@ -458,13 +519,7 @@ func (s *RunState) Apply(e Event) error {
 		if s.ConversationEnded {
 			return invalid("%s after the conversation ended", e.Type)
 		}
-		llm := 0
-		for _, st := range s.Steps {
-			if st.Type == domain.StepLLMCall {
-				llm++
-			}
-		}
-		s.Messages = append(s.Messages, Message{Text: p.Text, From: p.From, AfterLLM: llm, At: at})
+		s.Messages = append(s.Messages, Message{Text: p.Text, From: p.From, AfterLLM: s.LLMCalls, At: at})
 
 	case ConversationEnded:
 		s.ConversationEnded = true
@@ -479,7 +534,12 @@ func (s *RunState) Apply(e Event) error {
 
 func (s *RunState) cancelOpenSteps(at time.Time) {
 	for _, st := range s.Steps {
-		if st.Approval != nil && st.Approval.Status == ApprovalPending {
+		pending := st.Approval != nil && st.Approval.Status == ApprovalPending
+		if !pending && st.Status.Terminal() {
+			continue
+		}
+		st = s.mutable(st)
+		if pending {
 			st.Approval.Status, st.Approval.DecidedAt = ApprovalCancelled, tp(at)
 			s.dirty[st.Key] = struct{}{}
 		}

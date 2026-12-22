@@ -59,7 +59,9 @@ Today's benchmark measures the runtime's throughput with 5-step runs. It does no
 
 ### Flat cost per step
 
-`appendTx` reads and reduces the run's whole journal on every append, inside the transaction that holds the run's row lock. A step does three appends, so total work grows with the square of the run's length. One run, one worker, instant model and tools (2026-12-22, Linux, 4 CPUs, local Postgres 16; one round, so read the trend and not the exact values):
+**Status (2026-12-22): done for the worker's appends; the 1.5× target is met at the median, not in every round.** Last 50 steps of a 1000-step run against steps 2–50: ×1.26 tiny outputs, ×0.93 4 KB, ×1.21 HTTP tool (medians of 6 rounds; 2 of the 18 measurements were above 1.5, at ×1.73 and ×1.75, and one more at ×1.95). Before: ×8.8, ×12.5, ×13.3. Still open: tool workers, approvals and messages replay the whole journal (≈25 ms for a 1000-step run). Numbers in [`benchmark.md`](benchmark.md#long-runs).
+
+The problem, as measured before: `appendTx` reads and reduces the run's whole journal on every append, inside the transaction that holds the run's row lock. A step does three appends, so total work grows with the square of the run's length. One run, one worker, instant model and tools (2026-12-22, Linux, 4 CPUs, local Postgres 16; one round, so read the trend and not the exact values):
 
 | Steps already in the run | Per step p50, tiny outputs | Per step p50, 4 KB tool results |
 |---|---|---|
@@ -83,6 +85,8 @@ The Anthropic adapter puts a cache breakpoint only on the system prompt, so the 
 - **Usage:** record cache writes and reads separately and price them as such; today they count as normal input, so the reported cost, and `max_cost`, are off.
 
 **Done when:** a test checks the breakpoints in the request, and the run page and the metrics show cached tokens.
+
+**Status (2026-12-22): done**, checked against a stub of the API only: no call to a real provider has confirmed the cache hit rate or the billed amounts.
 
 ### Parallel tool calls
 

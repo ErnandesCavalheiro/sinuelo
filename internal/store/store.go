@@ -517,6 +517,7 @@ func appendTx(ctx context.Context, tx pgx.Tx, tenantID, runID uuid.UUID, fencing
 		e := evs[i]
 		e.RunID = runID
 		e.Sequence = state.LastSequence + 1
+		e.Payload = events.Storable(e.Payload)
 		// The state is built from what the journal stored, not from what was
 		// sent: jsonb rewrites key order and spacing. A state kept across
 		// appends must be byte for byte what a replay gives, or the model

@@ -42,6 +42,7 @@ The runtime and each SDK are versioned and released separately; see [docs/releas
 ### Fixed
 
 - CI runs the integration tests; it was skipping them and reporting success.
+- A tool result with a NUL character, half of a surrogate pair or invalid UTF-8 is stored, with U+FFFD in its place. Postgres refused it, so a call that worked ended as unknown, or its run never completed. Requests to the API get the same treatment.
 - An HTTP tool call could be sent twice without a journal record when a reused connection closed before the response, even for a non-idempotent tool. It is now an unknown outcome.
 - TypeScript SDK: aborting the `signal` of `wait()` or `reply()` rejects with the abort reason. It used to send requests without pause until the run ended.
 

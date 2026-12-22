@@ -401,8 +401,9 @@ func (h *harness) createAgent() string {
 	}
 	cfg := map[string]any{
 		"model": "anthropic:claude-opus-5-5", "instructions": "chaos",
-		"retry":              map[string]any{"max_attempts": 8, "initial_interval_ms": 200, "max_interval_ms": 2000},
-		"max_parallel_tools": 3, // fewer than some replies ask for: calls queue
+		"retry":                       map[string]any{"max_attempts": 8, "initial_interval_ms": 200, "max_interval_ms": 2000},
+		"rate_limit_max_wait_seconds": 120, // injected 429/529 never end a run
+		"max_parallel_tools":          3,   // fewer than some replies ask for: calls queue
 		"tools": []any{tool("charge", "http", false), tool("refund", "http", false), tool("lookup", "http", true), tool("ship", "worker", false),
 			tool("fetch", "worker", true), map[string]any{"name": "sleep", "executor": map[string]any{"type": "sleep"}}},
 	}

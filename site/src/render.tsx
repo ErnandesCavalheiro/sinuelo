@@ -1,3 +1,4 @@
+import logo from "../../docs/brand/logo-light.svg?raw";
 import { renderToStaticMarkup } from "react-dom/server";
 import { A } from "./components";
 import { escape } from "./lib/highlight";
@@ -77,7 +78,7 @@ export function render(path: string, { head }: { head: string }): { html: string
         <main id="main"><Body /></main>
         <footer className="foot">
           <div className="wrap">
-            <div><Logo /><p>Durable execution for AI agents. Apache-2.0.</p></div>
+            <div><Logo /><p>Durable execution for AI agents. Apache-2.0.</p><p>In southern Brazil, a <i>sinuelo</i> is the tame animal that guides the herd. The logo is the bell of a lead animal.</p></div>
             <nav aria-label="Product"><A to="/how-it-works/">How it works</A><A to="/guarantees/">Guarantees</A><A to="/benchmarks/">Benchmarks</A><A to="/compare/">When to use it</A></nav>
             <nav aria-label="Build"><A to="/docs/">Docs</A><A to="/examples/">Examples</A><A to="/releases/">Releases</A><A to="/roadmap/">Roadmap</A></nav>
             <nav aria-label="Project"><a href={REPO}>GitHub</a><A to="/contribute/">Contribute</A><a href={`${REPO}/issues`}>Issues</a><a href={`${REPO}/blob/main/SECURITY.md`}>Report a vulnerability</a></nav>
@@ -89,7 +90,7 @@ export function render(path: string, { head }: { head: string }): { html: string
   return { html: `<!doctype html>${html.replace(/<template id="head"><\/template>/, () => head)}`, status: page === notFound ? 404 : 200 };
 }
 
-const Logo = () => <A to="/" className="logo" aria-label="Sinuelo, home">sinuelo<span aria-hidden="true"> /</span></A>;
+const Logo = () => <A to="/" className="logo" aria-label="Sinuelo, home"><span aria-hidden="true" dangerouslySetInnerHTML={{ __html: logo }} /></A>;
 
 export const sitemap = () =>
   `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${paths.map((p) => `<url><loc>${absolute(p)}</loc></url>`).join("\n")}\n</urlset>\n`;

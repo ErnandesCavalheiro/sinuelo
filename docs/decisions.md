@@ -61,6 +61,7 @@ Transitions are validated in Go and by `CHECK` constraints.
 - Retries are **always per step**, never for the whole run. A retry schedules `available_at` instead of sleeping in the worker.
 - Exponential backoff with jitter: at most 5 attempts, 1s initial, 30s maximum, multiplier 2, jitter 0.2. The policy is configurable per tool and per agent.
 - Error classification follows the table in section 9 of the spec. `429` honors `Retry-After`.
+- A rate limited or overloaded model provider is waited for by time instead of attempts: see "Waiting out the provider".
 - Timeouts have a default per step (LLM 120s, tool 60s) and, when set, per run (`max_duration`; the planned 24h default is not implemented).
 
 ## D7. Limits
@@ -273,6 +274,17 @@ Agent configurations come from API clients, while HTTP tools are called by the G
 - **Clones share steps and copy them on write** (`events.RunState.Clone`), so cloning does not cost a replay again.
 - **State is built from what Postgres stored** (`INSERT ... RETURNING`), not from what was sent: `jsonb` rewrites key order and spacing. A kept state is then byte for byte what a replay gives, and the model conversation, which the provider's prompt cache is keyed on, does not depend on who rebuilt it.
 - **Other writers still replay the whole journal** (tool results, approvals, messages, cancel, claims, the reaper). A snapshot is left for long-run compaction.
+
+## Waiting out the provider
+
+A rate limit or an overload (429, 529) passes; five attempts in half a minute turned it into a `FAILED` run that had to be started again.
+
+- **What:** model calls failing with `rate_limited` or `overloaded` are retried until `rate_limit_max_wait_seconds` has passed since the first such failure of the step. These attempts do not count against `retry.max_attempts`; other errors keep their limit. Authentication errors, bad requests and OpenAI's `insufficient_quota` (also a 429) fail at once.
+- **Default: 1 hour.** Longer than provider incidents usually last and than per-minute or per-hour windows, short enough that a run with no hope (a daily quota) fails the same day. An explicit `retry` in the agent configuration is honored as before, unless the wait is set too; 0 turns it off.
+- **Parking:** as any retry, a delay over 2 s leaves the run `WAITING` (`retry:<step>`) with no lease.
+- **Bounds:** backoff doubles up to the larger of one minute (or `retry.max_interval_ms`) and a sixtieth of the wait, so a step journals some 60 to 70 attempts at most (about 5 events each) whatever the wait. `Retry-After` is a floor; one beyond the time left fails at once. The last attempt is made when the time ends.
+- **max_duration:** a wait that would outlast it suspends the run (`limit_exceeded:max_duration`). Resuming the run grants the provider wait again.
+- **Upgrade:** runs in flight get the default unless their agent set `retry`. No new event type: the count and the start are derived from `STEP_RETRY_SCHEDULED`.
 
 ## Parallel tool calls
 

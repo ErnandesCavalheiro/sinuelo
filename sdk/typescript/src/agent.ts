@@ -21,6 +21,12 @@ export interface AgentOptions {
    * 1 runs them one at a time, in order, for tools that depend on each other.
    */
   maxParallelTools?: number;
+  /**
+   * How long to keep retrying while the model provider is rate limited or
+   * overloaded (runtime default: 1 hour, unless `retry` is set; 0 counts those
+   * errors against `retry`).
+   */
+  rateLimitMaxWaitSeconds?: number;
   /** Passed through to the configuration as is. */
   extra?: Record<string, unknown>;
 }
@@ -43,6 +49,7 @@ export class Agent {
     if (o.retry) cfg.retry = o.retry;
     if (o.conversation) cfg.conversation = true;
     if (o.maxParallelTools !== undefined) cfg.max_parallel_tools = o.maxParallelTools;
+    if (o.rateLimitMaxWaitSeconds !== undefined) cfg.rate_limit_max_wait_seconds = o.rateLimitMaxWaitSeconds;
     return cfg;
   }
 

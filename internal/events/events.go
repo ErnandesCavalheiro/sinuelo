@@ -191,6 +191,10 @@ type StepFailedPayload struct {
 	Error   ErrorInfo `json:"error"`
 }
 
+// IsThrottle reports whether an error code means the model provider asked to
+// be called later: it is over a rate limit or out of capacity, which passes.
+func IsThrottle(code string) bool { return code == "rate_limited" || code == "overloaded" }
+
 type StepRetryScheduledPayload struct {
 	StepKey string    `json:"step_key"`
 	RetryAt time.Time `json:"retry_at"`

@@ -4,7 +4,7 @@ import asyncio
 import json
 import os
 from dataclasses import dataclass
-from typing import Any, AsyncIterator
+from typing import Any, AsyncIterator, Iterator
 
 import httpx
 
@@ -12,6 +12,16 @@ from .agent import Agent
 from .errors import ConfigError, ConnectionFailed, NotFound, api_error
 
 TERMINAL = {"COMPLETED", "FAILED", "CANCELLED"}
+
+
+def _poll_delays(longest: float) -> Iterator[float]:
+    """Delays between status checks: from 50 ms, a quarter longer each time, up
+    to ``longest``. A short run is noticed soon after it ends, and a long one
+    is not asked about more than before."""
+    delay = 0.05
+    while True:
+        yield min(delay, longest)
+        delay = min(delay * 1.25, longest)
 
 
 @dataclass
@@ -81,7 +91,11 @@ class Run:
 
         A SUSPENDED run (approval, reconciliation, limits) keeps waiting: it
         needs a human, and wait() returns once someone acts and the run ends.
+
+        ``poll_interval`` is the longest time between checks; the first ones
+        are closer together.
         """
+        delays = _poll_delays(poll_interval)
         loop = asyncio.get_running_loop()
         deadline = None if timeout is None else loop.time() + timeout
         while True:
@@ -92,7 +106,7 @@ class Run:
                                  cost_usd=d.get("cost_usd", 0.0), steps_completed=d.get("steps_completed", 0), raw=d)
             if deadline is not None and loop.time() >= deadline:
                 raise TimeoutError(f"run {self.id} still {self.status}")
-            await asyncio.sleep(poll_interval)
+            await asyncio.sleep(next(delays))
 
     async def cancel(self, reason: str = "") -> "Run":
         self.data = await self._client._request("POST", f"/v1/runs/{self.id}/cancel", json={"reason": reason})
@@ -111,7 +125,9 @@ class Run:
 
     async def reply(self, poll_interval: float = 0.5, timeout: float | None = None) -> str | None:
         """Wait for the agent's reply: until it waits for the next message or
-        the run ends. A run SUSPENDED for an approval keeps waiting."""
+        the run ends. A run SUSPENDED for an approval keeps waiting.
+        ``poll_interval`` is as in wait()."""
+        delays = _poll_delays(poll_interval)
         loop = asyncio.get_running_loop()
         deadline = None if timeout is None else loop.time() + timeout
         while True:
@@ -121,7 +137,7 @@ class Run:
                 return out.get("text") if isinstance(out, dict) else None
             if deadline is not None and loop.time() >= deadline:
                 raise TimeoutError(f"run {self.id} still {self.status}")
-            await asyncio.sleep(poll_interval)
+            await asyncio.sleep(next(delays))
 
     async def send(self, message: str, *, by: str = "") -> "Run":
         """Send the next message. Call it after reply(): the agent must be waiting."""

@@ -28,7 +28,7 @@ A `cmd/bench` (and `make bench`) that drives the real runtime with `fake:echo` a
 - **Matrix:** 1, 4 and 16 workers; 100, 1k and 10k runs.
 - **Measures:** runs/s and steps/s; p50/p95/p99 from `RUN_CREATED` to `RUN_STARTED`, between steps, and run total; Postgres CPU, connections and lock waits; `run_events` rows and bytes per run.
 - **Output:** a report in the format of `docs/chaos-report.md` (machine, versions, command), saved as `docs/benchmark.md`, plus JSON for comparison between commits.
-- **Then:** act on what the numbers show, each fix its own change measured with the same benchmark. The first run (see `docs/benchmark.md`) found: the per-process connection pool exhausting Postgres at 16 workers (now capped with `SINUELO_DB_MAX_CONNS`), resumed runs queued behind new ones (fixed: runs are claimed by creation), and the tool long-poll checking every 200 ms (`NOTIFY` on tasks measured; on hold until it wakes one poll at a time); and tool workers fetching one task per poll (fixed: `max_tasks`).
+- **Then:** act on what the numbers show, each fix its own change measured with the same benchmark. The first run (see `docs/benchmark.md`) found: the per-process connection pool exhausting Postgres at 16 workers (now capped with `SINUELO_DB_MAX_CONNS`), resumed runs queued behind new ones (fixed: runs are claimed by creation), and the tool long-poll checking every 200 ms (fixed: `NOTIFY` on tasks, waking one matching poll); and tool workers fetching one task per poll (fixed: `max_tasks`).
 - **CI:** a short `steps` scenario in each PR that fails on a regression above a threshold (e.g. 20% in steps/s).
 
 **Done when:** `make bench` reproduces the published numbers on another machine within the stated variance, and the `idle` p50 is known.
@@ -100,6 +100,10 @@ The problem: tool calls in one model reply ran one after the other: five 2 s cal
 - **Opt-out:** a way to keep calls in order, for tools that depend on it.
 
 **Done when:** the `fanout` scenario meets the budget, and chaos runs with parallel steps keep `violations: 0`, with a new invariant: the next model call starts only after every call of the reply is resolved.
+
+### Waiting out rate limits
+
+**Status (2026-12-22): done**, tested against a stub of the API only. A rate limited or overloaded provider is waited for up to 1 hour by default, instead of failing the run after 5 attempts (see [`decisions.md`](decisions.md#waiting-out-the-provider)). Not done: nothing coordinates runs that wait for the same provider; each backs off on its own.
 
 ### Token streaming
 

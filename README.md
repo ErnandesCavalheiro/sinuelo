@@ -1,4 +1,9 @@
-# Sinuelo
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-dark.svg">
+    <img src="docs/brand/logo-light.svg" alt="Sinuelo" height="72">
+  </picture>
+</h1>
 
 [![CI](https://github.com/ErnandesCavalheiro/sinuelo/actions/workflows/ci.yml/badge.svg)](https://github.com/ErnandesCavalheiro/sinuelo/actions/workflows/ci.yml) [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
@@ -6,6 +11,9 @@ A durable runtime for AI agents: persistent, recoverable and observable runs, wi
 
 > Agents decide what to do. The runtime controls how execution happens, persists progress, and guarantees recoverability within its defined execution boundaries.
 
+In southern Brazil, a *sinuelo* is the tame animal that guides the herd. The logo is the bell of a lead animal.
+
+- Site: [sinuelo.dev](https://sinuelo.dev)
 - Architecture decisions: [docs/decisions.md](docs/decisions.md)
 
 **What's in it:**
@@ -242,6 +250,8 @@ How tool failures are handled:
 - Any other exception is treated as an unknown outcome. It is retried only if `idempotent=True`; otherwise the step becomes `UNKNOWN` and the run is suspended until `sinuelo.runs.reconcile(...)`.
 
 **Parallel tool calls:** when a reply asks for several tools, they run at the same time, up to `max_parallel_tools` (default 10), and the model is called again once all have ended, with the results in the order it asked. Each call keeps its own retries, approval and `UNKNOWN` handling; none of them stops the others. Set `max_parallel_tools=1` (`maxParallelTools: 1`) if your tools depend on order, for example one that creates what the next one reads.
+
+**Rate limits:** when the model provider is rate limited or overloaded (429, 529), the run waits and tries again for up to an hour, holding no worker between attempts, instead of failing after a few. Change it with `rate_limit_max_wait_seconds`; with an explicit `retry` policy and no wait set, the policy's attempts apply.
 
 **Endpoints for tools, approvals and reconciliation:**
 - `POST /v1/tasks/poll|{id}/heartbeat|{id}/complete|{id}/fail`: the tool-worker protocol. The poll declares `serves: {"<agent>": ["<tool>"]}`, because tasks are routed by agent and tool. With `max_tasks: N` (a worker's free slots) one poll returns up to N tasks as `{"tasks": [...]}`; each lease starts at once, so ask only for what can start now. Both SDKs do this.

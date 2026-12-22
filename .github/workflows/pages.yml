@@ -65,8 +65,17 @@ jobs:
           node-version-file: site/.nvmrc
           cache: npm
           cache-dependency-path: site/package-lock.json
-      # To use a domain of your own, set SITE_URL on the build step.
-      - run: npm ci && npm run build && npm run check
+      - id: config
+        uses: actions/configure-pages@v5
+      # The address comes from Settings > Pages: the custom domain when there is
+      # one, else github.io/<repository>. Run this again after changing it.
+      - env:
+          BASE_URL: ${{ steps.config.outputs.base_url }}
+        run: |
+          npm ci
+          export SITE_URL="https://${BASE_URL#*://}"
+          npm run build
+          npm run check
         working-directory: site
       - uses: actions/upload-pages-artifact@v5
         with:

@@ -41,16 +41,16 @@ The goal: **an agent moved to Sinuelo is not slower, and does not cost more in t
 
 ### Overhead budget and comparison
 
-**Status (2026-12-22): first measurement done** against a plain loop and LangGraph ([`comparison.md`](comparison.md)). Still open: DBOS and Temporal, and the CI check of the budget.
+**Status (2026-12-22): measured twice** against a plain loop and LangGraph ([`comparison.md`](comparison.md)). Still open: DBOS and Temporal, and the CI check of the budget.
 
 - **Budget** (measured on one 4-CPU machine):
 
   | What | Target | Measured |
   |---|---|---|
-  | Overhead per step at low load, p95 | ≤ 50 ms (5% of a 1 s model call) | met: 7 ms (HTTP tools), 18 ms (Python worker) |
-  | Step 1000 against step 10 of the same run, p50 | ≤ 1.5× | Runtime alone: met at the median ([`benchmark.md`](benchmark.md#long-runs)). Seen from the model, one run: 3× with HTTP tools, most of it the growing request; **not met** with a Python worker, 6.4× |
+  | Overhead per step at low load, p95 | ≤ 50 ms (5% of a 1 s model call) | met: 11 ms (HTTP tools), 24 ms (Python worker) |
+  | Step 1000 against step 10 of the same run, p50 | ≤ 1.5× | Runtime alone: met at the median ([`benchmark.md`](benchmark.md#long-runs)). Seen from the model, one run: 2.1× with HTTP tools, most of it the growing request; **not met** with a Python worker, 4.9× |
   | Time to first token added over calling the provider directly, p95 | ≤ 100 ms | met at low load: 9 to 14 ms. **Not met** with 20 or 50 runs started at once: 83 to 168 ms, against a stub ([`decisions.md`](decisions.md#token-streaming)) |
-  | N parallel tool calls | the slowest call plus the overhead, not the sum | met: 5 × 500 ms in 516 ms (HTTP), 538 ms (worker) |
+  | N parallel tool calls | the slowest call plus the overhead, not the sum | met: 5 × 500 ms in 521 ms (HTTP), 547 ms (worker) |
   | Input tokens billed at full price | no more than a direct loop with prompt caching | met in a simulation of the cache, not checked with a provider |
 
 - **New bench scenarios:** `long` (one run of 1000 steps, with small and with 4 KB outputs), `fanout` (a reply with 5 slow tool calls), `ttft` (time to first token).
@@ -61,14 +61,14 @@ The goal: **an agent moved to Sinuelo is not slower, and does not cost more in t
 
 ### Closing the gaps the comparison found
 
-**Status (2026-12-22): in progress.** The first two are done and wait for the comparison to be run again; the other two come after token streaming.
+**Status (2026-12-22): in progress.** The first two are done and [measured again](comparison.md#what-changed-since-the-first-comparison). The other two are next.
 
-LangGraph is ahead of Sinuelo in four places in [`comparison.md`](comparison.md). The causes were read from the code and from the times in the journal of each run.
+The first [comparison](comparison.md) found LangGraph ahead of Sinuelo in four places. The causes were read from the code and from the times in the journal of each run.
 
-| Where we lose | Why | What we are changing | State |
+| Where we lost | Why | What we are changing | State |
 |---|---|---|---|
-| Many runs on a slow model | A worker took 10 runs at a time, and a run keeps its place while the model answers | A higher default, chosen after measuring memory and the load on Postgres | Done: 100, to be measured again |
-| Short runs | The SDK asked whether the run had ended, and learned it late | The server holds the request and answers the moment the run ends | Done, to be measured again |
+| Many runs on a slow model | A worker took 10 runs at a time, and a run keeps its place while the model answers | A higher default, chosen after measuring memory and the load on Postgres | Done: 100. 50 runs at once went from 0.86 to 4.13 runs/s; LangGraph does 4.12 |
+| Short runs | The SDK asked whether the run had ended, and learned it late | The server holds the request and answers the moment the run ends | Done. The result arrives 6 ms after the last reply instead of 34, as with LangGraph. A 10-step run is still slower: 113 ms against 91 |
 | Every step | Up to six commits between a model's reply and the next model call | Write what happens together in one commit. A step is still saved as started before it runs | Planned |
 | Tools in a Python or TypeScript worker, above all in long runs | Each call parks the run, queues it again and reads its whole history twice | Read only the new events, and hand the run over less often | Planned |
 

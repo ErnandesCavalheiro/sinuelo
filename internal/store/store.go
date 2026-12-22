@@ -26,6 +26,7 @@ import (
 
 	"github.com/ErnandesCavalheiro/sinuelo/internal/domain"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/events"
+	"github.com/ErnandesCavalheiro/sinuelo/internal/llm"
 	"github.com/ErnandesCavalheiro/sinuelo/migrations"
 )
 
@@ -332,6 +333,12 @@ func (s *Store) CreateRun(ctx context.Context, tenantID uuid.UUID, p CreateRunPa
 		}
 		if err != nil {
 			return err
+		}
+
+		if p.Limits.MaxCost != nil {
+			if err := llm.CheckCostLimit(snapshot); err != nil {
+				return err
+			}
 		}
 
 		runID := newID()

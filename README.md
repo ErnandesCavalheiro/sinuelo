@@ -124,7 +124,7 @@ The worker reads `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`, and optionally `*_BASE_
 - Header values written as `env:NAME` are read from the worker's environment. Secrets never reach the journal.
 - Tools are **not idempotent by default**. If the outcome is unknown (timeout, 5xx), the step becomes `UNKNOWN` and the run is suspended for reconciliation instead of being retried blindly. `429`/`503` and refused connections are always retried.
 - A definite tool error (4xx) goes back to the model as a `tool_result` with an error, and the run continues.
-- The cost of each call comes from the price table in `internal/llm`, or from `"pricing": {"input_per_mtok", "output_per_mtok"}` in the configuration.
+- The cost of each call comes from the price table in `internal/llm`, or from `"pricing": {"input_per_mtok", "output_per_mtok"}` in the configuration (optionally `"cache_write_per_mtok"` and `"cache_read_per_mtok"`). A run with `max_cost` whose Anthropic or OpenAI model has neither is refused.
 
 ## Python SDK
 

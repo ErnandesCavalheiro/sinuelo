@@ -13,6 +13,7 @@ import (
 
 	"github.com/ErnandesCavalheiro/sinuelo/internal/domain"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/events"
+	"github.com/ErnandesCavalheiro/sinuelo/internal/llm"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/retry"
 )
 
@@ -456,6 +457,15 @@ func (s *Store) Resume(ctx context.Context, tenantID, runID uuid.UUID, limits *e
 			return fmt.Errorf("%w: run has steps in UNKNOWN; reconcile them instead", ErrConflict)
 		}
 		var evs []events.Event
+		if limits != nil && limits.MaxCost != nil {
+			var snapshot json.RawMessage
+			if err := tx.QueryRow(ctx, `SELECT agent_snapshot FROM runs WHERE id = $1`, runID).Scan(&snapshot); err != nil {
+				return err
+			}
+			if err := llm.CheckCostLimit(snapshot); err != nil {
+				return err
+			}
+		}
 		if limits != nil {
 			merged := cur.Limits
 			if limits.MaxSteps != nil {

@@ -229,6 +229,51 @@ func TestAnthropicAgentCallsToolAndAnswers(t *testing.T) {
 	}
 }
 
+// A cost limit that could never be reached is refused, when the run is created
+// and when it is resumed with one.
+func TestMaxCostNeedsAKnownPrice(t *testing.T) {
+	drainQueue(t)
+	e := newEnv(t)
+	tool := newScripted(t, jsonReply(200, `{}`))
+	model := newScripted(t, anthropicToolUse("toolu_1", "get_customer", `{}`), anthropicText("done"))
+	startLLMWorker(t, model.URL, "")
+	agentID := e.llmAgent(map[string]any{"model": "anthropic:claude-next", "tools": []any{customerTool(tool.URL, true)}})
+	create := func(agent uuid.UUID, limits map[string]any) (int, map[string]any) {
+		var out map[string]any
+		code := e.do("POST", "/v1/runs", map[string]any{"agent_id": agent, "input": map[string]any{"message": "hi"}, "limits": limits}, nil, &out)
+		return code, out
+	}
+	code, out := create(agentID, map[string]any{"max_cost": 1})
+	if code != 422 || !strings.Contains(fmt.Sprint(out), "unpriced_model") || !strings.Contains(fmt.Sprint(out), "pricing") {
+		t.Fatalf("create with max_cost: %d %v", code, out)
+	}
+
+	code, out = create(agentID, map[string]any{"max_steps": 1})
+	if code != 201 {
+		t.Fatalf("create without max_cost: %d %v", code, out)
+	}
+	runID := uuid.MustParse(out["id"].(string))
+	e.waitStatus(runID, domain.RunSuspended, 10*time.Second)
+	resume := "/v1/runs/" + runID.String() + "/resume"
+	if code := e.do("POST", resume, map[string]any{"limits": map[string]any{"max_steps": 9, "max_cost": 1}}, nil, nil); code != 422 {
+		t.Fatalf("resume with max_cost: %d", code)
+	}
+	if code := e.do("POST", resume, map[string]any{"limits": map[string]any{"max_steps": 9}}, nil, nil); code != 200 {
+		t.Fatalf("resume without max_cost: %d", code)
+	}
+	e.waitStatus(runID, domain.RunCompleted, 10*time.Second)
+
+	priced := e.llmAgent(map[string]any{"model": "anthropic:claude-next",
+		"pricing": map[string]any{"input_per_mtok": 1, "output_per_mtok": 2}})
+	code, out = create(priced, map[string]any{"max_cost": 1})
+	if code != 201 {
+		t.Fatalf("create with pricing: %d %v", code, out)
+	}
+	if code := e.do("POST", "/v1/runs/"+out["id"].(string)+"/cancel", map[string]any{}, nil, nil); code >= 500 {
+		t.Fatalf("cancel: %d", code)
+	}
+}
+
 func TestLLMRateLimitIsRetried(t *testing.T) {
 	drainQueue(t)
 	e := newEnv(t)

@@ -27,7 +27,7 @@ Status: decided, subject to adjustment after failure testing.
 
 Run: `PENDING → RUNNING → {WAITING, SUSPENDED, COMPLETED, FAILED, CANCELLED}`.
 - `WAITING` (internal) waits for a tool, a retry or a timer. The runtime reactivates it automatically.
-- `SUSPENDED` waits for a human (an approval, an exceeded budget, an auth error).
+- `SUSPENDED` waits for a human (an approval, an exceeded budget, an auth error, repeated worker errors).
 - `WAITING|SUSPENDED → PENDING` when the expected event arrives. The run goes back to the queue instead of straight to RUNNING.
 
 Step: `PENDING, READY, RUNNING, RETRYING, COMPLETED, FAILED, CANCELLED, UNKNOWN`.
@@ -151,7 +151,7 @@ The spec's endpoints, plus these:
   - A tool worker that stops sending heartbeats counts as `ambiguous` (reaper).
 - **Approval:** a tool with `requires_approval` produces `APPROVAL_REQUESTED` + `RUN_SUSPENDED approval_required` before it runs. The decision (`APPROVAL_DECIDED` + `RUN_RESUMED`) is a journal event, and the `approvals` table is a projection. A rejection becomes `STEP_FAILED approval_rejected`, and the model is told the reason.
 - **Reconciliation:** `completed` (with an output), `failed` or `retry` for `UNKNOWN` steps. The run resumes only when none are left.
-- **Resume** applies only to runs suspended by a limit, and accepts new limits (`RUN_LIMITS_UPDATED`).
+- **Resume** applies only to runs suspended by a limit or by worker errors, and accepts new limits (`RUN_LIMITS_UPDATED`).
 - **SSE:** internal 250 ms polling over the journal, `id` = sequence (resume with `Last-Event-ID`). The stream closes when the run ends.
 - **Idempotent agent registration:** registering the same configuration as the latest version returns that version (200), so `serve()` can register on every deploy.
 - **`sleep` tool** (`executor: {"type":"sleep"}`, or `sleep_tool()` in the SDK): writes `STEP_COMPLETED` + `RUN_WAITING until` together. The run stays in the database with no lease, and the reaper wakes it up. The ceiling is 30 days. The SDK also gained `run_sync()` for scripts.
@@ -222,6 +222,18 @@ The spec's endpoints, plus these:
 ## Claim order
 
 - **Runs are claimed by `created_at`, not by `available_at`.** `available_at` only says *when* a run may be claimed (backoff, sleeps); among claimable runs the oldest goes first. A run resuming after a tool, an approval or a sleep used to get `available_at = NOW()` and wait behind every run created since; under load that put ~300 ms of queueing between a tool's result and the next model call. Measured in `docs/benchmark.md` (finding 2).
+
+## Worker errors
+
+An execution can end in an error that no step owns: a bug, an append the journal refuses, a lost database. The run used to go back to `PENDING` at once and, being the oldest, was claimed again in a hot loop ahead of every newer run of every tenant.
+
+- **The run waits, and no worker does.** The lease holder appends `RUN_WAITING` with the reason `worker_error`, the error and a deadline (`store.ParkFailedRun`, fenced like every write). The reaper wakes it like any timer. This is not a retry of the run (D6): completed steps stay completed, and execution goes on from the journal.
+- **10 consecutive errors, then `SUSPENDED` with the reason `worker_error`.** Waits are 1s doubling up to 60s, with jitter: about 4 minutes in all. Suspended and not failed, because the usual cause is outside the run: after a fix, `resume` continues it without losing its work.
+- **The count comes from the journal** (`RunState.WorkerErrors`), so it survives changes of worker. A step that ends or a person who resumes the run sets it back to zero.
+- **Losing the database does not count.** The run waits for the first delay, with the reason `database_unavailable`: an outage must not suspend healthy runs.
+- **A graceful shutdown still releases at once** (`RUN_RECOVERED worker_shutdown`), and a cancel request the failed worker did not get to is applied instead of waiting.
+- **A journal that cannot be replayed is put aside for a minute at a time, with no limit.** It fails in the claim or in the reaper, before anyone executes it, and used to block both for every run. No event can be appended to it, so neither a count nor a suspension could come from the journal; only the queue's own columns (`available_at`, `lease_expires_at`) move, and the worker logs an error each time. It is tried again because the cause may be an old worker reading a newer version's events during a rolling upgrade.
+- **The chaos checker does not accept `worker_error` as a resting state:** there it means a bug.
 
 ## TypeScript SDK distribution
 

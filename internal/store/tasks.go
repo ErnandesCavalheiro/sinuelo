@@ -285,13 +285,13 @@ func failTaskTx(ctx context.Context, tx pgx.Tx, t taskRow, kind TaskFailure, inf
 }
 
 // reapTasks treats tasks whose worker stopped heartbeating as ambiguous failures.
-func reapTasks(ctx context.Context, tx pgx.Tx, batch int) (int, error) {
+func reapTasks(ctx context.Context, tx pgx.Tx, batch int, stats *RecoverStats) error {
 	rows, err := tx.Query(ctx, `
 		SELECT id, tenant_id, run_id, step_key, status, attempt, idempotent, retry_policy, fencing_token FROM tasks
 		WHERE status = 'RUNNING' AND lease_expires_at < NOW()
 		ORDER BY lease_expires_at LIMIT $1 FOR UPDATE SKIP LOCKED`, batch)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	expired, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (taskRow, error) {
 		var t taskRow
@@ -301,15 +301,21 @@ func reapTasks(ctx context.Context, tx pgx.Tx, batch int) (int, error) {
 		return t, err
 	})
 	if err != nil {
-		return 0, err
+		return err
 	}
 	for _, t := range expired {
 		info := events.ErrorInfo{Code: "tool_worker_lost", Message: "tool worker stopped responding during the call"}
-		if err := failTaskTx(ctx, tx, t, TaskAmbiguous, info, 0); err != nil {
-			return 0, err
+		ok, err := stats.tryRun(ctx, tx, t.RunID, t.ID,
+			`UPDATE tasks SET lease_expires_at = NOW() + $2 * INTERVAL '1 millisecond' WHERE id = $1`,
+			func(tx pgx.Tx) error { return failTaskTx(ctx, tx, t, TaskAmbiguous, info, 0) })
+		if err != nil {
+			return err
+		}
+		if ok {
+			stats.TasksExpired++
 		}
 	}
-	return len(expired), nil
+	return nil
 }
 
 // ---- Approvals ----
@@ -438,7 +444,8 @@ func (s *Store) Reconcile(ctx context.Context, tenantID, runID uuid.UUID, stepKe
 	return state, err
 }
 
-// Resume continues a run suspended by a limit, optionally with new limits.
+// Resume continues a run suspended by a limit, optionally with new limits, or
+// by repeated worker errors.
 func (s *Store) Resume(ctx context.Context, tenantID, runID uuid.UUID, limits *events.Limits) (*events.RunState, error) {
 	var state *events.RunState
 	err := s.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {

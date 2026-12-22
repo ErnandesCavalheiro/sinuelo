@@ -169,6 +169,15 @@ func describe(st *events.RunState, e events.Event) (line, bool) {
 				return l, false
 			}
 			l.symbol, l.tone, l.msg = "⇢", "info", "sent to tool workers"
+		case p.Reason == events.WorkerError:
+			l.symbol, l.tone, l.level, l.msg = "↺", "warn", slog.LevelWarn, "worker error; will try again"
+			if p.Error != nil {
+				l.detail = p.Error.Message
+			}
+			l.fields = append(l.fields, "reason", p.Reason)
+		case p.Reason == events.DatabaseUnavailable:
+			l.symbol, l.tone, l.level, l.msg = "↺", "warn", slog.LevelWarn, "worker lost the database; will try again"
+			l.fields = append(l.fields, "reason", p.Reason)
 		default:
 			return l, false // retries have their own line
 		}
@@ -186,6 +195,13 @@ func describe(st *events.RunState, e events.Event) (line, bool) {
 			limit := strings.TrimPrefix(p.Reason, "limit_exceeded:")
 			l.msg = "paused: " + limit + " reached"
 			l.detail = fmt.Sprintf("continue with: sinuelo runs resume %s --%s N", id, strings.ReplaceAll(limit, "_", "-"))
+		case p.Reason == events.WorkerError:
+			l.symbol, l.tone, l.level, l.msg = "⚠", "bad", slog.LevelError, "paused: workers keep failing to run it"
+			if p.Error != nil {
+				l.detail = p.Error.Message + " · "
+				l.fields = append(l.fields, "err", p.Error.Message)
+			}
+			l.detail += "once fixed: sinuelo runs resume " + id
 		default:
 			l.msg, l.detail = "suspended", p.Reason
 		}

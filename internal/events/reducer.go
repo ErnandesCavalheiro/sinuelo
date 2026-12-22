@@ -45,6 +45,10 @@ type RunState struct {
 	// scanning every step.
 	LLMCalls int
 
+	// WorkerErrors counts the worker errors since the run last made progress:
+	// since a step ended, or since a person resumed the run.
+	WorkerErrors int
+
 	Steps []*StepState
 	byKey map[string]int // index in Steps
 	dirty map[string]struct{}
@@ -269,6 +273,9 @@ func (s *RunState) Apply(e Event) error {
 			return err
 		}
 		s.SuspendReason, s.WaitUntil = p.Reason, p.Until
+		if p.Reason == WorkerError {
+			s.WorkerErrors++
+		}
 
 	case RunSuspended:
 		p, err := decode[ReasonPayload](e)
@@ -283,6 +290,9 @@ func (s *RunState) Apply(e Event) error {
 	case RunResumed:
 		if s.Status != domain.RunWaiting && s.Status != domain.RunSuspended {
 			return invalid("%s while run is %s", e.Type, s.Status)
+		}
+		if s.Status == domain.RunSuspended {
+			s.WorkerErrors = 0
 		}
 		if err := s.setRun(domain.RunPending); err != nil {
 			return err
@@ -394,6 +404,7 @@ func (s *RunState) Apply(e Event) error {
 			return err
 		}
 		st.Output, st.Error, st.CompletedAt = p.Output, nil, tp(at)
+		s.WorkerErrors = 0
 		if p.Usage != nil {
 			s.CostUSD += p.Usage.CostUSD
 		}
@@ -411,6 +422,7 @@ func (s *RunState) Apply(e Event) error {
 			return err
 		}
 		st.Error, st.CompletedAt = &p.Error, tp(at)
+		s.WorkerErrors = 0
 
 	case StepRetryScheduled:
 		p, err := decode[StepRetryScheduledPayload](e)

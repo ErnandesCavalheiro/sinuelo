@@ -25,10 +25,12 @@ The runtime and each SDK are versioned and released separately; see [docs/releas
 - **Breaking:** a run with `max_cost` on an Anthropic or OpenAI model that has no known price and no `pricing` is refused (422 `unpriced_model`). The limit used to be ignored.
 - A worker's appends read only the events it has not seen instead of the run's whole journal, so a step no longer gets much slower as a run grows.
 - `sinuelo version` reports the release version, or the module version Go built the binary from.
+- A run whose execution keeps ending in an unexpected worker error is retried with exponential backoff and, after 10 errors in a row, suspended with the reason `worker_error`. Continue it with `sinuelo runs resume`.
 
 ### Fixed
 
 - CI runs the integration tests; it was skipping them and reporting success.
+- A run that always fails with a worker error, or whose journal cannot be read, no longer holds back newer runs.
 
 ## TypeScript SDK 0.1.0 - 2026-12-19
 

@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ErnandesCavalheiro/sinuelo/internal/engine"
+	"github.com/ErnandesCavalheiro/sinuelo/internal/retry"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/store"
 )
 
@@ -26,7 +27,16 @@ type Config struct {
 	HeartbeatInterval time.Duration
 	ReaperInterval    time.Duration
 	ShutdownGrace     time.Duration // time in-flight runs get to finish on shutdown
+	// ErrorRetry spaces out the executions of a run that keeps ending in an
+	// unexpected error, and limits them. Zero MaxAttempts means the default.
+	ErrorRetry retry.Policy
 }
+
+// defaultErrorRetry gives up after about 4 minutes. That is longer than a
+// step's retries: these errors come from the runtime or its database, and
+// giving up needs a person.
+var defaultErrorRetry = retry.Policy{MaxAttempts: 10, InitialInterval: time.Second, MaxInterval: time.Minute,
+	Multiplier: 2, RandomizationFactor: 0.2}
 
 func (c Config) WithDefaults() Config {
 	if c.ID == "" {
@@ -48,6 +58,9 @@ func (c Config) WithDefaults() Config {
 	def(&c.HeartbeatInterval, c.LeaseDuration/3)
 	def(&c.ReaperInterval, 5*time.Second)
 	def(&c.ShutdownGrace, 20*time.Second)
+	if c.ErrorRetry.MaxAttempts <= 0 {
+		c.ErrorRetry = defaultErrorRetry
+	}
 	return c
 }
 
@@ -125,6 +138,11 @@ claimLoop:
 			break claimLoop
 		}
 		lease, err := w.store.ClaimRun(bgCtx, w.cfg.ID, w.cfg.LeaseDuration)
+		if errors.Is(err, store.ErrRunUnusable) {
+			<-slots
+			w.log.Error("claim failed", "err", err)
+			continue // the run is out of the way: try the next one now
+		}
 		if err != nil || lease == nil {
 			<-slots
 			if err != nil && bgCtx.Err() == nil {
@@ -221,17 +239,18 @@ func (w *Worker) execute(lease *store.Lease) {
 	case errors.Is(err, store.ErrLeaseLost):
 		log.Warn("lease lost; abandoning run")
 	default:
-		if !errors.Is(err, errShutdown) {
-			log.Error("execution failed", "err", err)
-		}
-		// Hand the run back right away instead of waiting for lease expiry.
+		// Give the run up now instead of waiting for lease expiry.
 		rctx, rcancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer rcancel()
-		reason := "worker_error"
+		var rerr error
 		if errors.Is(err, errShutdown) {
-			reason = "worker_shutdown"
+			// Nothing is wrong with the run: another worker can take it at once.
+			rerr = w.store.ReleaseRun(rctx, lease, "worker_shutdown")
+		} else {
+			log.Error("execution failed", "err", err)
+			rerr = w.store.ParkFailedRun(rctx, lease, err, w.cfg.ErrorRetry)
 		}
-		if rerr := w.store.ReleaseRun(rctx, lease, reason); rerr != nil && !errors.Is(rerr, store.ErrLeaseLost) {
+		if rerr != nil && !errors.Is(rerr, store.ErrLeaseLost) {
 			log.Error("release failed; reaper will recover the run", "err", rerr)
 		}
 	}
@@ -285,6 +304,9 @@ func (w *Worker) reapLoop(ctx context.Context) {
 				w.logDBError("reaper failed", err)
 			}
 			continue
+		}
+		for _, err := range stats.Unusable {
+			w.log.Error("run put aside: its journal cannot be replayed", "err", err)
 		}
 		if stats.Recovered > 0 || stats.Resumed > 0 || stats.TasksExpired > 0 {
 			w.log.Debug("reaper pass", "recovered", stats.Recovered, "resumed", stats.Resumed, "tasks_expired", stats.TasksExpired)

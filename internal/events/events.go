@@ -47,6 +47,17 @@ const (
 // replied and waits for the next message.
 const WaitingForMessage = "message"
 
+// Reasons a run is parked after the worker, not one of its steps, failed.
+const (
+	// WorkerError: executing the run returned an unexpected error. As a
+	// RUN_WAITING reason it is a backoff; as a RUN_SUSPENDED reason, the limit
+	// of consecutive errors was reached.
+	WorkerError = "worker_error"
+	// DatabaseUnavailable: the worker lost the database. Not the run's fault,
+	// so it does not count towards the limit.
+	DatabaseUnavailable = "database_unavailable"
+)
+
 // Event is one immutable journal entry. Sequence is per run, starting at 1.
 type Event struct {
 	ID        int64           `json:"id"`
@@ -101,6 +112,7 @@ type RunStartedPayload struct {
 type ReasonPayload struct {
 	Reason string     `json:"reason,omitempty"`
 	Until  *time.Time `json:"until,omitempty"`
+	Error  *ErrorInfo `json:"error,omitempty"` // what went wrong, for WorkerError
 }
 
 type RunRecoveredPayload struct {

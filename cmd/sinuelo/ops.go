@@ -29,7 +29,7 @@ func init() {
   show <id>            one run: steps, cost, what it is waiting for   --json
   tail [id]            follow a run live (default: the most recent)   --verbose
   cancel <id>          cancel a run          --reason TEXT
-  resume <id>          continue a run paused by a limit
+  resume <id>          continue a run paused by a limit or by worker errors
                        --max-steps N  --max-cost USD  --max-duration 10m
 
 <id> is the full run id or its last digits, as shown in logs (e.g. 3fd2a91c).`,
@@ -362,6 +362,16 @@ func showRun(ctx context.Context, u *ui, c *client, run store.Run, asJSON bool) 
 		limit := strings.TrimPrefix(*run.SuspendReason, "limit_exceeded:")
 		todo = append(todo, fmt.Sprintf("%s paused: %s reached\n      sinuelo runs resume %s --%s N",
 			u.c(cMag, "⏸"), limit, short, strings.ReplaceAll(limit, "_", "-")))
+	}
+	if run.Status == "SUSPENDED" && run.SuspendReason != nil && *run.SuspendReason == events.WorkerError {
+		msg := "see the worker's log"
+		for _, e := range evs.Data { // the last one is why it is suspended now
+			if p, err := events.Decode[events.ReasonPayload](e); e.Type == events.RunSuspended && err == nil && p.Error != nil {
+				msg = p.Error.Message
+			}
+		}
+		todo = append(todo, fmt.Sprintf("%s workers keep failing to run it: %s\n      once fixed: sinuelo runs resume %s",
+			u.red("⚠"), truncate(msg, 200), short))
 	}
 	if len(todo) > 0 {
 		u.printf("\n%s\n", u.bold("Waiting on you"))
@@ -717,6 +727,8 @@ func humanReason(r string) string {
 		return "waiting for approval"
 	case r == "reconciliation_required":
 		return "needs reconciliation"
+	case r == events.WorkerError:
+		return "worker errors"
 	case strings.HasPrefix(r, "limit_exceeded:"):
 		return strings.TrimPrefix(r, "limit_exceeded:") + " reached"
 	}

@@ -10,7 +10,7 @@ Node 20+. One dependency: [Zod](https://zod.dev) (v4), for tool inputs.
 npm install sinuelo zod
 ```
 
-[`sinuelo` on npm](https://www.npmjs.com/package/sinuelo) is at 0.1.0. Pin the version in production.
+Pin the version in production.
 
 The package requires Node.js 20 or newer. Install and run the Sinuelo server separately: the [quickstart](https://github.com/ErnandesCavalheiro/sinuelo#quickstart) starts one. The SDK uses Node APIs (`node:fs`, `node:os`, `node:crypto`, `process`) and is intended for Node.js applications and tool workers, not Cloudflare Workers or other edge runtimes. `serve()` is an outbound long-polling worker and does not open a port.
 

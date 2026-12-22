@@ -3,7 +3,7 @@
 Python SDK for [Sinuelo](https://github.com/ErnandesCavalheiro/sinuelo#readme), a durable runtime for AI agents.
 
 ```sh
-pip install sinuelo   # Python 3.11+; available from the first PyPI release
+pip install sinuelo   # Python 3.11+
 ```
 
 The SDK talks to a running Sinuelo server; the [quickstart](https://github.com/ErnandesCavalheiro/sinuelo#quickstart) starts one with Docker.

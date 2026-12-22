@@ -38,8 +38,6 @@ Both paths end with the same server on **http://localhost:8090** (API and web UI
 
 Needs Docker with Compose, Python 3.11+ and `curl`.
 
-> **Available from the first release.** No runtime release or PyPI package is published yet, so until then use [From source](#from-source).
-
 ```sh
 mkdir sinuelo-quickstart && cd sinuelo-quickstart
 raw=https://raw.githubusercontent.com/ErnandesCavalheiro/sinuelo/main
@@ -104,7 +102,7 @@ A revoked key is refused from its next request (an event stream already open sta
 
 ### Releases
 
-From the first release, binaries for Linux, macOS and Windows (amd64 and arm64) with checksums are attached to the [GitHub releases](https://github.com/ErnandesCavalheiro/sinuelo/releases), the image is at `ghcr.io/ernandescavalheiro/sinuelo`, and `go install github.com/ErnandesCavalheiro/sinuelo/cmd/sinuelo@vX.Y.Z` installs that version. Changes are listed in [CHANGELOG.md](CHANGELOG.md). To run the image before then, build it in a checkout and point the compose file at it: `docker build -t sinuelo:local .`, then `SINUELO_IMAGE=sinuelo:local docker compose -f docker-compose.quickstart.yml up -d --wait`.
+Binaries for Linux, macOS and Windows (amd64 and arm64) with checksums are attached to the [GitHub releases](https://github.com/ErnandesCavalheiro/sinuelo/releases), the image is at `ghcr.io/ernandescavalheiro/sinuelo`, and `go install github.com/ErnandesCavalheiro/sinuelo/cmd/sinuelo@vX.Y.Z` installs that version. Changes are listed in [CHANGELOG.md](CHANGELOG.md). To run an unreleased version in a container, build the image in a checkout and point the compose file at it: `docker build -t sinuelo:local .`, then `SINUELO_IMAGE=sinuelo:local docker compose -f docker-compose.quickstart.yml up -d --wait`.
 
 ### What the terminal shows
 
@@ -240,7 +238,7 @@ SINUELO_TOOL_ALLOWED_HOSTS="crm.internal,api.stripe.com"
 
 ## Python SDK
 
-The SDK lives in [`sdk/python`](sdk/python); `pip install sinuelo` from its first PyPI release, `pip install ./sdk/python` from a checkout until then. Python tools run in your process. The worker only makes outgoing HTTP calls (long-poll) and opens no port.
+The SDK lives in [`sdk/python`](sdk/python); `pip install sinuelo`, or `pip install ./sdk/python` from a checkout. Python tools run in your process. The worker only makes outgoing HTTP calls (long-poll) and opens no port.
 
 ```python
 from sinuelo import Sinuelo, Agent, tool, ToolContext, PermanentToolError

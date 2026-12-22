@@ -105,18 +105,48 @@ export class Run {
    * (approval, reconciliation, limits) keeps waiting: it needs a person, and
    * this returns once someone acts and the run ends.
    *
-   * `pollMs` is the longest time between checks (default 1000); the first
-   * ones are closer together.
+   * The server answers as soon as the run ends. `pollMs` is the longest time
+   * between checks with an older server, which cannot (default 1000).
    */
   async wait(opts: { pollMs?: number; timeoutMs?: number; signal?: AbortSignal } = {}): Promise<RunResult> {
-    const delays = pollDelays(opts.pollMs ?? 1000);
+    await this.until("end", () => TERMINAL.has(this.status), { ...opts, pollMs: opts.pollMs ?? 1000 });
+    return new RunResult(this.data);
+  }
+
+  /**
+   * Refresh until `done()`. The server holds each request and answers as soon
+   * as the run gets there; one older than that answers at once, and is asked
+   * again after a delay.
+   */
+  private async until(
+    until: "end" | "reply",
+    done: () => boolean,
+    opts: { pollMs: number; timeoutMs?: number; signal?: AbortSignal },
+  ): Promise<void> {
+    const delays = pollDelays(opts.pollMs);
     const deadline = opts.timeoutMs === undefined ? Infinity : Date.now() + opts.timeoutMs;
+    let hold = HOLD_MS;
     for (;;) {
       opts.signal?.throwIfAborted();
-      await this.refresh();
-      if (TERMINAL.has(this.status)) return new RunResult(this.data);
+      const wait = Math.min(hold, Math.max(0, deadline - Date.now()));
+      const started = Date.now();
+      try {
+        this.data = await this.client.request<RunData>("GET", `/v1/runs/${this.id}`, {
+          query: wait ? { wait_seconds: wait / 1000, until } : undefined,
+          waitMs: wait,
+          signal: opts.signal,
+        });
+        hold = HOLD_MS;
+        if (done()) return;
+      } catch (e) {
+        opts.signal?.throwIfAborted();
+        if (!wait || e instanceof ApiError) throw e;
+        // Dropped while held: a proxy's limit, or the server restarted. Ask
+        // once without holding, which fails if the server is gone.
+        hold = 0;
+      }
       if (Date.now() >= deadline) throw new WaitTimeout(this.id, this.status);
-      await sleep(delays.next().value, opts.signal);
+      if (!wait || Date.now() - started < wait / 2) await sleep(delays.next().value, opts.signal);
     }
   }
 
@@ -174,18 +204,9 @@ export class Run {
    * `pollMs` is as in `wait()` (default 500).
    */
   async reply(opts: { pollMs?: number; timeoutMs?: number; signal?: AbortSignal } = {}): Promise<string | undefined> {
-    const delays = pollDelays(opts.pollMs ?? 500);
-    const deadline = opts.timeoutMs === undefined ? Infinity : Date.now() + opts.timeoutMs;
-    for (;;) {
-      opts.signal?.throwIfAborted();
-      await this.refresh();
-      if (this.awaitingMessage || TERMINAL.has(this.status)) {
-        const out = this.data.output as { text?: string } | null | undefined;
-        return typeof out?.text === "string" ? out.text : undefined;
-      }
-      if (Date.now() >= deadline) throw new WaitTimeout(this.id, this.status);
-      await sleep(delays.next().value, opts.signal);
-    }
+    await this.until("reply", () => this.awaitingMessage || TERMINAL.has(this.status), { ...opts, pollMs: opts.pollMs ?? 500 });
+    const out = this.data.output as { text?: string } | null | undefined;
+    return typeof out?.text === "string" ? out.text : undefined;
   }
 
   /** Send the next message. Call it after `reply()`: the agent must be waiting. */
@@ -337,7 +358,7 @@ export class Sinuelo {
   async request<T>(
     method: string,
     path: string,
-    opts: { body?: unknown; query?: Record<string, string | number | undefined>; headers?: Record<string, string>; timeoutMs?: number; signal?: AbortSignal } = {},
+    opts: { body?: unknown; query?: Record<string, string | number | undefined>; headers?: Record<string, string>; timeoutMs?: number; waitMs?: number; signal?: AbortSignal } = {},
   ): Promise<T> {
     if (opts.query) {
       const q = new URLSearchParams();
@@ -346,7 +367,7 @@ export class Sinuelo {
     }
     const headers: Record<string, string> = { ...opts.headers };
     if (opts.body !== undefined) headers["Content-Type"] = "application/json";
-    const timeout = AbortSignal.timeout(opts.timeoutMs ?? this.timeoutMs);
+    const timeout = AbortSignal.timeout((opts.timeoutMs ?? this.timeoutMs) + (opts.waitMs ?? 0));
     const resp = await this.fetch(path, {
       method,
       headers,
@@ -462,10 +483,12 @@ export async function* parseSSE(body: ReadableStream<Uint8Array>): AsyncGenerato
   }
 }
 
+/** How long to ask the server to hold a request that waits for a run. */
+const HOLD_MS = 20_000;
+
 /**
- * Delays between status checks: from 50 ms, a quarter longer each time, up to
- * `longest`. A short run is noticed soon after it ends, and a long one is not
- * asked about more than before.
+ * Delays between status checks when the server does not hold the request:
+ * from 50 ms, a quarter longer each time, up to `longest`.
  */
 function* pollDelays(longest: number): Generator<number, never> {
   for (let ms = 50; ; ms = Math.min(ms * 1.25, longest)) yield Math.min(ms, longest);

@@ -81,6 +81,15 @@ type Sleep struct {
 
 func (s *Sleep) Error() string { return "sleep for " + s.For.String() }
 
+type deltaKey struct{}
+
+// WithDeltas asks the model call that RunStep makes under ctx to stream: write
+// receives the reply's text as it is written. It does not change the step's
+// result.
+func WithDeltas(ctx context.Context, write func(text string)) context.Context {
+	return context.WithValue(ctx, deltaKey{}, write)
+}
+
 // Agent must be a pure function of the persisted state in Next: after a
 // crash, the same state must lead to the same decision.
 type Agent interface {

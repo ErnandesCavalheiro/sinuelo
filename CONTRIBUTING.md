@@ -1,6 +1,6 @@
 # Contributing to Sinuelo
 
-Thanks for your interest! Bug reports, docs fixes and code are all welcome.
+Thanks for your interest! Bug reports, docs fixes and code are all welcome. Participation follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Before you start
 
@@ -32,14 +32,16 @@ cd sdk/python && pip install -e ".[dev]" && pytest
 cd sdk/typescript && npm ci && npm test
 ```
 
-Set `SINUELO_E2E=1` to also run the SDK end-to-end tests against a real server.
+Set `SINUELO_E2E=1` to also run the SDK end-to-end tests against a real server. CI runs on a PR only the jobs its files can affect (`scripts/ci-changes.sh`, tested by `scripts/test-ci-changes.sh`); changes to the runtime include the SDK end-to-end tests and a 60-second chaos run, and every push to `main` runs everything. `ci-ok` sums up the result and is the one check to require in branch protection. Releases are described in [docs/releasing.md](docs/releasing.md).
 
-The web UI is built into `internal/ui/dist` and committed, so if you change `ui/`, run `make ui` and commit the result.
+The web UI is built into `internal/ui/dist` and committed, so if you change `ui/`, run `make ui` and commit the result. CI rebuilds it with the Node version in `ui/.nvmrc` and fails when it differs.
+
+The website lives in `site/` (`npm ci && npm run dev`; `npm run build && npm run check` before sending). Its releases, roadmap, benchmark, examples and contributing pages are generated from the Markdown and JSON in this repository, so edit those files and not a copy.
 
 ## Pull requests
 
 - Keep each PR focused on one change, and add tests for it.
-- `go vet ./...`, `golangci-lint run` and the tests must pass; CI runs them on every PR.
+- `go vet ./...`, `golangci-lint run` and the tests must pass; CI checks them.
 - New migrations go in `migrations/` with both `up` and `down` files and the next number.
 - Write commit messages in the imperative, and explain *why* in the body when it isn't obvious.
 

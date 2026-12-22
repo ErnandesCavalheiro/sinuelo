@@ -3,6 +3,7 @@ package chaos
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"strings"
@@ -85,6 +86,17 @@ func checkRun(ctx context.Context, st *store.Store, tenantID, id uuid.UUID, opt 
 	if err != nil {
 		bad("journal_invalid", "%v", err)
 		return out, nil
+	}
+	// Order within the journal: the model is called again only after every
+	// call of its previous reply ended, and no call runs without the approval
+	// it asked for.
+	if err := checkOrder(id, evs, bad); err != nil {
+		return nil, err
+	}
+	// Nothing is left parked that could move on: whoever records the last
+	// thing a run waits for resumes it, in the same transaction.
+	if (state.Status == domain.RunWaiting || state.Status == domain.RunSuspended) && openCalls(state) && state.Resting() == nil {
+		bad("missed_resume", "%s (%s) with something to do", state.Status, state.SuspendReason)
 	}
 	// 3. Each step completes at most once; side effects are journaled once.
 	completed := map[string]int{}
@@ -207,4 +219,78 @@ func checkRun(ctx context.Context, st *store.Store, tenantID, id uuid.UUID, opt 
 		}
 	}
 	return out, nil
+}
+
+func openCalls(s *events.RunState) bool {
+	for _, st := range s.Batch() {
+		if !st.Status.Terminal() {
+			return true
+		}
+	}
+	return false
+}
+
+// checkOrder replays the journal, looking at the state before each event.
+func checkOrder(id uuid.UUID, evs []events.Event, bad func(rule, f string, a ...any)) error {
+	state := events.NewRunState(id)
+	var models []string // the model steps scheduled, in order
+	for _, e := range evs {
+		switch e.Type {
+		case events.StepScheduled, events.StepStarted, events.StepDispatched:
+			ref, err := events.Decode[events.StepRefPayload](e)
+			if err != nil {
+				return err
+			}
+			st, known := state.Step(ref.StepKey)
+			isModel := known && st.Type == domain.StepLLMCall
+			n := len(models)
+			if e.Type == events.StepScheduled {
+				p, err := events.Decode[events.StepScheduledPayload](e)
+				if err != nil {
+					return err
+				}
+				if p.StepType == domain.StepLLMCall {
+					isModel, n = true, len(models)+1
+					models = append(models, p.StepKey)
+				}
+			}
+			if isModel && n > 1 {
+				if err := resolved(state, models[n-2], n-1, bad); err != nil {
+					return err
+				}
+			}
+			if !isModel && known && st.Approval != nil && st.Approval.Status != events.ApprovalApproved {
+				bad("ran_without_approval", "%s for %s with approval %s", e.Type, st.Key, st.Approval.Status)
+			}
+		}
+		if err := state.Apply(e); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// resolved checks that every call of the n-th model reply has a step that ended.
+func resolved(state *events.RunState, key string, n int, bad func(rule, f string, a ...any)) error {
+	model, ok := state.Step(key)
+	if !ok || model.Status != domain.StepCompleted {
+		return nil // a model call that failed asked for nothing
+	}
+	var reply struct {
+		ToolCalls []struct {
+			ID string `json:"id"`
+		} `json:"tool_calls"`
+	}
+	if err := json.Unmarshal(model.Output, &reply); err != nil {
+		return nil // not a model that calls tools
+	}
+	for _, c := range reply.ToolCalls {
+		call := fmt.Sprintf("tool:%d:%s", n, c.ID)
+		if st, ok := state.Step(call); !ok {
+			bad("model_before_tools", "model call %d with %s never scheduled", n+1, call)
+		} else if !st.Status.Terminal() {
+			bad("model_before_tools", "model call %d with %s %s", n+1, call, st.Status)
+		}
+	}
+	return nil
 }

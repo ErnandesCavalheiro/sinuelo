@@ -1,0 +1,56 @@
+# Try Sinuelo with Docker alone: Postgres plus `sinuelo dev` (API, one worker
+# and a local API key) from the published image. For local use, not production.
+# The repository's docker-compose.yml is a different thing: only the Postgres
+# used to develop Sinuelo.
+#
+#   docker compose -f docker-compose.quickstart.yml up -d --wait
+#   docker compose -f docker-compose.quickstart.yml cp sinuelo:/data/.sinuelo .
+#
+# The second command copies the API key into ./.sinuelo/dev.json, where the SDKs
+# and CLI find it.
+
+name: sinuelo-quickstart
+
+services:
+  postgres:
+    image: postgres:17
+    # Not published: only Sinuelo reaches it, on the project's own network.
+    environment:
+      POSTGRES_USER: sinuelo
+      POSTGRES_PASSWORD: sinuelo
+      POSTGRES_DB: sinuelo
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP: the temporary server of the first initialisation only listens
+      # on the socket, and must not count as ready.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U sinuelo"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  sinuelo:
+    image: ${SINUELO_IMAGE:-ghcr.io/ernandescavalheiro/sinuelo:latest}
+    command: ["dev"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SINUELO_DATABASE_URL: postgres://sinuelo:sinuelo@postgres:5432/sinuelo?sslmode=disable
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    ports:
+      # This machine only. The port must stay 8090: the saved dev.json says so.
+      - "127.0.0.1:8090:8090"
+    volumes:
+      - data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8090/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  data:

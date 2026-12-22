@@ -283,6 +283,30 @@ func TestSSEStreamsUntilTerminal(t *testing.T) {
 	if lastID != "9" {
 		t.Fatalf("last id = %s (types %v)", lastID, types)
 	}
+
+	// Reconnecting after sequence 7 must deliver only the remaining journal tail.
+	req, _ = http.NewRequest("GET", e.srv.URL+"/v1/runs/"+runID.ID.String()+"/events", nil)
+	req.Header.Set("Authorization", "Bearer "+e.key)
+	req.Header.Set("Accept", "text/event-stream")
+	req.Header.Set("Last-Event-ID", "7")
+	resp, err = client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var resumedIDs []string
+	sc = bufio.NewScanner(resp.Body)
+	for sc.Scan() {
+		if line := sc.Text(); strings.HasPrefix(line, "id: ") {
+			resumedIDs = append(resumedIDs, strings.TrimPrefix(line, "id: "))
+		}
+	}
+	if err := sc.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(resumedIDs, ",") != "8,9" {
+		t.Fatalf("resumed ids = %v, want [8 9]", resumedIDs)
+	}
 }
 
 func TestSleepToolParksRunWithoutLease(t *testing.T) {

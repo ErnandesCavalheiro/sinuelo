@@ -81,9 +81,9 @@ export function RunPage({ id }: { id: string }) {
   const usage = events.reduce(
     (u, e) => {
       const x = e.type === "STEP_COMPLETED" ? e.payload.usage : undefined;
-      return x ? { in: u.in + (x.input_tokens ?? 0), out: u.out + (x.output_tokens ?? 0) } : u;
+      return x ? { in: u.in + (x.input_tokens ?? 0), out: u.out + (x.output_tokens ?? 0), cached: u.cached + (x.cache_read_tokens ?? 0) } : u;
     },
-    { in: 0, out: 0 },
+    { in: 0, out: 0, cached: 0 },
   );
   const out = run.output !== undefined ? outputText(run.output) ?? modelText(run.output) : undefined;
 
@@ -144,7 +144,7 @@ export function RunPage({ id }: { id: string }) {
           </div>
           <div>
             <div className="k">Tokens</div>
-            <div className="v">{tokens(usage.in)} <span className="sub">in</span> · {tokens(usage.out)} <span className="sub">out</span></div>
+            <div className="v">{tokens(usage.in)} <span className="sub">in</span> · {tokens(usage.out)} <span className="sub">out</span>{usage.cached ? <span className="sub">{tokens(usage.cached)} cached</span> : null}</div>
           </div>
         </div>
 
@@ -234,7 +234,8 @@ function CancelButton({ run, onDone }: { run: Run; onDone: () => void }) {
 
 function Attention({ run, steps, approvals, onDone }: { run: Run; steps: Step[]; approvals: Approval[]; onDone: () => void }) {
   if (run.status === "WAITING" && run.suspend_reason === "message") return <MessageCard run={run} onDone={onDone} />;
-  if (run.status !== "SUSPENDED") return null;
+  // With parallel calls, one can need a person while others still run.
+  if (run.status === "COMPLETED" || run.status === "FAILED" || run.status === "CANCELLED") return null;
   const pending = approvals.filter((a) => a.status === "PENDING");
   const unknown = steps.filter((s) => s.status === "UNKNOWN");
   return (
@@ -323,7 +324,7 @@ export function ApprovalCard({ approval, onDone, showRun }: { approval: Approval
       title={`Approve ${approval.tool}?`}
       lead={
         <>
-          The agent wants to run <strong>{approval.tool}</strong>, which needs a person's OK. Nothing has run yet.
+          The agent wants to run <strong>{approval.tool}</strong>, which needs a person's OK. This call has not run.
           {showRun && <> Run <a href={`#/runs/${approval.run_id}`} className="idlink">{shortId(approval.run_id)}</a>, asked {clock(approval.created_at)}.</>}
         </>
       }
@@ -674,7 +675,7 @@ function StepDetail({ lane, step, events, start, onClose, onHistory }: { lane: L
         <dl className="kv full">
           <dt>Step key</dt><dd className="mono">{lane.key}</dd>
           {step && <><dt>Idempotency key</dt><dd className="mono">{step.idempotency_key}</dd></>}
-          {usage?.model && <><dt>Model</dt><dd>{usage.model} · {usage.input_tokens ?? 0} tokens in, {usage.output_tokens ?? 0} out{usage.cost_usd ? ` · ${money(usage.cost_usd)}` : ""}{usage.latency_ms ? ` · ${duration(usage.latency_ms)}` : ""}</dd></>}
+          {usage?.model && <><dt>Model</dt><dd>{usage.model} · {usage.input_tokens ?? 0} tokens in{usage.cache_read_tokens ? ` (${usage.cache_read_tokens} cached)` : ""}, {usage.output_tokens ?? 0} out{usage.cost_usd ? ` · ${money(usage.cost_usd)}` : ""}{usage.latency_ms ? ` · ${duration(usage.latency_ms)}` : ""}</dd></>}
           {step?.started_at && <><dt>Started</dt><dd>{clock(step.started_at)}</dd></>}
           {step?.completed_at && <><dt>Finished</dt><dd>{clock(step.completed_at)}</dd></>}
         </dl>
@@ -907,7 +908,7 @@ function EventPayload({ e, names, steps }: { e: RunEvent; names: Map<string, Ste
       const text = isModel ? modelText(p.output) : undefined;
       const calls = isModel ? modelToolCalls(p.output) : [];
       block(isModel ? "Model answered" : "Result", text !== undefined ? <><div className="prose">{text || <span className="dim">(no text)</span>}</div>{calls.length > 0 && <div className="dim" style={{ marginTop: 6 }}>Asked to call: {calls.join(", ")}</div>}</> : <Value value={p.output} />);
-      if (p.usage) block("Usage", <dl className="kv"><dt>Model</dt><dd>{p.usage.model}</dd><dt>Tokens</dt><dd>{p.usage.input_tokens ?? 0} in, {p.usage.output_tokens ?? 0} out</dd>{p.usage.cost_usd ? <><dt>Cost</dt><dd>{money(p.usage.cost_usd)}</dd></> : null}{p.usage.latency_ms ? <><dt>Latency</dt><dd>{duration(p.usage.latency_ms)}</dd></> : null}</dl>);
+      if (p.usage) block("Usage", <dl className="kv"><dt>Model</dt><dd>{p.usage.model}</dd><dt>Tokens</dt><dd>{p.usage.input_tokens ?? 0} in{p.usage.cache_read_tokens ? ` (${p.usage.cache_read_tokens} read from cache)` : ""}{p.usage.cache_write_tokens ? ` (${p.usage.cache_write_tokens} written to cache)` : ""}, {p.usage.output_tokens ?? 0} out</dd>{p.usage.cost_usd ? <><dt>Cost</dt><dd>{money(p.usage.cost_usd)}</dd></> : null}{p.usage.latency_ms ? <><dt>Latency</dt><dd>{duration(p.usage.latency_ms)}</dd></> : null}</dl>);
       break;
     }
     case "STEP_FAILED":
@@ -915,6 +916,9 @@ function EventPayload({ e, names, steps }: { e: RunEvent; names: Map<string, Ste
     case "STEP_RETRY_SCHEDULED":
       block("Error", <div className="error-box"><strong>{p.error?.code}</strong>: {p.error?.message}{p.error?.retryable ? <div className="dim" style={{ marginTop: 4 }}>Retryable.</div> : null}</div>);
       if (p.retry_at) block("Retry at", <span>{clock(p.retry_at)}</span>);
+      break;
+    case "STEP_DISPATCHED":
+      if (p.until) block("Sleeping until", <span>{clock(p.until)}</span>);
       break;
     case "STEP_UNKNOWN": {
       const s = steps.find((x) => x.step_key === p.step_key);

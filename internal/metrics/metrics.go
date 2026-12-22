@@ -247,6 +247,16 @@ func (r *Registry) step(a store.Appended, agent string, e events.Event) {
 	if u := ref.Usage; u != nil && u.Model != "" {
 		r.Add("sinuelo_llm_tokens_total", "Model tokens, by direction.", float64(u.InputTokens), "agent", agent, "model", u.Model, "direction", "input")
 		r.Add("sinuelo_llm_tokens_total", "Model tokens, by direction.", float64(u.OutputTokens), "agent", agent, "model", u.Model, "direction", "output")
+		// Part of direction="input" above, so it has a name of its own.
+		for _, c := range []struct {
+			cache string
+			n     int
+		}{{"read", u.CacheReadTokens}, {"write", u.CacheWriteTokens}} {
+			if c.n > 0 {
+				r.Add("sinuelo_llm_cached_tokens_total", "Input tokens read from or written to the provider's prompt cache.",
+					float64(c.n), "agent", agent, "model", u.Model, "cache", c.cache)
+			}
+		}
 		r.Add("sinuelo_llm_cost_usd_total", "Estimated model spend in US dollars.", u.CostUSD, "agent", agent, "model", u.Model)
 	}
 }

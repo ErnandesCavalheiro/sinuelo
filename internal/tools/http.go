@@ -10,7 +10,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
+	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,7 +23,7 @@ type Executor struct {
 	Queue     string            `json:"queue"` // worker: task queue (default "default")
 	URL       string            `json:"url"`
 	TimeoutMS int               `json:"timeout_ms"`
-	Headers   map[string]string `json:"headers"` // values "env:NAME" read the runtime environment
+	Headers   map[string]string `json:"headers"` // values "env:NAME" read the worker environment, see Policy
 }
 
 type Call struct {
@@ -56,11 +57,19 @@ type Error struct {
 
 func (e *Error) Error() string { return e.Message }
 
-var client = &http.Client{}
+var defaultPolicy = newPolicy()
 
 // Execute POSTs the call to the tool endpoint with an Idempotency-Key header
-// that is stable across every attempt of the same step.
-func (x Executor) Execute(ctx context.Context, c Call) (json.RawMessage, error) {
+// that is stable across every attempt of the same step. The policy is checked
+// here, at execution time, so it also covers runs whose agent was registered
+// before it. A nil policy grants no environment variable.
+//
+// A call the policy refuses is Permanent: nothing was sent, and only a change
+// of configuration would make another attempt different.
+func (x Executor) Execute(ctx context.Context, p *Policy, c Call) (json.RawMessage, error) {
+	if p == nil {
+		p = defaultPolicy
+	}
 	if x.Type != "http" {
 		return nil, &Error{Kind: Permanent, Message: fmt.Sprintf("unsupported executor %q", x.Type)}
 	}
@@ -78,9 +87,22 @@ func (x Executor) Execute(ctx context.Context, c Call) (json.RawMessage, error) 
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Idempotency-Key", c.IdempotencyKey)
-	for k, v := range x.Headers {
+	client, err := p.client(req)
+	if err != nil {
+		return nil, &Error{Kind: Permanent, Message: err.Error()}
+	}
+	host, port := target(req.URL)
+	names := make([]string, 0, len(x.Headers))
+	for k := range x.Headers {
+		names = append(names, k)
+	}
+	slices.Sort(names) // the same error every time
+	for _, k := range names {
+		v := x.Headers[k]
 		if name, ok := strings.CutPrefix(v, "env:"); ok {
-			v = os.Getenv(name)
+			if v, err = p.readEnv(k, name, host, port); err != nil {
+				return nil, &Error{Kind: Permanent, Message: err.Error()}
+			}
 		}
 		req.Header.Set(k, v)
 	}
@@ -89,6 +111,10 @@ func (x Executor) Execute(ctx context.Context, c Call) (json.RawMessage, error) 
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err() // run interrupted, not a tool failure
+		}
+		if errors.Is(err, errBlockedAddr) {
+			// Refused while connecting: nothing was sent.
+			return nil, &Error{Kind: Permanent, Message: err.Error()}
 		}
 		if isConnRefused(err) {
 			return nil, &Error{Kind: NotProcessed, Message: err.Error()}
@@ -102,6 +128,12 @@ func (x Executor) Execute(ctx context.Context, c Call) (json.RawMessage, error) 
 	}
 
 	switch s := res.StatusCode; {
+	case s == http.StatusTemporaryRedirect || s == http.StatusPermanentRedirect:
+		// "Send the same request over there": it was not handled here.
+		return nil, &Error{Kind: Permanent, Status: s, Message: redirectMessage(res)}
+	case s >= 300 && s < 400:
+		// 301, 302 and 303 are also how a handled POST is answered (D5).
+		return nil, &Error{Kind: Ambiguous, Status: s, Message: redirectMessage(res)}
 	case s >= 200 && s < 300:
 		if len(bytes.TrimSpace(raw)) == 0 {
 			return json.RawMessage(`null`), nil
@@ -119,6 +151,17 @@ func (x Executor) Execute(ctx context.Context, c Call) (json.RawMessage, error) 
 	default:
 		return nil, &Error{Kind: Permanent, Status: s, Message: fmt.Sprintf("tool returned %d: %s", s, snippet(raw))}
 	}
+}
+
+// redirectMessage names the destination so the operator can fix the tool's URL,
+// without the parts of a URL that tend to carry tokens.
+func redirectMessage(res *http.Response) string {
+	msg := fmt.Sprintf("tool returned %d, a redirect; redirects are not followed, so the tool URL must be the final address", res.StatusCode)
+	if loc, err := res.Location(); err == nil {
+		clean := url.URL{Scheme: loc.Scheme, Host: loc.Host, Path: loc.Path}
+		msg += " (Location: " + snippet([]byte(clean.String())) + ")"
+	}
+	return msg
 }
 
 func isConnRefused(err error) bool {

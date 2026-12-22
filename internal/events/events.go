@@ -31,6 +31,9 @@ const (
 	StepRetryScheduled Type = "STEP_RETRY_SCHEDULED"
 	StepUnknown        Type = "STEP_UNKNOWN"
 	StepRequeued       Type = "STEP_REQUEUED"
+	// StepDispatched: the running step was handed to tool workers, or to the
+	// clock (a sleep). It no longer depends on the run's lease.
+	StepDispatched Type = "STEP_DISPATCHED"
 
 	ApprovalRequested Type = "APPROVAL_REQUESTED"
 	ApprovalDecided   Type = "APPROVAL_DECIDED"
@@ -38,9 +41,9 @@ const (
 
 	// Conversations: a run of an agent with "conversation": true stays open
 	// between messages instead of completing after each reply.
-	AgentReplied        Type = "AGENT_REPLIED"
-	MessageReceived     Type = "MESSAGE_RECEIVED"
-	ConversationEnded   Type = "CONVERSATION_ENDED"
+	AgentReplied      Type = "AGENT_REPLIED"
+	MessageReceived   Type = "MESSAGE_RECEIVED"
+	ConversationEnded Type = "CONVERSATION_ENDED"
 )
 
 // WaitingForMessage is the RUN_WAITING reason of a conversation that has
@@ -91,6 +94,9 @@ type RunCreatedPayload struct {
 	AgentVersion int             `json:"agent_version"`
 	Input        json.RawMessage `json:"input"`
 	Limits       Limits          `json:"limits"`
+	// MaxParallelTools is how many tool calls of the run may be in progress
+	// at once. Absent in runs created before it existed: one at a time.
+	MaxParallelTools int `json:"max_parallel_tools,omitempty"`
 }
 
 type RunStartedPayload struct {
@@ -147,11 +153,16 @@ type StepRefPayload struct {
 	Reason  string `json:"reason,omitempty"`
 }
 
+// Usage is what one model call consumed. InputTokens is the whole prompt, the
+// tokens written to or read from the provider's cache included, which the two
+// Cache fields break out (both are absent from journals older than them).
 type Usage struct {
 	Provider          string  `json:"provider,omitempty"`
 	Model             string  `json:"model,omitempty"`
 	InputTokens       int     `json:"input_tokens,omitempty"`
 	OutputTokens      int     `json:"output_tokens,omitempty"`
+	CacheWriteTokens  int     `json:"cache_write_tokens,omitempty"`
+	CacheReadTokens   int     `json:"cache_read_tokens,omitempty"`
 	CostUSD           float64 `json:"cost_usd,omitempty"`
 	LatencyMS         int64   `json:"latency_ms,omitempty"`
 	ProviderRequestID string  `json:"provider_request_id,omitempty"`
@@ -168,10 +179,19 @@ type StepFailedPayload struct {
 	Error   ErrorInfo `json:"error"`
 }
 
+// IsThrottle reports whether an error code means the model provider asked to
+// be called later: it is over a rate limit or out of capacity, which passes.
+func IsThrottle(code string) bool { return code == "rate_limited" || code == "overloaded" }
+
 type StepRetryScheduledPayload struct {
 	StepKey string    `json:"step_key"`
 	RetryAt time.Time `json:"retry_at"`
 	Error   ErrorInfo `json:"error"`
+}
+
+type StepDispatchedPayload struct {
+	StepKey string     `json:"step_key"`
+	Until   *time.Time `json:"until,omitempty"` // a sleep's deadline; absent for a tool task
 }
 
 type ApprovalRequestedPayload struct {

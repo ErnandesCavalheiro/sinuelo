@@ -32,10 +32,17 @@ func TestMain(m *testing.M) {
 	// A database of their own: a `sinuelo dev` running against the main
 	// database must not pick up the tests' runs (its workers serve every tenant).
 	url := os.Getenv("SINUELO_TEST_DATABASE_URL")
-	if url == "" {
+	explicit := url != ""
+	if !explicit {
 		url = "postgres://sinuelo:sinuelo@localhost:55432/sinuelo_test?sslmode=disable"
 	}
 	if err := store.EnsureDatabase(context.Background(), url); err != nil {
+		// A database someone asked for must work: skipping would report
+		// success without having run a single test.
+		if explicit {
+			println("integration tests failed: SINUELO_TEST_DATABASE_URL is set but unusable (" + err.Error() + ")")
+			os.Exit(1)
+		}
 		println("integration tests skipped: can't reach Postgres (" + err.Error() + ")")
 		println("start it with: docker compose up -d")
 		os.Exit(0)
@@ -232,6 +239,23 @@ func TestIdempotentCreateUnderConcurrency(t *testing.T) {
 	}
 	if len(seen) != 1 {
 		t.Fatalf("idempotency key produced %d runs", len(seen))
+	}
+}
+
+func TestIdempotencyKeyIsScopedToTenantAndReplaysOriginalRun(t *testing.T) {
+	a := newEnv(t)
+	b := newEnv(t)
+	first, code := a.createRun(a.createAgent("idem-a").ID, "shared-key")
+	if code != http.StatusCreated {
+		t.Fatalf("first create: %d", code)
+	}
+	replayed, code := a.createRun(a.createAgent("unused-a").ID, "shared-key")
+	if code != http.StatusOK || replayed.ID != first.ID {
+		t.Fatalf("same tenant/key did not replay original run: code=%d id=%s want=%s", code, replayed.ID, first.ID)
+	}
+	other, code := b.createRun(b.createAgent("idem-b").ID, "shared-key")
+	if code != http.StatusCreated || other.ID == first.ID {
+		t.Fatalf("idempotency key leaked across tenants: code=%d id=%s first=%s", code, other.ID, first.ID)
 	}
 }
 

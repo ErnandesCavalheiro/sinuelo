@@ -1,0 +1,19 @@
+sdk-python:
+  - changed-files:
+      - any-glob-to-any-file: sdk/python/**
+
+sdk-typescript:
+  - changed-files:
+      - any-glob-to-any-file: sdk/typescript/**
+
+ui:
+  - changed-files:
+      - any-glob-to-any-file: [ui/**, internal/ui/**]
+
+site:
+  - changed-files:
+      - any-glob-to-any-file: site/**
+
+runtime:
+  - changed-files:
+      - any-glob-to-any-file: ["cmd/**", "internal/!(ui)/**", "migrations/**", go.mod, go.sum]

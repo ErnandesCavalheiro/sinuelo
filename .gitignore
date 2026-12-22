@@ -10,3 +10,7 @@ __pycache__/
 .sinuelo/
 node_modules/
 sdk/typescript/dist/
+
+# release build output
+/dist/
+sdk/python/dist/

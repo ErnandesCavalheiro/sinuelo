@@ -8,9 +8,35 @@ on:
 permissions:
   contents: read
 
+# Jobs run only when the change can affect them (scripts/ci-changes.sh); pushes
+# to main run all of them. Branch protection should require `ci-ok` and no other
+# job: it reports on every PR, while a filtered job may be skipped.
 jobs:
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.filter.outputs.go }}
+      python: ${{ steps.filter.outputs.python }}
+      typescript: ${{ steps.filter.outputs.typescript }}
+      ui: ${{ steps.filter.outputs.ui }}
+      e2e: ${{ steps.filter.outputs.e2e }}
+      chaos: ${{ steps.filter.outputs.chaos }}
+      site: ${{ steps.filter.outputs.site }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The PR's merge commit and its first parent, the base.
+          fetch-depth: 2
+      - run: scripts/test-ci-changes.sh
+      - id: filter
+        shell: bash
+        run: scripts/ci-changes.sh "$GITHUB_EVENT_NAME" | tee -a "$GITHUB_OUTPUT"
+
   go:
     name: Go (unit + integration)
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -33,16 +59,19 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./...
       - run: go build ./...
-      - run: go test -race ./internal/...
+      - run: go test -race ./internal/... ./cmd/...
       - name: Integration tests
         env:
           # pgx defaults to max(4, CPUs) connections: 4 on a CI runner, too few
           # for the tests that run several workers on one shared pool.
-          SINUELO_TEST_DATABASE_URL: postgres://sinuelo:sinuelo@localhost:55432/sinuelo_test?sslmode=disable&pool_max_conns=40
+          SINUELO_TEST_DATABASE_URL: postgres://sinuelo:sinuelo@localhost:55432/sinuelo_test?sslmode=disable
+          SINUELO_DB_MAX_CONNS: "40"
         run: go test -count=1 -timeout 15m ./tests/integration/...
 
   lint:
     name: golangci-lint
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -56,6 +85,8 @@ jobs:
 
   python-sdk:
     name: Python SDK
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -65,11 +96,15 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - run: pip install -e ".[dev]"
+      - run: pip install -e ".[dev]" build twine
       - run: pytest
+      - name: Build the wheel and sdist, and import them from clean environments
+        run: ../../scripts/check-python-package.sh
 
   typescript-sdk:
     name: TypeScript SDK
+    needs: changes
+    if: needs.changes.outputs.typescript == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -84,3 +119,152 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - name: Build and pack SDK
+        run: npm pack --pack-destination "$RUNNER_TEMP"
+      - name: Install packed SDK in a clean consumer
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/sinuelo-consumer"
+          npm install --prefix "$RUNNER_TEMP/sinuelo-consumer" "$RUNNER_TEMP"/sinuelo-*.tgz zod
+          cd "$RUNNER_TEMP/sinuelo-consumer"
+          node --input-type=module -e 'import { Agent, Sinuelo, tool } from "sinuelo"; import { z } from "zod"; if (!Agent || !Sinuelo || !tool || !z.object) process.exit(1); console.log("packed SDK import OK")'
+
+  ui:
+    name: Web UI (embedded build is current)
+    needs: changes
+    if: needs.changes.outputs.ui == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: ui/.nvmrc
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: ../scripts/check-ui-dist.sh
+
+  site:
+    name: Site
+    needs: changes
+    if: needs.changes.outputs.site == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: site/.nvmrc
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      # Broken links, missing anchors, pages without a title or description.
+      - run: npm run check
+
+  sdk-e2e:
+    name: SDK end to end
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
+    runs-on: ubuntu-latest
+    env:
+      SINUELO_E2E: "1"
+      SINUELO_DATABASE_URL: postgres://sinuelo:sinuelo@localhost:55432/sinuelo_e2e?sslmode=disable
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: sinuelo
+          POSTGRES_PASSWORD: sinuelo
+          POSTGRES_DB: sinuelo_e2e
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U sinuelo"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: sdk/typescript/package-lock.json
+      # A skipped test counts as success to both runners, so a skip fails the step.
+      - name: Python SDK
+        working-directory: sdk/python
+        shell: bash
+        run: |
+          pip install -e ".[dev]"
+          pytest tests/test_e2e.py -rs | tee "$RUNNER_TEMP/python-e2e.log"
+          ! grep -qE '[0-9]+ skipped' "$RUNNER_TEMP/python-e2e.log"
+      - name: TypeScript SDK
+        working-directory: sdk/typescript
+        shell: bash
+        env:
+          NO_COLOR: "1"
+        run: |
+          npm ci
+          npx vitest run test/e2e.test.ts | tee "$RUNNER_TEMP/typescript-e2e.log"
+          ! grep -qE '[0-9]+ skipped' "$RUNNER_TEMP/typescript-e2e.log"
+
+  chaos:
+    name: Chaos (60s)
+    needs: changes
+    if: needs.changes.outputs.chaos == 'true'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: sinuelo
+          POSTGRES_PASSWORD: sinuelo
+          POSTGRES_DB: sinuelo_chaos
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U sinuelo"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: go build -o bin/ ./cmd/sinuelo ./cmd/chaos
+      # Exits with 1 on any violated guarantee. Postgres restarts need docker
+      # compose, so only the nightly run does them.
+      - run: bin/chaos -duration 60s -runs 40 -faults 0.3
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: chaos-logs
+          path: bin/chaos-logs/
+
+  # The one check to require. A new job must be added to `needs` here and to the
+  # table in scripts/ci-ok.sh.
+  ci-ok:
+    name: ci-ok
+    needs: [changes, go, lint, python-sdk, typescript-sdk, ui, sdk-e2e, chaos, site]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: scripts/ci-ok.sh

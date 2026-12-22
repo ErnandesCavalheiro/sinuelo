@@ -1,0 +1,21 @@
+name: Label pull requests
+
+# pull_request_target gives a write token to PRs from forks, so this workflow
+# must never check out or run anything from the PR. The labeler only reads the
+# list of changed paths, with the rules of the base branch (.github/labeler.yml).
+on:
+  pull_request_target:
+
+permissions: {}
+
+jobs:
+  label:
+    name: Label by path
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+      # Creates a label that does not exist yet.
+      issues: write
+    steps:
+      - uses: actions/labeler@v6

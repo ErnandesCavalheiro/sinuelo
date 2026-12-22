@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,6 +27,7 @@ import (
 
 	"github.com/ErnandesCavalheiro/sinuelo/internal/domain"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/events"
+	"github.com/ErnandesCavalheiro/sinuelo/internal/llm"
 	"github.com/ErnandesCavalheiro/sinuelo/migrations"
 )
 
@@ -334,6 +336,12 @@ func (s *Store) CreateRun(ctx context.Context, tenantID uuid.UUID, p CreateRunPa
 			return err
 		}
 
+		if p.Limits.MaxCost != nil {
+			if err := llm.CheckCostLimit(snapshot); err != nil {
+				return err
+			}
+		}
+
 		runID := newID()
 		var idem *string
 		if p.IdempotencyKey != "" {
@@ -356,8 +364,9 @@ func (s *Store) CreateRun(ctx context.Context, tenantID uuid.UUID, p CreateRunPa
 
 		ev := events.MustNew(events.RunCreated, events.RunCreatedPayload{
 			AgentID: p.AgentID, AgentVersion: agentVersion, Input: p.Input, Limits: p.Limits,
+			MaxParallelTools: maxParallelTools(snapshot),
 		})
-		if _, err := appendTx(ctx, tx, tenantID, runID, nil, []events.Event{ev}); err != nil {
+		if _, err := appendTx(ctx, tx, tenantID, runID, nil, nil, []events.Event{ev}); err != nil {
 			return err
 		}
 		created = true
@@ -371,6 +380,18 @@ func (s *Store) CreateRun(ctx context.Context, tenantID uuid.UUID, p CreateRunPa
 }
 
 var errRetryIdempotent = errors.New("retry idempotent create")
+
+// maxParallelTools is fixed for a run when it is created, so that an upgrade
+// never changes how a run in flight executes its tool calls.
+func maxParallelTools(snapshot json.RawMessage) int {
+	var cfg struct {
+		MaxParallelTools int `json:"max_parallel_tools"`
+	}
+	if json.Unmarshal(snapshot, &cfg) != nil || cfg.MaxParallelTools <= 0 {
+		return events.DefaultMaxParallelTools
+	}
+	return cfg.MaxParallelTools
+}
 
 func (s *Store) GetRun(ctx context.Context, tenantID, id uuid.UUID) (Run, error) {
 	return scanRun(s.Pool.QueryRow(ctx, `SELECT `+runColumns+` FROM runs WHERE tenant_id = $1 AND id = $2`, tenantID, id))
@@ -422,20 +443,39 @@ func (s *Store) ListRuns(ctx context.Context, tenantID uuid.UUID, p ListRunsPara
 // AppendEvents validates evs against the run's current state and appends them,
 // updating the projections in the same transaction. If fencingToken is non-nil
 // the append only succeeds while the caller still holds the current lease.
+// It replays the whole journal; a caller that already has the run's state
+// should use AppendEventsFrom.
 func (s *Store) AppendEvents(ctx context.Context, tenantID, runID uuid.UUID, fencingToken *int64, evs []events.Event) (*events.RunState, error) {
+	return s.AppendEventsFrom(ctx, tenantID, runID, fencingToken, nil, evs)
+}
+
+// AppendEventsFrom is AppendEvents for a caller that has the run's state as
+// of an earlier sequence: only the events after it are read, so the cost of an
+// append does not grow with the length of the run. A nil known state means a
+// full replay.
+//
+// known is never changed. The returned state is a new one, returned only once
+// the transaction commits: after an error, including a commit whose outcome is
+// unknown, known is still a true prefix of the journal and can be used again.
+func (s *Store) AppendEventsFrom(ctx context.Context, tenantID, runID uuid.UUID, fencingToken *int64, known *events.RunState, evs []events.Event) (*events.RunState, error) {
 	var state *events.RunState
 	err := s.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
-		state, err = appendTx(ctx, tx, tenantID, runID, fencingToken, evs)
+		state, err = appendTx(ctx, tx, tenantID, runID, fencingToken, known, evs)
 		return err
 	})
-	return state, err
+	if err != nil {
+		return nil, err
+	}
+	return state, nil
 }
 
-func appendTx(ctx context.Context, tx pgx.Tx, tenantID, runID uuid.UUID, fencingToken *int64, evs []events.Event) (*events.RunState, error) {
-	var token int64
-	err := tx.QueryRow(ctx, `SELECT fencing_token FROM runs WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
-		tenantID, runID).Scan(&token)
+// then, when given, sees the state with evs applied and returns events to
+// append after them: a decision that must be made under the run's row lock.
+func appendTx(ctx context.Context, tx pgx.Tx, tenantID, runID uuid.UUID, fencingToken *int64, known *events.RunState, evs []events.Event, then ...func(*events.RunState) []events.Event) (*events.RunState, error) {
+	var token, last int64
+	err := tx.QueryRow(ctx, `SELECT fencing_token, last_event_sequence FROM runs WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
+		tenantID, runID).Scan(&token, &last)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -446,13 +486,9 @@ func appendTx(ctx context.Context, tx pgx.Tx, tenantID, runID uuid.UUID, fencing
 		return nil, ErrLeaseLost
 	}
 
-	journal, err := loadEvents(ctx, tx, tenantID, runID, 0, 0)
+	state, err := currentState(ctx, tx, tenantID, runID, last, known)
 	if err != nil {
 		return nil, err
-	}
-	state, err := events.Reduce(runID, journal)
-	if err != nil {
-		return nil, fmt.Errorf("corrupt journal for run %s: %w", runID, err)
 	}
 
 	// Event times come from the database clock, read after the run is
@@ -463,30 +499,73 @@ func appendTx(ctx context.Context, tx pgx.Tx, tenantID, runID uuid.UUID, fencing
 		return nil, err
 	}
 	now = now.UTC()
-	for i := range evs {
+	var appended []events.Event
+	for i := 0; ; i++ {
+		if i == len(evs) {
+			if len(then) == 0 {
+				break
+			}
+			evs = append(slices.Clip(evs), then[0](state)...)
+			then = then[1:]
+			i--
+			continue
+		}
 		e := evs[i]
 		e.RunID = runID
 		e.Sequence = state.LastSequence + 1
-		e.CreatedAt = now
-		if err := state.Apply(e); err != nil {
-			return nil, err
-		}
-		if _, err := tx.Exec(ctx, `
+		// The state is built from what the journal stored, not from what was
+		// sent: jsonb rewrites key order and spacing. A state kept across
+		// appends must be byte for byte what a replay gives, or the model
+		// conversation changes with whoever rebuilt it, and the provider's
+		// prompt cache misses.
+		if err := tx.QueryRow(ctx, `
 			INSERT INTO run_events (tenant_id, run_id, sequence, event_type, payload, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6)`,
-			tenantID, runID, e.Sequence, e.Type, e.Payload, e.CreatedAt); err != nil {
+			VALUES ($1, $2, $3, $4, $5, $6)
+			RETURNING id, payload, created_at`,
+			tenantID, runID, e.Sequence, e.Type, e.Payload, now).Scan(&e.ID, &e.Payload, &e.CreatedAt); err != nil {
 			var pgErr *pgconn.PgError
 			if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 				return nil, fmt.Errorf("%w: concurrent append", ErrConflict)
 			}
 			return nil, err
 		}
+		if err := state.Apply(e); err != nil {
+			return nil, err // rolls the insert back
+		}
+		appended = append(appended, e)
 	}
 
 	if err := writeProjection(ctx, tx, tenantID, state); err != nil {
 		return nil, err
 	}
-	recordAppend(ctx, Appended{TenantID: tenantID, State: state, Events: evs})
+	if len(appended) > 0 {
+		recordAppend(ctx, Appended{TenantID: tenantID, State: state, Events: appended})
+	}
+	return state, nil
+}
+
+// currentState is the run's state at its last event, last. The caller holds
+// the run's row lock. With a known earlier state only the events after it are
+// read, on a clone: other writers (cancel, approvals, messages, tool results)
+// may have appended since.
+func currentState(ctx context.Context, tx pgx.Tx, tenantID, runID uuid.UUID, last int64, known *events.RunState) (*events.RunState, error) {
+	var after int64
+	state := events.NewRunState(runID)
+	if known != nil && known.RunID == runID && known.LastSequence <= last {
+		state, after = known.Clone(), known.LastSequence
+	}
+	if after < last || last == 0 {
+		journal, err := loadEvents(ctx, tx, tenantID, runID, after, 0)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range journal {
+			if err := state.Apply(e); err != nil {
+				return nil, fmt.Errorf("corrupt journal for run %s: %w", runID, err)
+			}
+		}
+		state.ClearDirty() // their writers already projected them
+	}
 	return state, nil
 }
 
@@ -612,6 +691,24 @@ func (s *Store) ListEvents(ctx context.Context, tenantID, runID uuid.UUID, after
 	return loadEvents(ctx, s.Pool, tenantID, runID, after, limit)
 }
 
+// Refresh returns known brought up to the end of the journal, without locking
+// the run: what other writers recorded since. It returns known itself when
+// there is nothing new.
+func (s *Store) Refresh(ctx context.Context, tenantID uuid.UUID, known *events.RunState) (*events.RunState, error) {
+	evs, err := loadEvents(ctx, s.Pool, tenantID, known.RunID, known.LastSequence, 0)
+	if err != nil || len(evs) == 0 {
+		return known, err
+	}
+	state := known.Clone()
+	for _, e := range evs {
+		if err := state.Apply(e); err != nil {
+			return known, fmt.Errorf("corrupt journal for run %s: %w", known.RunID, err)
+		}
+	}
+	state.ClearDirty()
+	return state, nil
+}
+
 // RebuildState reduces the full journal; used for verification and recovery.
 func (s *Store) RebuildState(ctx context.Context, tenantID, runID uuid.UUID) (*events.RunState, error) {
 	evs, err := s.ListEvents(ctx, tenantID, runID, 0, 0)
@@ -683,7 +780,7 @@ func (s *Store) RequestCancel(ctx context.Context, tenantID, runID uuid.UUID, re
 		default:
 			ev = events.MustNew(events.RunCancelled, events.ReasonPayload{Reason: reason})
 		}
-		_, err = appendTx(ctx, tx, tenantID, runID, nil, []events.Event{ev})
+		_, err = appendTx(ctx, tx, tenantID, runID, nil, nil, []events.Event{ev})
 		return err
 	})
 	if err != nil {

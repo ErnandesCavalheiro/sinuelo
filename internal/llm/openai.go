@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/ErnandesCavalheiro/sinuelo/internal/events"
 )
 
 // OpenAI calls the Chat Completions API over plain HTTP.
@@ -97,6 +99,18 @@ func (o *OpenAI) Complete(ctx context.Context, req Request) (*Response, error) {
 	reqID := res.Header.Get("x-request-id")
 	if res.StatusCode >= 300 {
 		code, retryable := Classify(res.StatusCode)
+		// OpenAI answers 429 to an account without credit too; waiting
+		// does not fix that.
+		var apiErr struct {
+			Error struct {
+				Code string `json:"code"`
+				Type string `json:"type"`
+			} `json:"error"`
+		}
+		if res.StatusCode == http.StatusTooManyRequests && json.Unmarshal(raw, &apiErr) == nil &&
+			(apiErr.Error.Code == "insufficient_quota" || apiErr.Error.Type == "insufficient_quota") {
+			code, retryable = "insufficient_quota", false
+		}
 		return nil, &Error{Provider: "openai", Status: res.StatusCode, Code: code, Retryable: retryable,
 			Message: truncate(string(raw), 500), RetryAfter: ParseRetryAfter(res.Header.Get("Retry-After")), RequestID: reqID}
 	}
@@ -108,8 +122,11 @@ func (o *OpenAI) Complete(ctx context.Context, req Request) (*Response, error) {
 			FinishReason string          `json:"finish_reason"`
 		} `json:"choices"`
 		Usage struct {
-			PromptTokens     int `json:"prompt_tokens"`
-			CompletionTokens int `json:"completion_tokens"`
+			PromptTokens        int `json:"prompt_tokens"`
+			CompletionTokens    int `json:"completion_tokens"`
+			PromptTokensDetails struct {
+				CachedTokens int `json:"cached_tokens"`
+			} `json:"prompt_tokens_details"`
 		} `json:"usage"`
 	}
 	if err := json.Unmarshal(raw, &out); err != nil || len(out.Choices) == 0 {
@@ -142,7 +159,13 @@ func (o *OpenAI) Complete(ctx context.Context, req Request) (*Response, error) {
 		}
 		resp.ToolCalls = append(resp.ToolCalls, ToolCall{ID: tc.ID, Name: tc.Function.Name, Input: args})
 	}
-	resp.Usage = usage("openai", req.Model, out.Usage.PromptTokens, out.Usage.CompletionTokens, time.Since(start), out.ID)
+	// prompt_tokens includes the cached ones.
+	resp.Usage = usage(events.Usage{
+		Provider: "openai", Model: req.Model,
+		InputTokens: out.Usage.PromptTokens, OutputTokens: out.Usage.CompletionTokens,
+		CacheReadTokens: out.Usage.PromptTokensDetails.CachedTokens,
+		LatencyMS:       time.Since(start).Milliseconds(), ProviderRequestID: out.ID,
+	})
 	return resp, nil
 }
 

@@ -117,6 +117,12 @@ func main() {
 		}
 	}()
 
+	// A person who approves most calls and rejects some, at their own pace.
+	decided := &sync.Map{}
+	approverCtx, stopApprover := context.WithCancel(ctx)
+	defer stopApprover()
+	go h.approver(approverCtx, st, tenantID, decided)
+
 	// Chaos.
 	kills := map[string]int{}
 	pgRestarts := 0
@@ -221,6 +227,13 @@ loop:
 	fmt.Printf("kills:           %v  (postgres restarts: %d)\n", kills, pgRestarts)
 	fmt.Printf("recoveries:      %d runs taken over after a crash\n", recovered)
 	fmt.Printf("unknown steps:   %d, reconciled: %v\n", unknown, countValues(reconciled))
+	approvals := map[string]int{}
+	decided.Range(func(_, v any) bool { approvals[v.(string)]++; return true })
+	var batches int
+	must(st.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM (
+			SELECT run_id, split_part(step_key, ':', 2) FROM steps s JOIN runs r ON r.id = s.run_id
+			WHERE r.tenant_id = $1 AND s.type = 'TOOL_CALL' GROUP BY 1, 2 HAVING COUNT(*) > 1) b`, tenantID).Scan(&batches))
+	fmt.Printf("parallel:        %d replies with several calls; approvals %v\n", batches, approvals)
 	fmt.Printf("model faults:    %v\n", model.stats)
 	fmt.Printf("effects:         %d distinct, faults %v\n", effectsTotal, fx.stats)
 	fmt.Printf("violations:      %d\n", len(vs))
@@ -376,6 +389,9 @@ func (h *harness) createAgent() string {
 			"idempotent":   idempotent || h.sabotage,
 			"retry":        map[string]any{"max_attempts": 6, "initial_interval_ms": 100, "max_interval_ms": 1000},
 		}
+		if name == "refund" {
+			t["requires_approval"] = true
+		}
 		if executor == "http" {
 			t["executor"] = map[string]any{"type": "http", "url": h.effectsURL + "/tool/" + name, "timeout_ms": 2000}
 		} else {
@@ -385,8 +401,10 @@ func (h *harness) createAgent() string {
 	}
 	cfg := map[string]any{
 		"model": "anthropic:claude-opus-5-5", "instructions": "chaos",
-		"retry": map[string]any{"max_attempts": 8, "initial_interval_ms": 200, "max_interval_ms": 2000},
-		"tools": []any{tool("charge", "http", false), tool("lookup", "http", true), tool("ship", "worker", false),
+		"retry":                       map[string]any{"max_attempts": 8, "initial_interval_ms": 200, "max_interval_ms": 2000},
+		"rate_limit_max_wait_seconds": 120, // injected 429/529 never end a run
+		"max_parallel_tools":          3,   // fewer than some replies ask for: calls queue
+		"tools": []any{tool("charge", "http", false), tool("refund", "http", false), tool("lookup", "http", true), tool("ship", "worker", false),
 			tool("fetch", "worker", true), map[string]any{"name": "sleep", "executor": map[string]any{"type": "sleep"}}},
 	}
 	var a struct{ ID string }
@@ -396,13 +414,16 @@ func (h *harness) createAgent() string {
 	return a.ID
 }
 
-var allTools = []string{"charge", "lookup", "ship", "fetch", "sleep"}
+var allTools = []string{"charge", "refund", "lookup", "ship", "fetch", "sleep"}
 
 func (h *harness) createRun(agentID string, i int) {
-	n := 1 + rand.IntN(4)
-	plan := make([]string, n)
+	plan := make([]string, 1+rand.IntN(3))
 	for j := range plan {
-		plan[j] = allTools[rand.IntN(len(allTools))]
+		calls := make([]string, 1+rand.IntN(5))
+		for k := range calls {
+			calls[k] = allTools[rand.IntN(len(allTools))]
+		}
+		plan[j] = strings.Join(calls, "+")
 	}
 	nonce := fmt.Sprintf("r%03d%s", i, uuid.NewString()[:4])
 	body := map[string]any{"agent_id": agentID, "input": map[string]any{
@@ -410,6 +431,29 @@ func (h *harness) createRun(agentID string, i int) {
 		"limits": map[string]any{"max_steps": 40}}
 	if code := h.call("POST", "/v1/runs", body, map[string]string{"Idempotency-Key": nonce}, nil); code >= 300 {
 		log.Printf("create run %d: %d", i, code)
+	}
+}
+
+func (h *harness) approver(ctx context.Context, st *store.Store, tenantID uuid.UUID, decided *sync.Map) {
+	for ctx.Err() == nil {
+		time.Sleep(time.Duration(100+rand.IntN(400)) * time.Millisecond)
+		pending, err := st.ListApprovals(ctx, tenantID, "pending", uuid.Nil, 200)
+		if err != nil {
+			continue
+		}
+		for _, a := range pending {
+			if rand.IntN(2) == 0 {
+				continue // decides the rest later, so some stay pending
+			}
+			decision := "approve"
+			if rand.IntN(5) == 0 {
+				decision = "reject"
+			}
+			// 409: a retried request after a crash lost the first answer.
+			if code := h.call("POST", "/v1/runs/"+a.RunID.String()+"/approvals/"+a.ID.String(), map[string]any{"decision": decision}, nil, nil); code < 300 {
+				decided.Store(a.ID, decision)
+			}
+		}
 	}
 }
 

@@ -45,9 +45,9 @@ export const longRuns = [
 
 import comparison from "../../../docs/comparison.md?raw";
 
-const setups = ["plain", "langgraph-async", "langgraph-sync", "sinuelo-sdk", "sinuelo-http"];
+const setups = ["plain", "langgraph-async", "langgraph-sync", "sinuelo-sdk", "sinuelo-http", "sinuelo-ts"];
 
-/** The medians of one row of docs/comparison.md: plain loop, LangGraph (its default), tool worker, HTTP tools. */
+/** The medians of one row of docs/comparison.md: plain loop, LangGraph (its default), Python tool worker, HTTP tools, TypeScript tool worker. */
 export function compared(section: string, scenario: string, label: string) {
   const at = comparison.indexOf(`\n### ${section}`);
   const part = comparison.slice(at + 1).split(/\n###? /)[0]!;
@@ -61,8 +61,8 @@ export function compared(section: string, scenario: string, label: string) {
     if (v !== undefined && !/^[\d.]+$/.test(v)) throw new Error(`docs/comparison.md: ${label} of ${setup} is "${v}"`);
     return v === undefined ? undefined : +v;
   };
-  const [plain, langgraph, , worker, http] = setups.map(value);
-  return { plain, langgraph, worker, http };
+  const [plain, langgraph, , worker, http, ts] = setups.map(value);
+  return { plain, langgraph, worker, http, ts };
 }
 
 import chaosReport from "../../../docs/chaos-report.md?raw";

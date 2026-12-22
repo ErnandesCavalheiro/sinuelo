@@ -61,7 +61,7 @@ The goal: **an agent moved to Sinuelo is not slower, and does not cost more in t
 
 ### Closing the gaps the comparison found
 
-**Status (2026-12-22): in progress.** The first two are done and [measured again](comparison.md#what-changed-since-the-first-comparison). The last one is done and waits for that run. The third is next.
+**Status (2026-12-22): in progress.** The first two and the reading part of the last are done and [measured again](comparison.md#what-changed-since-the-second-comparison). The third is next.
 
 The first [comparison](comparison.md) found LangGraph ahead of Sinuelo in four places. The causes were read from the code and from the times in the journal of each run.
 
@@ -70,7 +70,7 @@ The first [comparison](comparison.md) found LangGraph ahead of Sinuelo in four p
 | Many runs on a slow model | A worker took 10 runs at a time, and a run keeps its place while the model answers | A higher default, chosen after measuring memory and the load on Postgres | Done: 100. 50 runs at once went from 0.86 to 4.13 runs/s; LangGraph does 4.12 |
 | Short runs | The SDK asked whether the run had ended, and learned it late | The server holds the request and answers the moment the run ends | Done. The result arrives 6 ms after the last reply instead of 34, as with LangGraph. A 10-step run is still slower: 113 ms against 91 |
 | Every step | Up to six commits between a model's reply and the next model call | Write what happens together in one commit. A step is still saved as started before it runs | Planned |
-| Tools in a Python or TypeScript worker, above all in long runs | Each call parks the run, queues it again and reads its whole history twice | Read only the new events, and hand the run over less often | Done for the reading ([`decisions.md`](decisions.md#kept-states)). In a 1000-step run the last 20 steps went from 122 to 29 ms p50 and the run from 77 to 28 s (one round each); step 1000 against the first ones is still 1.7×, above the 1.5× target. 10-step runs: 15.4 to 14.7 ms per step (median of 12 rounds). Not done: a lone call still parks the run and queues it again |
+| Tools in a Python or TypeScript worker, above all in long runs | Each call parks the run, queues it again and reads its whole history twice | Read only the new events, and hand the run over less often | Done for the reading ([`decisions.md`](decisions.md#kept-states)). In a 1000-step run the last 20 steps went from 122 to 29 ms p50 and the run from 77 to 28 s (one round each); step 1000 against the first ones is still 1.7×, above the 1.5× target. In the comparison, with the old build in the same session, that run went from 95 to 39 s (42 in TypeScript); LangGraph takes 77. 10-step runs: 15.4 to 14.7 ms per step (median of 12 rounds), still almost three times LangGraph's step. Not done: a lone call still parks the run and queues it again |
 
 One cost stays: starting a run takes an HTTP call and a queue, a few milliseconds more than a library inside the application.
 

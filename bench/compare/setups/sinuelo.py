@@ -1,5 +1,6 @@
 """Sinuelo with default settings: `sinuelo server`, one `sinuelo worker`, and
-the tools either in a Python SDK worker ("sdk") or behind HTTP ("http")."""
+the tools in a Python SDK worker ("sdk"), in a TypeScript one ("ts", which also
+starts the runs) or behind HTTP ("http")."""
 from __future__ import annotations
 
 import asyncio
@@ -49,9 +50,10 @@ async def client(variant: str):
 
 
 class Sinuelo(Setup):
-    def __init__(self, ctx, variant: str):
+    def __init__(self, ctx, variant: str, before: bool = False):
         super().__init__(ctx)
-        self.variant, self.name = variant, "sinuelo-" + variant
+        self.variant, self.name = variant, "sinuelo-" + variant + ("-before" if before else "")
+        self.bin = str(ctx.before_bin if before else ctx.sinuelo_bin)
 
     def data_tables(self):
         return ["runs", "run_events", "steps", "tasks", "approvals"]
@@ -61,7 +63,7 @@ class Sinuelo(Setup):
         url = f"http://127.0.0.1:{port}"
         env.update(SINUELO_DATABASE_URL=env["BENCH_DSN"], SINUELO_HTTP_ADDR=f"127.0.0.1:{port}", SINUELO_URL=url,
                    SINUELO_LOG_FORMAT="json", BENCH_TOOL_URL=f"http://127.0.0.1:{tool_port}/tool")
-        sinuelo = str(self.ctx.sinuelo_bin)
+        sinuelo = self.bin
         subprocess.run([sinuelo, "migrate"], env=env, check=True, capture_output=True)
         out = subprocess.run([sinuelo, "tenant", "create", "--name", "bench"], env=env, check=True,
                              capture_output=True, text=True).stdout
@@ -70,6 +72,10 @@ class Sinuelo(Setup):
         self.spawn("server", [sinuelo, "server"], env)
         self.spawn("worker", [sinuelo, "worker"], env)
         self._wait(lambda: urllib.request.urlopen(url + "/health", timeout=1).status == 200, "server")
+        if self.variant == "ts":  # its worker and runner register the agent themselves
+            self.spawn("toolworker", ["node", "setups/sinuelo_ts.mjs", "worker"], env)
+            self.start_runner("", env, ["node", "setups/sinuelo_ts.mjs", "runner"])
+            return
         self._register(agent_config(env, self.variant))
         if self.variant == "sdk":
             self.spawn("toolworker", [sys.executable, "-m", "setups.sinuelo"], env)

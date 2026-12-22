@@ -4,16 +4,20 @@ Results and their reading: [`docs/comparison.md`](../../docs/comparison.md).
 
 ```sh
 ./bench/compare/run.sh --quick   # one round, small sizes: about a minute
-./bench/compare/run.sh           # 3 rounds of the full matrix: about 20 minutes
+./bench/compare/run.sh           # 3 rounds of the full matrix: about 25 minutes
 ./bench/compare/run.sh crash     # what each setup does after kill -9: about 7 minutes
 ```
 
-Needs Go, Python 3.11+ and a Postgres whose user may create databases
+Needs Go, Python 3.11+, Node 20+ and a Postgres whose user may create databases
 (`--db`, or `BENCH_DATABASE_URL`; default `postgres://sinuelo:sinuelo@localhost:5432/postgres`).
 The script creates a virtualenv in `bench/compare/.venv` (`BENCH_VENV` to change)
 from `requirements.txt` and builds `bin/sinuelo`. The Python SDK is read from
-`sdk/python/src` of this checkout. It creates and drops databases named `sinuelo_cmp_*`. No model
+`sdk/python/src` of this checkout, and the TypeScript SDK is built in `sdk/typescript`. It creates and drops databases named `sinuelo_cmp_*`. No model
 provider is called.
+
+To compare two builds, pass the older binary as `--before-bin`: it runs in the
+same session and rotation, in `steps` and `long`. Numbers from different sessions
+are not comparable.
 
 Useful options: `--setups plain,sinuelo-sdk`, `--scenarios long --long-steps 1000`,
 `--rounds`, `--delay-ms`, `--out`, and `--report results/full.json` to print the

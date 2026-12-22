@@ -234,3 +234,31 @@ func BenchmarkCloneAndAppend(b *testing.B) {
 		})
 	}
 }
+
+// Resuming a run by hand clears the provider waits of its steps, which a
+// clone shares.
+func TestCloneUnchangedByUserResume(t *testing.T) {
+	s := NewRunState(uuid.New())
+	apply := func(s *RunState, e Event) {
+		t.Helper()
+		e.Sequence = s.LastSequence + 1
+		if err := s.Apply(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	apply(s, MustNew(RunCreated, RunCreatedPayload{}))
+	apply(s, MustNew(RunStarted, nil))
+	apply(s, MustNew(StepScheduled, StepScheduledPayload{StepKey: "a", StepID: uuid.New(), StepType: domain.StepLLMCall, IdempotencyKey: "a"}))
+	apply(s, MustNew(StepStarted, StepRefPayload{StepKey: "a"}))
+	apply(s, MustNew(StepRetryScheduled, StepRetryScheduledPayload{StepKey: "a", Error: ErrorInfo{Code: "rate_limited"}}))
+	apply(s, MustNew(RunSuspended, ReasonPayload{Reason: "limit_exceeded:max_duration"}))
+
+	c := s.Clone()
+	apply(c, MustNew(RunResumed, ReasonPayload{Reason: "user_resumed"}))
+	if st, _ := c.Step("a"); st.Throttled != 0 {
+		t.Fatal("the resumed state kept the wait")
+	}
+	if st, _ := s.Step("a"); st.Throttled != 1 || st.ThrottledSince == nil {
+		t.Fatal("resuming a clone changed the original")
+	}
+}

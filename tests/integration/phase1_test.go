@@ -55,10 +55,18 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
+	databaseURL = url
+	st.Observer = checks.observe(st)
 	code := m.Run()
 	st.Close()
+	for _, f := range checks.failed {
+		println(f)
+		code = 1
+	}
 	os.Exit(code)
 }
+
+var databaseURL string
 
 type env struct {
 	noWorker bool // events appended without a lease

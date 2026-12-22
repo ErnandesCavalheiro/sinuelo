@@ -28,8 +28,9 @@ type obsBuf struct {
 	items []Appended
 }
 
-// inTx runs fn in a transaction and, once it commits, reports the journal
-// appends it made to the observer. A rolled-back transaction reports nothing.
+// inTx runs fn in a transaction and, once it commits, keeps the states it
+// appended to and reports the appends to the observer. A rolled-back
+// transaction does neither.
 func (s *Store) inTx(ctx context.Context, fn func(context.Context, pgx.Tx) error) error {
 	buf, nested := ctx.Value(obsKey{}).(*obsBuf)
 	if !nested {
@@ -37,11 +38,14 @@ func (s *Store) inTx(ctx context.Context, fn func(context.Context, pgx.Tx) error
 		ctx = context.WithValue(ctx, obsKey{}, buf)
 	}
 	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error { return fn(ctx, tx) })
-	if err != nil || nested || s.Observer == nil {
+	if err != nil || nested {
 		return err
 	}
 	for _, a := range buf.items {
-		s.Observer(a)
+		s.states.add(a)
+		if s.Observer != nil {
+			s.Observer(a)
+		}
 	}
 	return nil
 }

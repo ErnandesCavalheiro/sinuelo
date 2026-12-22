@@ -75,7 +75,7 @@ func (s *Store) ClaimRun(ctx context.Context, workerID string, leaseFor time.Dur
 			return err
 		}
 		ev := events.MustNew(events.RunStarted, events.RunStartedPayload{WorkerID: workerID, FencingToken: l.Token})
-		if l.State, err = appendTx(ctx, tx, tenantID, runID, &l.Token, nil, []events.Event{ev}); err != nil {
+		if l.State, err = s.appendTx(ctx, tx, tenantID, runID, &l.Token, nil, []events.Event{ev}); err != nil {
 			return err
 		}
 		lease = &l
@@ -126,7 +126,7 @@ func (s *Store) ReleaseRun(ctx context.Context, l *Lease, reason string) error {
 		ev := events.MustNew(events.RunRecovered, events.RunRecoveredPayload{
 			PreviousWorker: l.WorkerID, FencingToken: l.Token, Reason: reason,
 		})
-		_, err = appendTx(ctx, tx, l.TenantID, l.RunID, nil, nil, []events.Event{ev})
+		_, err = s.appendTx(ctx, tx, l.TenantID, l.RunID, nil, nil, []events.Event{ev})
 		return err
 	})
 }
@@ -155,7 +155,7 @@ func (s *Store) ParkFailedRun(ctx context.Context, l *Lease, cause error, p retr
 		if err := tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
 			return err
 		}
-		_, err = appendTx(ctx, tx, l.TenantID, l.RunID, nil, cur, []events.Event{parkEvent(cur, cause, p, now.UTC())})
+		_, err = s.appendTx(ctx, tx, l.TenantID, l.RunID, nil, cur, []events.Event{parkEvent(cur, cause, p, now.UTC())})
 		return err
 	})
 }
@@ -257,7 +257,7 @@ func (s *Store) Reap(ctx context.Context, batch int) (RecoverStats, error) {
 					if _, err := tx.Exec(ctx, `UPDATE runs SET fencing_token = fencing_token + 1 WHERE id = $1`, e.RunID); err != nil {
 						return err
 					}
-					_, err := appendTx(ctx, tx, e.TenantID, e.RunID, nil, nil, []events.Event{ev})
+					_, err := s.appendTx(ctx, tx, e.TenantID, e.RunID, nil, nil, []events.Event{ev})
 					return err
 				})
 			if err != nil {
@@ -289,7 +289,7 @@ func (s *Store) Reap(ctx context.Context, batch int) (RecoverStats, error) {
 			ok, err := stats.tryRun(ctx, tx, d[0], d[0],
 				`UPDATE runs SET available_at = NOW() + $2 * INTERVAL '1 millisecond' WHERE id = $1`,
 				func(tx pgx.Tx) error {
-					_, err := appendTx(ctx, tx, d[1], d[0], nil, nil, []events.Event{ev})
+					_, err := s.appendTx(ctx, tx, d[1], d[0], nil, nil, []events.Event{ev})
 					return err
 				})
 			if err != nil {
@@ -299,7 +299,7 @@ func (s *Store) Reap(ctx context.Context, batch int) (RecoverStats, error) {
 				stats.Resumed++
 			}
 		}
-		return reapTasks(ctx, tx, batch, &stats)
+		return s.reapTasks(ctx, tx, batch, &stats)
 	})
 	return stats, err
 }

@@ -99,6 +99,18 @@ func (o *OpenAI) Complete(ctx context.Context, req Request) (*Response, error) {
 	reqID := res.Header.Get("x-request-id")
 	if res.StatusCode >= 300 {
 		code, retryable := Classify(res.StatusCode)
+		// OpenAI answers 429 to an account without credit too; waiting
+		// does not fix that.
+		var apiErr struct {
+			Error struct {
+				Code string `json:"code"`
+				Type string `json:"type"`
+			} `json:"error"`
+		}
+		if res.StatusCode == http.StatusTooManyRequests && json.Unmarshal(raw, &apiErr) == nil &&
+			(apiErr.Error.Code == "insufficient_quota" || apiErr.Error.Type == "insufficient_quota") {
+			code, retryable = "insufficient_quota", false
+		}
 		return nil, &Error{Provider: "openai", Status: res.StatusCode, Code: code, Retryable: retryable,
 			Message: truncate(string(raw), 500), RetryAfter: ParseRetryAfter(res.Header.Get("Retry-After")), RequestID: reqID}
 	}

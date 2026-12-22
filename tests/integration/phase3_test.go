@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -179,7 +180,8 @@ func TestAnthropicAgentCallsToolAndAnswers(t *testing.T) {
 		steps["tool:1:toolu_1"].Status != domain.StepCompleted || steps["llm:2"].Status != domain.StepCompleted {
 		t.Fatalf("steps = %+v", steps)
 	}
-	want := llm.Prices["claude-opus-5-5"].Cost(100, 20) + llm.Prices["claude-opus-5-5"].Cost(150, 30)
+	want := llm.Prices["claude-opus-5-5"].Cost(events.Usage{InputTokens: 100, OutputTokens: 20}) +
+		llm.Prices["claude-opus-5-5"].Cost(events.Usage{InputTokens: 150, OutputTokens: 30})
 	if d := r.CostUSD - want; d > 1e-6 || d < -1e-6 {
 		t.Fatalf("cost = %v, want %v", r.CostUSD, want)
 	}
@@ -205,6 +207,25 @@ func TestAnthropicAgentCallsToolAndAnswers(t *testing.T) {
 		if !strings.Contains(second, s) {
 			t.Fatalf("second request missing %s: %s", s, second)
 		}
+	}
+	// It also starts with the first request's messages, so the provider's
+	// cache of them is reused.
+	messages := func(body string) []any {
+		var req struct{ Messages []map[string]any }
+		if err := json.Unmarshal([]byte(body), &req); err != nil {
+			t.Fatal(err)
+		}
+		var out []any
+		for _, m := range req.Messages {
+			for _, b := range m["content"].([]any) {
+				delete(b.(map[string]any), "cache_control")
+			}
+			out = append(out, m)
+		}
+		return out
+	}
+	if a, b := messages(first), messages(second); len(b) != 3 || !reflect.DeepEqual(a, b[:len(a)]) {
+		t.Fatalf("history changed between requests:\n%s\n%s", first, second)
 	}
 }
 

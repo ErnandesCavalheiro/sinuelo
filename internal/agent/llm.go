@@ -351,6 +351,7 @@ func (a *LLMAgent) runModel(ctx context.Context, state *events.RunState, step *e
 	resp, err := a.provider.Complete(ctx, llm.Request{
 		Model: a.model, System: a.cfg.Instructions, Tools: defs, Turns: turns,
 		MaxTokens: a.cfg.MaxTokens, Effort: a.cfg.Effort,
+		SingleCall: len(a.cfg.Tools) == 0 && !a.cfg.Conversation,
 	})
 	if err != nil {
 		if ctx.Err() != nil {
@@ -366,7 +367,7 @@ func (a *LLMAgent) runModel(ctx context.Context, state *events.RunState, step *e
 		return nil, nil, &StepError{Info: events.ErrorInfo{Code: "llm_error", Message: err.Error()}, FailRun: true}
 	}
 	if a.cfg.Pricing != nil {
-		resp.Usage.CostUSD = a.cfg.Pricing.Cost(resp.Usage.InputTokens, resp.Usage.OutputTokens)
+		resp.Usage.CostUSD = a.cfg.Pricing.Cost(resp.Usage)
 	}
 	out, err := json.Marshal(resp)
 	if err != nil {

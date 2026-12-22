@@ -56,6 +56,9 @@ type Request struct {
 	Turns     []Turn
 	MaxTokens int
 	Effort    string
+	// SingleCall says no later request will extend this one, so caching its
+	// history would only cost the write premium.
+	SingleCall bool
 }
 
 // Response is journaled as the LLM step's output.
@@ -153,30 +156,4 @@ func ParseRetryAfter(v string) time.Duration {
 		}
 	}
 	return 0
-}
-
-// Price is USD per million tokens.
-type Price struct {
-	InputPerMTok  float64 `json:"input_per_mtok"`
-	OutputPerMTok float64 `json:"output_per_mtok"`
-}
-
-// Prices are list prices; agents can override them in their configuration.
-var Prices = map[string]Price{
-	"claude-fable-5-2":  {8, 40},
-	"claude-opus-5-5":   {4, 20},
-	"claude-opus-5":     {5, 25},
-	"claude-opus-4-8":   {5, 25},
-	"claude-sonnet-5-5": {2, 10},
-	"claude-sonnet-5":   {2, 10},
-	"claude-sonnet-4-6": {3, 15},
-	"claude-haiku-5-5":  {0.10, 0.50},
-	"claude-haiku-4-5":  {1, 5},
-	"gpt-4.1":           {2, 8},
-	"gpt-4.1-mini":      {0.4, 1.6},
-	"gpt-4.1-nano":      {0.1, 0.4},
-}
-
-func (p Price) Cost(in, out int) float64 {
-	return (float64(in)*p.InputPerMTok + float64(out)*p.OutputPerMTok) / 1e6
 }

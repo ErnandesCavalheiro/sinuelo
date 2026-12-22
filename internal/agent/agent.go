@@ -34,10 +34,13 @@ type StepSpec struct {
 
 // Action is the agent's decision given the run state so far.
 type Action struct {
-	Kind   ActionKind
-	Step   StepSpec          // ActionStep
-	Output json.RawMessage   // ActionComplete
-	Error  *events.ErrorInfo // ActionFail
+	Kind ActionKind
+	Step StepSpec // ActionStep
+	// More are the other tool calls of the same reply, after Step, in order.
+	// The engine schedules them with it when the run allows parallel calls.
+	More   []StepSpec
+	Output json.RawMessage             // ActionComplete
+	Error  *events.ErrorInfo           // ActionFail
 	Reply  *events.AgentRepliedPayload // ActionAwaitMessage
 }
 
@@ -48,6 +51,9 @@ type StepPolicy struct {
 	Idempotent bool
 	// RequiresApproval suspends the run before the step until a human decides.
 	RequiresApproval bool
+	// Immediate steps return from RunStep at once, with no I/O (a task to
+	// dispatch, a sleep): the engine runs them in line, the others in parallel.
+	Immediate bool
 }
 
 // Deferred is returned by RunStep when the step runs outside the engine: the
@@ -74,6 +80,7 @@ func (s *Sleep) Error() string { return "sleep for " + s.For.String() }
 // crash, the same state must lead to the same decision.
 type Agent interface {
 	Next(state *events.RunState) (Action, error)
+	// RunStep may be called concurrently for different tool steps.
 	RunStep(ctx context.Context, state *events.RunState, step *events.StepState) (json.RawMessage, *events.Usage, error)
 	Policy(step *events.StepState) StepPolicy
 }

@@ -260,3 +260,59 @@ Agent configurations come from API clients, while HTTP tools are called by the G
 - **Clones share steps and copy them on write** (`events.RunState.Clone`), so cloning does not cost a replay again.
 - **State is built from what Postgres stored** (`INSERT ... RETURNING`), not from what was sent: `jsonb` rewrites key order and spacing. A kept state is then byte for byte what a replay gives, and the model conversation, which the provider's prompt cache is keyed on, does not depend on who rebuilt it.
 - **Other writers still replay the whole journal** (tool results, approvals, messages, cancel, claims, the reaper). A snapshot is left for long-run compaction.
+
+## Parallel tool calls
+
+### Choice
+
+- **Calls of one reply run together, by default.** A model puts several calls in one reply when they do not depend on each other; a call that needs another's result comes in a later reply. The frameworks Sinuelo is compared with run them together too. Order between calls only matters for side effects the model cannot see, and only the author of the agent knows about those.
+- **`max_parallel_tools` in the agent configuration** is how many calls of one run may be in progress at once (default 10, `max_parallel_tools` / `maxParallelTools` in the SDKs). **1 is the opt-out:** calls run one at a time, in the order of the reply, exactly as before. One setting, so there is no combination of two to explain.
+- **Decided per run, at creation.** `RUN_CREATED` records `max_parallel_tools`, read from the agent snapshot. A run created by an older server has no such field and keeps one call at a time until it ends, whatever the workers that execute it are; so an upgrade never changes the behavior of a run in flight. The reducer stays pure: the number is in the journal.
+- Upgrade the server and the workers together: an older process cannot read the new `STEP_DISPATCHED` event.
+
+### State machine
+
+The **batch** is the tool steps scheduled after the last `LLM_CALL` step. The model is called again only when every call of the reply has a step and every one of them is terminal. Results go to the model in the order of the calls, not of completion.
+
+1. All calls of the reply are scheduled in one append, in call order. `max_steps` may admit only some of them; those run, and the limit suspends the run when the next one is due, as today. With `max_parallel_tools` 1 they are scheduled one by one.
+2. While holding the lease, the worker **settles** what needs no execution (asks for approvals, all at once; records rejections; requeues retries that are due; completes timers that are due), then **starts** every `READY` call that may run, up to the limit.
+3. A call that needs approval and has none is never started. The others are.
+4. HTTP calls run concurrently in goroutines. **Only the engine's goroutine writes the journal:** results arrive on a channel and are appended one batch at a time, from the state the worker keeps (`AppendEventsFrom` reads whatever other writers appended in between, so that state stays a prefix of the journal).
+5. A worker tool is **dispatched**: `STEP_STARTED`, `STEP_DISPATCHED` and the task row in one transaction, and the run stays `RUNNING` while there is other work. A dispatched step belongs to the task, not to the lease: recovery never touches it.
+6. A `sleep` that shares its reply with other calls is dispatched to the clock (`STEP_DISPATCHED` with `until`) and completed by the engine when due. A `sleep` alone keeps today's form (completed at once, run `WAITING`).
+7. When nothing can start and nothing is running in the worker, the run is **parked**, releasing the lease.
+
+Where a parked run rests is one pure function of the state, `RunState.Resting`, in this order:
+
+| Condition on the open calls of the batch | Run |
+|---|---|
+| none left, a rejection to record, a `READY` call with a free slot, or a call the worker holds | runnable: `RUNNING`, or `PENDING` to be claimed |
+| a retry backing off in the worker | `WAITING retry:<key>` until the earliest one |
+| an `UNKNOWN` call | `SUSPENDED reconciliation_required` |
+| an approval not yet decided | `SUSPENDED approval_required` |
+| a timer | `WAITING sleep:<key>` until the earliest one |
+| tasks out with tool workers | `WAITING tool:<key>`, or `tools` for more than one |
+
+A retry comes before the two human rows because it needs no human; a timer comes after them because nothing can follow it until the human acts.
+
+### Races: who resumes
+
+Every decision is made **under the run's row lock, on the state at the end of the journal**.
+
+- The engine parks by asking `Resting` inside the append transaction, not from the state it had when it decided to stop.
+- A task completing or failing, an approval decided and a reconciliation append their events and then, in the same transaction, ask `Resting`: if the run is parked and `Resting` differs from where it is, it is resumed (`RUN_RESUMED`), or suspended if a waiting run now needs a person. If the run is `RUNNING` or `PENDING` they only record.
+
+Two workers completing at the same instant are serialized by the lock: the first sees a call still out and leaves the run parked, the second sees none and resumes it. Neither both miss nor both resume, and a completion racing the engine's park is seen by whichever comes second.
+
+Locks are taken run first, then task. Claiming a task locks the task first, so it takes the run with `SKIP LOCKED` and cannot deadlock.
+
+### Failures
+
+- **`UNKNOWN`:** only the ambiguous call becomes `UNKNOWN`. Its siblings, started or queued, run and are recorded; the run is suspended for reconciliation when nothing else can progress. Tasks still out report into the suspended run. Nothing is discarded and nothing is repeated.
+- **Approvals:** several can be pending at once. Deciding one starts that call at once if the run is parked; a worker that is busy with inline calls notices within 500 ms. The run goes back to `SUSPENDED approval_required` afterwards while others are undecided.
+- **Retries:** each call backs off on its own. While other calls run, the worker keeps the lease and a timer; with nothing else to do, a delay over 2 s parks the run. A claim for another reason leaves a retry that is not due alone.
+- **Cancellation:** the context of every call in progress is cancelled, the engine waits for them, records `RUN_CANCELLED`, which cancels every open step, approval and task.
+- **Crash:** each `RUNNING` step the worker held is treated on its own by D5: idempotent ones are requeued, the others become `UNKNOWN`. Dispatched steps are untouched.
+- **Lease lost:** the first append fails; the engine cancels the calls in progress and writes nothing.
+- **Graceful shutdown:** calls that finish within the grace are recorded; on cancel, results that already arrived are still recorded before the run is released.
+- **Old journals:** a `RUN_WAITING tool:<key>` marks that step dispatched, so a run that was waiting for a worker during the upgrade resumes as before.

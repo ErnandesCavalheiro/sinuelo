@@ -132,6 +132,19 @@ A 1000-step run went from 21–73 s to 3–5 s (tiny, 4kb, agent). At a few mill
 
 `worker` shows nothing either way: a step there is dominated by the wait for the tool worker, and its two "before" rounds gave ×0.57 (above) and ×1.14. Tool results, approvals and messages are written by others than the lease holder and still replay the whole journal, ≈20–30 ms for a 1000-step run.
 
+## Parallel tool calls
+
+`-scenarios fanout` runs a scripted model that asks for 5 tool calls in one reply (`-fanout-calls`), each taking 2 s (`-tool-delay`), then answers: HTTP tools, and tools on an SDK-style worker. One worker, 5 runs one after the other. `-fanout-max-parallel 1` keeps the calls in order.
+
+2026-12-22 · Linux, 4 CPUs shared with other work · Go 1.27.5 · Postgres 16.16. Total run time p50:
+
+| Case | Before (d9c679b) | `max_parallel_tools` 10 (default) | 1 |
+|---|---|---|---|
+| HTTP tools | 10.07 s, 24 events, 7.1 KB | **2.07 s**, 24 events, 7.1 KB | 10.1 s, 24 events, 7.1 KB |
+| Tool workers | 11.08 s, 39 events, 9.0 KB | **2.25 s**, 32 events, 8.0 KB | 11.1 s, 44 events, 9.7 KB |
+
+The other scenarios, 200 runs on 4 workers, three interleaved rounds against the same commit, show no difference above the noise in steps/s or latency. A call handed to a tool worker now writes one more event (`STEP_DISPATCHED`): `tools` goes from 24 to 26 events and 5.9 to 6.2 KB per run.
+
 ## Method notes
 
 - Each case uses a new tenant and freshly started processes; the database (`sinuelo_bench`) is shared across cases and grows during the run.

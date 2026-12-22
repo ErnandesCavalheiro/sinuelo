@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -363,6 +364,7 @@ func (s *Store) CreateRun(ctx context.Context, tenantID uuid.UUID, p CreateRunPa
 
 		ev := events.MustNew(events.RunCreated, events.RunCreatedPayload{
 			AgentID: p.AgentID, AgentVersion: agentVersion, Input: p.Input, Limits: p.Limits,
+			MaxParallelTools: maxParallelTools(snapshot),
 		})
 		if _, err := appendTx(ctx, tx, tenantID, runID, nil, nil, []events.Event{ev}); err != nil {
 			return err
@@ -378,6 +380,18 @@ func (s *Store) CreateRun(ctx context.Context, tenantID uuid.UUID, p CreateRunPa
 }
 
 var errRetryIdempotent = errors.New("retry idempotent create")
+
+// maxParallelTools is fixed for a run when it is created, so that an upgrade
+// never changes how a run in flight executes its tool calls.
+func maxParallelTools(snapshot json.RawMessage) int {
+	var cfg struct {
+		MaxParallelTools int `json:"max_parallel_tools"`
+	}
+	if json.Unmarshal(snapshot, &cfg) != nil || cfg.MaxParallelTools <= 0 {
+		return events.DefaultMaxParallelTools
+	}
+	return cfg.MaxParallelTools
+}
 
 func (s *Store) GetRun(ctx context.Context, tenantID, id uuid.UUID) (Run, error) {
 	return scanRun(s.Pool.QueryRow(ctx, `SELECT `+runColumns+` FROM runs WHERE tenant_id = $1 AND id = $2`, tenantID, id))
@@ -456,7 +470,9 @@ func (s *Store) AppendEventsFrom(ctx context.Context, tenantID, runID uuid.UUID,
 	return state, nil
 }
 
-func appendTx(ctx context.Context, tx pgx.Tx, tenantID, runID uuid.UUID, fencingToken *int64, known *events.RunState, evs []events.Event) (*events.RunState, error) {
+// then, when given, sees the state with evs applied and returns events to
+// append after them: a decision that must be made under the run's row lock.
+func appendTx(ctx context.Context, tx pgx.Tx, tenantID, runID uuid.UUID, fencingToken *int64, known *events.RunState, evs []events.Event, then ...func(*events.RunState) []events.Event) (*events.RunState, error) {
 	var token, last int64
 	err := tx.QueryRow(ctx, `SELECT fencing_token, last_event_sequence FROM runs WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
 		tenantID, runID).Scan(&token, &last)
@@ -483,8 +499,17 @@ func appendTx(ctx context.Context, tx pgx.Tx, tenantID, runID uuid.UUID, fencing
 		return nil, err
 	}
 	now = now.UTC()
-	appended := make([]events.Event, len(evs))
-	for i := range evs {
+	var appended []events.Event
+	for i := 0; ; i++ {
+		if i == len(evs) {
+			if len(then) == 0 {
+				break
+			}
+			evs = append(slices.Clip(evs), then[0](state)...)
+			then = then[1:]
+			i--
+			continue
+		}
 		e := evs[i]
 		e.RunID = runID
 		e.Sequence = state.LastSequence + 1
@@ -507,13 +532,15 @@ func appendTx(ctx context.Context, tx pgx.Tx, tenantID, runID uuid.UUID, fencing
 		if err := state.Apply(e); err != nil {
 			return nil, err // rolls the insert back
 		}
-		appended[i] = e
+		appended = append(appended, e)
 	}
 
 	if err := writeProjection(ctx, tx, tenantID, state); err != nil {
 		return nil, err
 	}
-	recordAppend(ctx, Appended{TenantID: tenantID, State: state, Events: appended})
+	if len(appended) > 0 {
+		recordAppend(ctx, Appended{TenantID: tenantID, State: state, Events: appended})
+	}
 	return state, nil
 }
 
@@ -662,6 +689,24 @@ func (s *Store) ListEvents(ctx context.Context, tenantID, runID uuid.UUID, after
 		return nil, err
 	}
 	return loadEvents(ctx, s.Pool, tenantID, runID, after, limit)
+}
+
+// Refresh returns known brought up to the end of the journal, without locking
+// the run: what other writers recorded since. It returns known itself when
+// there is nothing new.
+func (s *Store) Refresh(ctx context.Context, tenantID uuid.UUID, known *events.RunState) (*events.RunState, error) {
+	evs, err := loadEvents(ctx, s.Pool, tenantID, known.RunID, known.LastSequence, 0)
+	if err != nil || len(evs) == 0 {
+		return known, err
+	}
+	state := known.Clone()
+	for _, e := range evs {
+		if err := state.Apply(e); err != nil {
+			return known, fmt.Errorf("corrupt journal for run %s: %w", known.RunID, err)
+		}
+	}
+	state.ClearDirty()
+	return state, nil
 }
 
 // RebuildState reduces the full journal; used for verification and recovery.

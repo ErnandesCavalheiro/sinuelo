@@ -63,295 +63,288 @@ func (e *Engine) Execute(ctx context.Context, lease *store.Lease) error {
 		return aerr
 	}
 
-	if state, err = x.recoverInterrupted(ctx, ag, state); err != nil || x.state.Status != domain.RunRunning {
+	if err := x.recoverInterrupted(ctx, ag); err != nil || x.state.Status != domain.RunRunning {
 		return err
 	}
 
-	for {
+	for x.state.Status == domain.RunRunning {
+		state = x.state
 		if ctx.Err() != nil {
 			return x.interrupted(ctx, ctx.Err())
 		}
 		if state.CancelRequested {
-			_, err := x.append(context.WithoutCancel(ctx), events.MustNew(events.RunCancelled, events.ReasonPayload{Reason: "user_requested"}))
+			return x.cancelled(ctx)
+		}
+
+		if hasOpen(state.Batch()) {
+			if err := x.runBatch(ctx, ag); err != nil {
+				return err
+			}
+			continue
+		}
+		if step := openStep(state); step != nil {
+			if err := x.runStep(ctx, ag, step); err != nil {
+				return err
+			}
+			continue
+		}
+
+		action, err := ag.Next(state)
+		if err != nil {
+			_, aerr := x.append(ctx, events.MustNew(events.RunFailed, events.RunFailedPayload{
+				Error: events.ErrorInfo{Code: "agent_error", Message: err.Error()}}))
+			return aerr
+		}
+		switch action.Kind {
+		case agent.ActionComplete:
+			_, err := x.append(ctx, events.MustNew(events.RunCompleted, events.RunCompletedPayload{Output: action.Output}))
+			if err == nil {
+				x.log.Debug("run completed", "steps", len(state.Steps), "cost_usd", state.CostUSD)
+			}
 			return err
-		}
-
-		step := firstReady(state)
-		if step == nil {
-			action, err := ag.Next(state)
-			if err != nil {
-				_, aerr := x.append(ctx, events.MustNew(events.RunFailed, events.RunFailedPayload{
-					Error: events.ErrorInfo{Code: "agent_error", Message: err.Error()}}))
-				return aerr
-			}
-			switch action.Kind {
-			case agent.ActionComplete:
-				_, err := x.append(ctx, events.MustNew(events.RunCompleted, events.RunCompletedPayload{Output: action.Output}))
-				if err == nil {
-					x.log.Debug("run completed", "steps", len(state.Steps), "cost_usd", state.CostUSD)
-				}
-				return err
-			case agent.ActionAwaitMessage:
-				_, err := x.append(ctx,
-					events.MustNew(events.AgentReplied, *action.Reply),
-					events.MustNew(events.RunWaiting, events.ReasonPayload{Reason: events.WaitingForMessage}))
-				return err
-			case agent.ActionFail:
-				_, err := x.append(ctx, events.MustNew(events.RunFailed, events.RunFailedPayload{Error: *action.Error}))
-				return err
-			case agent.ActionStep:
-				if reason := limitExceeded(state); reason != "" {
-					_, err := x.append(ctx, events.MustNew(events.RunSuspended, events.ReasonPayload{Reason: reason}))
-					return err
-				}
-				state, err = x.append(ctx, events.MustNew(events.StepScheduled, events.StepScheduledPayload{
-					StepKey: action.Step.Key, StepID: uuid.Must(uuid.NewV7()), StepType: action.Step.Type,
-					Name: action.Step.Name, Input: action.Step.Input,
-					IdempotencyKey: lease.RunID.String() + ":" + action.Step.Key,
-				}))
-				if err != nil {
-					return x.interrupted(ctx, err)
-				}
-				step, _ = state.Step(action.Step.Key)
-			default:
-				return fmt.Errorf("agent returned unknown action %d", action.Kind)
-			}
-		}
-
-		if pol := ag.Policy(step); pol.RequiresApproval {
-			var proceed bool
-			if state, proceed, err = x.checkApproval(ctx, state, step.Key); err != nil || !proceed {
-				return err
-			}
-			if x.state.Status != domain.RunRunning {
-				return nil
-			}
-			if st, _ := state.Step(step.Key); st.Status != domain.StepReady {
-				continue // rejected: the agent sees the failed step
-			}
-		}
-
-		if state, err = x.runStep(ctx, ag, state, step.Key); err != nil || x.state.Status != domain.RunRunning {
+		case agent.ActionAwaitMessage:
+			_, err := x.append(ctx,
+				events.MustNew(events.AgentReplied, *action.Reply),
+				events.MustNew(events.RunWaiting, events.ReasonPayload{Reason: events.WaitingForMessage}))
 			return err
+		case agent.ActionFail:
+			_, err := x.append(ctx, events.MustNew(events.RunFailed, events.RunFailedPayload{Error: *action.Error}))
+			return err
+		case agent.ActionStep:
+			if reason := limitExceeded(state); reason != "" {
+				_, err := x.append(ctx, events.MustNew(events.RunSuspended, events.ReasonPayload{Reason: reason}))
+				return err
+			}
+			if err := x.schedule(ctx, action); err != nil {
+				return err
+			}
+		default:
+			return fmt.Errorf("agent returned unknown action %d", action.Kind)
 		}
 	}
+	return nil
 }
 
-// checkApproval gates a step on a human decision. proceed=false means the run
-// was suspended to wait for one.
-func (x *execution) checkApproval(ctx context.Context, state *events.RunState, key string) (*events.RunState, bool, error) {
-	step, _ := state.Step(key)
-	ap := step.Approval
-	switch {
-	case ap == nil:
-		var in struct {
-			Tool  string          `json:"tool"`
-			Input json.RawMessage `json:"input"`
-		}
-		_ = json.Unmarshal(step.Input, &in)
-		if in.Tool == "" {
-			in.Tool = step.Name
-		}
-		st, err := x.append(ctx,
-			events.MustNew(events.ApprovalRequested, events.ApprovalRequestedPayload{
-				ApprovalID: uuid.Must(uuid.NewV7()), StepKey: key, Tool: in.Tool, Input: in.Input}),
-			events.MustNew(events.RunSuspended, events.ReasonPayload{Reason: "approval_required"}))
-		if err != nil {
-			return state, false, x.interrupted(ctx, err)
-		}
-		x.log.Debug("approval requested", "step_key", key)
-		return st, false, nil
-	case ap.Status == events.ApprovalApproved:
-		return state, true, nil
-	case ap.Status == events.ApprovalRejected:
-		msg := "a human rejected this action"
-		if ap.Comment != "" {
-			msg += ": " + ap.Comment
-		}
-		st, err := x.append(ctx, events.MustNew(events.StepFailed, events.StepFailedPayload{StepKey: key,
-			Error: events.ErrorInfo{Code: "approval_rejected", Message: msg}}))
-		if err != nil {
-			return state, false, x.interrupted(ctx, err)
-		}
-		return st, true, nil
-	default:
-		return state, false, fmt.Errorf("step %s approval is %s", key, ap.Status)
+// schedule journals the next step, or every tool call of a reply at once
+// when the run allows them to run together. max_steps admits only what fits;
+// the rest are asked for again, and suspend the run then.
+func (x *execution) schedule(ctx context.Context, action agent.Action) error {
+	specs := []agent.StepSpec{action.Step}
+	if x.state.MaxParallelTools > 1 {
+		specs = append(specs, action.More...)
 	}
+	if limit := x.state.Limits.MaxSteps; limit != nil {
+		specs = specs[:min(len(specs), *limit-len(x.state.Steps))]
+	}
+	evs := make([]events.Event, len(specs))
+	for i, sp := range specs {
+		evs[i] = events.MustNew(events.StepScheduled, events.StepScheduledPayload{
+			StepKey: sp.Key, StepID: uuid.Must(uuid.NewV7()), StepType: sp.Type,
+			Name: sp.Name, Input: sp.Input,
+			IdempotencyKey: x.lease.RunID.String() + ":" + sp.Key,
+		})
+	}
+	if _, err := x.append(ctx, evs...); err != nil {
+		return x.interrupted(ctx, err)
+	}
+	return nil
 }
 
-func (x *execution) runStep(ctx context.Context, ag agent.Agent, _ *events.RunState, key string) (*events.RunState, error) {
+// runStep advances the one open step that is not a tool call (a model call):
+// it runs it, or waits out its retry.
+func (x *execution) runStep(ctx context.Context, ag agent.Agent, step *events.StepState) error {
+	key := step.Key
+	switch step.Status {
+	case domain.StepUnknown:
+		_, err := x.append(ctx, events.MustNew(events.RunSuspended, events.ReasonPayload{Reason: "reconciliation_required"}))
+		return err
+	case domain.StepRetrying:
+		return x.awaitRetry(ctx, step)
+	}
 	state, err := x.append(ctx, events.MustNew(events.StepStarted, events.StepRefPayload{StepKey: key}))
 	if err != nil {
-		return state, x.interrupted(ctx, err)
+		return x.interrupted(ctx, err)
 	}
-	step, _ := state.Step(key)
-	log := x.log.With("step_key", key, "step_type", step.Type, "attempt", step.Attempt)
+	step, _ = state.Step(key)
 	start := time.Now()
-
 	out, usage, err := ag.RunStep(ctx, state, step)
+	if err != nil && ctx.Err() != nil {
+		// The step was cut short (lease lost, cancel, shutdown). Its outcome
+		// is unknown to the journal; recovery decides on the next claim.
+		return x.interrupted(ctx, err)
+	}
+	o, err := x.outcome(ctx, ag, step, result{key: key, out: out, usage: usage, err: err, took: time.Since(start)})
 	if err != nil {
-		if ctx.Err() != nil {
-			// The step was cut short (lease lost, cancel, shutdown). Its outcome
-			// is unknown to the journal; recovery decides on the next claim.
-			return state, x.interrupted(ctx, err)
-		}
-		var sl *agent.Sleep
-		if errors.As(err, &sl) {
-			now, err := x.e.Store.Now(ctx)
-			if err != nil {
-				return state, x.interrupted(ctx, err)
-			}
-			until := now.Add(sl.For)
-			out, _ := json.Marshal(map[string]any{"slept_until": until})
-			st, err := x.append(ctx,
-				events.MustNew(events.StepCompleted, events.StepCompletedPayload{StepKey: step.Key, Output: out}),
-				events.MustNew(events.RunWaiting, events.ReasonPayload{Reason: "sleep:" + step.Key, Until: &until}))
-			if err != nil {
-				return state, x.interrupted(ctx, err)
-			}
-			return st, nil
-		}
-		var d *agent.Deferred
-		if errors.As(err, &d) {
-			return x.dispatch(ctx, ag, state, step, d)
-		}
-		return x.stepFailed(ctx, ag, state, step, err)
+		return x.interrupted(ctx, err)
 	}
-	if usage != nil && usage.LatencyMS == 0 {
-		usage.LatencyMS = time.Since(start).Milliseconds()
+	if o.unknown {
+		o.evs = append(o.evs, events.MustNew(events.RunSuspended, events.ReasonPayload{Reason: "reconciliation_required"}))
 	}
-	state, err = x.append(ctx, events.MustNew(events.StepCompleted, events.StepCompletedPayload{StepKey: key, Output: out, Usage: usage}))
+	if _, err := x.append(ctx, o.evs...); err != nil {
+		return x.interrupted(ctx, err)
+	}
+	return nil
+}
+
+// awaitRetry waits for a model call's retry: in place when it is short,
+// otherwise by releasing the run until it is due.
+func (x *execution) awaitRetry(ctx context.Context, step *events.StepState) error {
+	now, err := x.e.Store.Now(ctx)
 	if err != nil {
-		return state, x.interrupted(ctx, err)
+		return x.interrupted(ctx, err)
 	}
-	log.Debug("step completed", "duration_ms", time.Since(start).Milliseconds())
-	return state, nil
+	if step.RetryAt != nil {
+		if wait := step.RetryAt.Sub(now); wait > inlineRetryMax {
+			_, err := x.append(ctx, events.MustNew(events.RunWaiting, events.ReasonPayload{Reason: "retry:" + step.Key, Until: step.RetryAt}))
+			if err != nil {
+				return x.interrupted(ctx, err)
+			}
+			return nil
+		} else if err := sleepCtx(ctx, wait); err != nil {
+			return x.interrupted(ctx, err)
+		}
+	}
+	if _, err := x.append(ctx, events.MustNew(events.StepRequeued, events.StepRefPayload{StepKey: step.Key, Reason: "retry"})); err != nil {
+		return x.interrupted(ctx, err)
+	}
+	return nil
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
 }
 
 // recoverInterrupted applies D5 to steps a previous owner left RUNNING:
-// idempotent steps are requeued; the others are marked UNKNOWN and the run is
-// suspended for reconciliation. Steps waiting on a retry are requeued.
-func (x *execution) recoverInterrupted(ctx context.Context, ag agent.Agent, state *events.RunState) (*events.RunState, error) {
+// idempotent steps are requeued; the others are marked UNKNOWN, for a person
+// to reconcile. Each is judged on its own, and dispatched steps are not the
+// lease holder's to judge.
+func (x *execution) recoverInterrupted(ctx context.Context, ag agent.Agent) error {
 	var evs []events.Event
-	suspend := false
-	for _, st := range state.Steps {
-		if st.Status == domain.StepRetrying {
-			// The retry timer that woke this run is due.
-			evs = append(evs, events.MustNew(events.StepRequeued, events.StepRefPayload{StepKey: st.Key, Reason: "retry_due"}))
-			continue
-		}
-		if st.Status != domain.StepRunning {
+	for _, st := range x.state.Steps {
+		if st.Status != domain.StepRunning || st.Dispatched {
 			continue
 		}
 		if !ag.Policy(st).Idempotent {
 			evs = append(evs, events.MustNew(events.StepUnknown, events.StepRefPayload{StepKey: st.Key, Reason: "interrupted_non_idempotent"}))
-			suspend = true
 			continue
 		}
 		evs = append(evs, events.MustNew(events.StepRequeued, events.StepRefPayload{StepKey: st.Key, Reason: "interrupted"}))
 	}
-	if suspend {
-		evs = append(evs, events.MustNew(events.RunSuspended, events.ReasonPayload{Reason: "reconciliation_required"}))
-	}
 	if len(evs) == 0 {
-		return state, nil
+		return nil
 	}
-	x.log.Debug("recovering interrupted steps", "events", len(evs), "suspend", suspend)
-	st, err := x.append(ctx, evs...)
-	if err != nil {
-		return state, x.interrupted(ctx, err)
+	x.log.Debug("recovering interrupted steps", "events", len(evs))
+	if _, err := x.append(ctx, evs...); err != nil {
+		return x.interrupted(ctx, err)
 	}
-	return st, nil
-}
-
-// dispatch hands a step to tool workers and parks the run until they report.
-func (x *execution) dispatch(ctx context.Context, ag agent.Agent, state *events.RunState, step *events.StepState, d *agent.Deferred) (*events.RunState, error) {
-	pol := ag.Policy(step)
-	input := d.Input
-	if len(input) == 0 {
-		input = json.RawMessage(`{}`)
-	}
-	st, err := x.e.Store.AppendWithTask(ctx, x.lease.TenantID, x.lease.RunID, &x.lease.Token, x.state,
-		[]events.Event{events.MustNew(events.RunWaiting, events.ReasonPayload{Reason: "tool:" + step.Key})},
-		store.NewTask{StepKey: step.Key, Queue: d.Queue, Tool: d.Tool, Input: input,
-			IdempotencyKey: step.IdempotencyKey, Idempotent: pol.Idempotent, Retry: pol.Retry})
-	if err != nil {
-		return state, x.interrupted(ctx, err)
-	}
-	x.state = st
-	x.log.Debug("tool dispatched to workers", "step_key", step.Key, "queue", d.Queue, "tool", d.Tool)
-	return st, nil
+	return nil
 }
 
 // inlineRetryMax is the longest retry delay a worker sleeps through while
 // holding the lease; longer delays park the run in WAITING.
 const inlineRetryMax = 2 * time.Second
 
-// stepFailed applies the retry/idempotency rules (D5, D6) to a failed step.
-// It returns the state with the run still RUNNING when execution should go on.
-func (x *execution) stepFailed(ctx context.Context, ag agent.Agent, state *events.RunState, step *events.StepState, err error) (*events.RunState, error) {
-	key := step.Key
-	se := &agent.StepError{Info: events.ErrorInfo{Code: "step_error", Message: err.Error()}, FailRun: true}
-	errors.As(err, &se)
-	pol := ag.Policy(step)
-	log := x.log.With("step_key", key, "attempt", step.Attempt, "error_code", se.Info.Code)
+// result is what running one step gave.
+type result struct {
+	key   string
+	out   json.RawMessage
+	usage *events.Usage
+	err   error
+	took  time.Duration
+}
 
+// outcome is what to journal for it.
+type outcome struct {
+	evs     []events.Event
+	task    *store.NewTask
+	unknown bool // the step is left UNKNOWN
+}
+
+// outcome applies the retry and idempotency rules (D5, D6) to one result.
+func (x *execution) outcome(ctx context.Context, ag agent.Agent, step *events.StepState, r result) (outcome, error) {
+	key := step.Key
+	log := x.log.With("step_key", key, "attempt", step.Attempt)
+	completed := func(out json.RawMessage, usage *events.Usage) events.Event {
+		return events.MustNew(events.StepCompleted, events.StepCompletedPayload{StepKey: key, Output: out, Usage: usage})
+	}
+	if r.err == nil {
+		if r.usage != nil && r.usage.LatencyMS == 0 {
+			r.usage.LatencyMS = r.took.Milliseconds()
+		}
+		log.Debug("step completed", "duration_ms", r.took.Milliseconds())
+		return outcome{evs: []events.Event{completed(r.out, r.usage)}}, nil
+	}
+
+	var sl *agent.Sleep
+	if errors.As(r.err, &sl) {
+		now, err := x.e.Store.Now(ctx)
+		if err != nil {
+			return outcome{}, err
+		}
+		until := now.Add(sl.For)
+		// With other calls of the reply still to resolve, the clock is one
+		// more thing to wait for. Alone, the sleep is done and the run waits.
+		if len(x.state.Batch()) > 1 {
+			return outcome{evs: []events.Event{events.MustNew(events.StepDispatched, events.StepDispatchedPayload{StepKey: key, Until: &until})}}, nil
+		}
+		return outcome{evs: []events.Event{
+			completed(sleptOutput(until), nil),
+			events.MustNew(events.RunWaiting, events.ReasonPayload{Reason: "sleep:" + key, Until: &until}),
+		}}, nil
+	}
+
+	pol := ag.Policy(step)
+	var d *agent.Deferred
+	if errors.As(r.err, &d) {
+		input := d.Input
+		if len(input) == 0 {
+			input = json.RawMessage(`{}`)
+		}
+		log.Debug("tool dispatched to workers", "queue", d.Queue, "tool", d.Tool)
+		return outcome{
+			evs: []events.Event{events.MustNew(events.StepDispatched, events.StepDispatchedPayload{StepKey: key})},
+			task: &store.NewTask{StepKey: key, Queue: d.Queue, Tool: d.Tool, Input: input,
+				IdempotencyKey: step.IdempotencyKey, Idempotent: pol.Idempotent, Retry: pol.Retry},
+		}, nil
+	}
+
+	se := &agent.StepError{Info: events.ErrorInfo{Code: "step_error", Message: r.err.Error()}, FailRun: true}
+	errors.As(r.err, &se)
+	log = log.With("error_code", se.Info.Code)
 	switch {
 	case se.Ambiguous && !pol.Idempotent:
-		log.Debug("non-idempotent step outcome unknown; suspending for reconciliation", "err", err)
-		state, err = x.append(ctx,
-			events.MustNew(events.StepUnknown, events.StepRefPayload{StepKey: key, Reason: se.Info.Message}),
-			events.MustNew(events.RunSuspended, events.ReasonPayload{Reason: "reconciliation_required"}))
-		if err != nil {
-			return state, x.interrupted(ctx, err)
-		}
-		return state, nil
+		log.Debug("non-idempotent step outcome unknown; it needs reconciliation", "err", r.err)
+		return outcome{unknown: true, evs: []events.Event{
+			events.MustNew(events.StepUnknown, events.StepRefPayload{StepKey: key, Reason: se.Info.Message})}}, nil
 
 	case se.Retryable && !pol.Retry.Exhausted(step.Attempt):
 		delay := pol.Retry.Delay(step.Attempt, se.RetryAfter)
-		now, nerr := x.e.Store.Now(ctx)
-		if nerr != nil {
-			return state, x.interrupted(ctx, nerr)
-		}
-		retryAt := now.Add(delay)
-		log.Debug("step failed; retry scheduled", "delay_ms", delay.Milliseconds(), "err", err)
-		state, err = x.append(ctx, events.MustNew(events.StepRetryScheduled, events.StepRetryScheduledPayload{
-			StepKey: key, RetryAt: retryAt, Error: se.Info}))
+		now, err := x.e.Store.Now(ctx)
 		if err != nil {
-			return state, x.interrupted(ctx, err)
+			return outcome{}, err
 		}
-		if delay > inlineRetryMax {
-			state, err = x.append(ctx, events.MustNew(events.RunWaiting, events.ReasonPayload{Reason: "retry:" + key, Until: &retryAt}))
-			if err != nil {
-				return state, x.interrupted(ctx, err)
-			}
-			return state, nil
-		}
-		t := time.NewTimer(delay)
-		defer t.Stop()
-		select {
-		case <-ctx.Done():
-			return state, x.interrupted(ctx, ctx.Err())
-		case <-t.C:
-		}
-		state, err = x.append(ctx, events.MustNew(events.StepRequeued, events.StepRefPayload{StepKey: key, Reason: "retry"}))
-		if err != nil {
-			return state, x.interrupted(ctx, err)
-		}
-		return state, nil
-
-	default:
-		log.Debug("step failed", "fail_run", se.FailRun, "err", err)
-		evs := []events.Event{events.MustNew(events.StepFailed, events.StepFailedPayload{StepKey: key, Error: se.Info})}
-		if se.FailRun {
-			evs = append(evs, events.MustNew(events.RunFailed, events.RunFailedPayload{Error: se.Info}))
-		}
-		state, err = x.append(ctx, evs...)
-		if err != nil {
-			return state, x.interrupted(ctx, err)
-		}
-		return state, nil
+		log.Debug("step failed; retry scheduled", "delay_ms", delay.Milliseconds(), "err", r.err)
+		return outcome{evs: []events.Event{events.MustNew(events.StepRetryScheduled, events.StepRetryScheduledPayload{
+			StepKey: key, RetryAt: now.Add(delay), Error: se.Info})}}, nil
 	}
+	log.Debug("step failed", "fail_run", se.FailRun, "err", r.err)
+	evs := []events.Event{events.MustNew(events.StepFailed, events.StepFailedPayload{StepKey: key, Error: se.Info})}
+	if se.FailRun {
+		evs = append(evs, events.MustNew(events.RunFailed, events.RunFailedPayload{Error: se.Info}))
+	}
+	return outcome{evs: evs}, nil
+}
+
+func sleptOutput(until time.Time) json.RawMessage {
+	out, _ := json.Marshal(map[string]any{"slept_until": until})
+	return out
 }
 
 // append journals evs and returns the run's new state; after an error, the
@@ -382,9 +375,24 @@ func (x *execution) interrupted(ctx context.Context, err error) error {
 	return cause
 }
 
-func firstReady(s *events.RunState) *events.StepState {
-	for _, st := range s.Steps {
-		if st.Status == domain.StepReady {
+func (x *execution) cancelled(ctx context.Context) error {
+	_, err := x.append(context.WithoutCancel(ctx), events.MustNew(events.RunCancelled, events.ReasonPayload{Reason: "user_requested"}))
+	return err
+}
+
+func hasOpen(steps []*events.StepState) bool {
+	for _, st := range steps {
+		if !st.Status.Terminal() {
+			return true
+		}
+	}
+	return false
+}
+
+// openStep is the unfinished step that is not a tool call, if any.
+func openStep(s *events.RunState) *events.StepState {
+	for i := len(s.Steps) - 1; i >= 0; i-- {
+		if st := s.Steps[i]; st.Type != domain.StepToolCall && !st.Status.Terminal() {
 			return st
 		}
 	}

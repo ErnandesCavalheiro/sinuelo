@@ -31,6 +31,9 @@ const (
 	StepRetryScheduled Type = "STEP_RETRY_SCHEDULED"
 	StepUnknown        Type = "STEP_UNKNOWN"
 	StepRequeued       Type = "STEP_REQUEUED"
+	// StepDispatched: the running step was handed to tool workers, or to the
+	// clock (a sleep). It no longer depends on the run's lease.
+	StepDispatched Type = "STEP_DISPATCHED"
 
 	ApprovalRequested Type = "APPROVAL_REQUESTED"
 	ApprovalDecided   Type = "APPROVAL_DECIDED"
@@ -38,9 +41,9 @@ const (
 
 	// Conversations: a run of an agent with "conversation": true stays open
 	// between messages instead of completing after each reply.
-	AgentReplied        Type = "AGENT_REPLIED"
-	MessageReceived     Type = "MESSAGE_RECEIVED"
-	ConversationEnded   Type = "CONVERSATION_ENDED"
+	AgentReplied      Type = "AGENT_REPLIED"
+	MessageReceived   Type = "MESSAGE_RECEIVED"
+	ConversationEnded Type = "CONVERSATION_ENDED"
 )
 
 // WaitingForMessage is the RUN_WAITING reason of a conversation that has
@@ -91,6 +94,9 @@ type RunCreatedPayload struct {
 	AgentVersion int             `json:"agent_version"`
 	Input        json.RawMessage `json:"input"`
 	Limits       Limits          `json:"limits"`
+	// MaxParallelTools is how many tool calls of the run may be in progress
+	// at once. Absent in runs created before it existed: one at a time.
+	MaxParallelTools int `json:"max_parallel_tools,omitempty"`
 }
 
 type RunStartedPayload struct {
@@ -177,6 +183,11 @@ type StepRetryScheduledPayload struct {
 	StepKey string    `json:"step_key"`
 	RetryAt time.Time `json:"retry_at"`
 	Error   ErrorInfo `json:"error"`
+}
+
+type StepDispatchedPayload struct {
+	StepKey string     `json:"step_key"`
+	Until   *time.Time `json:"until,omitempty"` // a sleep's deadline; absent for a tool task
 }
 
 type ApprovalRequestedPayload struct {

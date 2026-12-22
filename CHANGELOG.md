@@ -16,6 +16,8 @@ The runtime and each SDK are versioned and released separately; see [docs/releas
 - `SINUELO_TOOL_ALLOWED_HOSTS`, the only hosts HTTP tools may call; `SINUELO_METRICS_TOKEN`, a Bearer token for `/metrics`.
 - Prompt caching of the conversation history on Anthropic models. Cached tokens are recorded, priced and shown in the metrics and on the run page.
 - A `long` benchmark scenario: what a step costs early and late in a 1000-step run.
+- `max_parallel_tools` in an agent's configuration (`max_parallel_tools` in the Python SDK, `maxParallelTools` in TypeScript): how many tool calls of one reply run at once, 10 by default, 1 to run them in order.
+- A `fanout` benchmark scenario: a reply with 5 slow tool calls.
 
 ### Changed
 
@@ -24,6 +26,9 @@ The runtime and each SDK are versioned and released separately; see [docs/releas
 - **Breaking:** with `SINUELO_METRICS_ADDR` set, `/metrics` is served only there and no longer on the API port.
 - **Breaking:** a run with `max_cost` on an Anthropic or OpenAI model that has no known price and no `pricing` is refused (422 `unpriced_model`). The limit used to be ignored.
 - A worker's appends read only the events it has not seen instead of the run's whole journal, so a step no longer gets much slower as a run grows.
+- **Behavior change:** the tool calls of one model reply run at the same time instead of one after the other, and the model is called again when all have ended. If your tools depend on the order of the calls, set `max_parallel_tools` to 1. Runs created before the upgrade keep running their calls one at a time.
+- **Breaking (upgrade):** the journal has a new event, `STEP_DISPATCHED`, that older servers and workers cannot read. Upgrade the server and all workers together.
+- A call that needs approval or becomes `UNKNOWN` no longer stops the other calls of the same reply. An approved call starts without waiting for the other decisions. A run waiting for several tool workers has reason `tools`.
 - `sinuelo version` reports the release version, or the module version Go built the binary from.
 
 ### Fixed

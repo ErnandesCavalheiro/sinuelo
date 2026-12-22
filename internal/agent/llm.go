@@ -50,6 +50,10 @@ type LLMConfig struct {
 	// Conversation keeps the run open after each reply, waiting for the
 	// next message (POST /v1/runs/{id}/messages) until it is ended.
 	Conversation bool `json:"conversation,omitempty"`
+	// MaxParallelTools is how many tool calls of one run may be in progress
+	// at once; 0 means events.DefaultMaxParallelTools, and 1 runs the calls
+	// of a reply one at a time, in order.
+	MaxParallelTools int `json:"max_parallel_tools,omitempty"`
 }
 
 var toolName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
@@ -65,6 +69,9 @@ func ParseLLMConfig(raw json.RawMessage) (LLMConfig, error) {
 	}
 	if provider == "script" && len(c.Script) == 0 {
 		return c, fmt.Errorf(`model %q needs a "script": a list of replies like {"text": "...", "tool_calls": [{"name": "...", "input": {...}}]}`, c.Model)
+	}
+	if c.MaxParallelTools < 0 || c.MaxParallelTools > 100 {
+		return c, fmt.Errorf("max_parallel_tools must be between 1 and 100 (1 runs tool calls one at a time, in order)")
 	}
 	switch c.Effort {
 	case "", "low", "medium", "high", "xhigh", "max":
@@ -133,8 +140,9 @@ type LLMAgent struct {
 	tools    map[string]ToolConfig
 	policy   *tools.Policy // limits on HTTP tools; nil grants nothing extra
 	// decoded caches the replies of finished model steps. Every model call
-	// needs all of them again, and a step's output never changes. An agent
-	// serves one execution on one goroutine.
+	// needs all of them again, and a step's output never changes. Only Next
+	// and model steps use it, on the execution's goroutine; tool steps, which
+	// run concurrently, only read the agent.
 	decoded map[uuid.UUID]llm.Response
 }
 
@@ -243,16 +251,23 @@ func (a *LLMAgent) Next(state *events.RunState) (Action, error) {
 	if err != nil {
 		return Action{}, fmt.Errorf("decode %s output: %w", last.Key, err)
 	}
+	var missing []StepSpec
+	seen := map[string]bool{}
 	for _, call := range resp.ToolCalls {
 		key := toolKey(n, call.ID)
 		st, ok := state.Step(key)
-		if !ok {
+		switch {
+		case seen[key]:
+		case !ok:
 			in, _ := json.Marshal(toolStepInput{CallID: call.ID, Tool: call.Name, Input: call.Input})
-			return Action{Kind: ActionStep, Step: StepSpec{Key: key, Type: domain.StepToolCall, Name: call.Name, Input: in}}, nil
-		}
-		if !st.Status.Terminal() {
+			missing = append(missing, StepSpec{Key: key, Type: domain.StepToolCall, Name: call.Name, Input: in})
+		case !st.Status.Terminal():
 			return Action{}, fmt.Errorf("tool step %s is %s", key, st.Status)
 		}
+		seen[key] = true
+	}
+	if len(missing) > 0 {
+		return Action{Kind: ActionStep, Step: missing[0], More: missing[1:]}, nil
 	}
 	if len(resp.ToolCalls) > 0 {
 		return Action{Kind: ActionStep, Step: StepSpec{Key: fmt.Sprintf("llm:%d", n+1), Type: domain.StepLLMCall, Name: a.model}}, nil
@@ -272,13 +287,14 @@ func (a *LLMAgent) Next(state *events.RunState) (Action, error) {
 func (a *LLMAgent) Policy(step *events.StepState) StepPolicy {
 	if step.Type == domain.StepToolCall {
 		if t, ok := a.tools[step.Name]; ok {
-			p := StepPolicy{Retry: retry.Default(), Idempotent: t.Idempotent, RequiresApproval: t.RequiresApproval}
+			p := StepPolicy{Retry: retry.Default(), Idempotent: t.Idempotent, RequiresApproval: t.RequiresApproval,
+				Immediate: t.Executor.Type != "http"}
 			if t.Retry != nil {
 				p.Retry = *t.Retry
 			}
 			return p
 		}
-		return StepPolicy{Retry: retry.Default()}
+		return StepPolicy{Retry: retry.Default(), Immediate: true} // unknown tool
 	}
 	p := StepPolicy{Retry: retry.Default(), Idempotent: true} // model calls have no external side effects
 	if a.cfg.Retry != nil {

@@ -37,6 +37,7 @@ type RunState struct {
 	CancelRequested   bool
 	CostUSD           float64
 	LastSequence      int64
+	MaxParallelTools  int
 	CreatedAt         time.Time
 	StartedAt         *time.Time
 	CompletedAt       *time.Time
@@ -79,7 +80,12 @@ type StepState struct {
 	StartedAt      *time.Time
 	CompletedAt    *time.Time
 	Approval       *ApprovalState
-	gen            uint64 // the RunState.gen that may change this step in place
+	// Dispatched: the step is with tool workers or the clock, not the lease
+	// holder. Until is the clock's deadline.
+	Dispatched bool
+	Until      *time.Time
+	RetryAt    *time.Time // when a RETRYING step is due
+	gen        uint64     // the RunState.gen that may change this step in place
 }
 
 type ApprovalState struct {
@@ -212,8 +218,9 @@ func (s *RunState) setStep(st *StepState, to domain.StepStatus) error {
 
 func (s *RunState) stepFor(e Event, key string) (*StepState, error) {
 	// Steps change while the run executes, while it waits on a tool worker,
-	// and while it is suspended for reconciliation.
-	if s.Status != domain.RunRunning && s.Status != domain.RunWaiting && s.Status != domain.RunSuspended {
+	// while it is suspended for a person, and while it is queued: with several
+	// calls out, one can end after another already resumed the run.
+	if s.Status != domain.RunRunning && s.Status != domain.RunWaiting && s.Status != domain.RunSuspended && s.Status != domain.RunPending {
 		return nil, invalid("%s while run is %s", e.Type, s.Status)
 	}
 	st, ok := s.Step(key)
@@ -251,6 +258,7 @@ func (s *RunState) Apply(e Event) error {
 		s.Status = domain.RunPending
 		s.AgentID, s.AgentVersion, s.Input, s.Limits = p.AgentID, p.AgentVersion, p.Input, p.Limits
 		s.CreatedAt = at
+		s.MaxParallelTools = p.MaxParallelTools
 
 	case RunStarted:
 		if err := s.setRun(domain.RunRunning); err != nil {
@@ -269,6 +277,7 @@ func (s *RunState) Apply(e Event) error {
 			return err
 		}
 		s.SuspendReason, s.WaitUntil = p.Reason, p.Until
+		s.dispatchedByReason(p.Reason)
 
 	case RunSuspended:
 		p, err := decode[ReasonPayload](e)
@@ -379,7 +388,7 @@ func (s *RunState) Apply(e Event) error {
 			return err
 		}
 		st.Attempt++
-		st.StartedAt, st.Error = tp(at), nil
+		st.StartedAt, st.Error, st.RetryAt = tp(at), nil, nil
 
 	case StepCompleted:
 		p, err := decode[StepCompletedPayload](e)
@@ -394,6 +403,7 @@ func (s *RunState) Apply(e Event) error {
 			return err
 		}
 		st.Output, st.Error, st.CompletedAt = p.Output, nil, tp(at)
+		st.Dispatched, st.Until = false, nil
 		if p.Usage != nil {
 			s.CostUSD += p.Usage.CostUSD
 		}
@@ -411,6 +421,7 @@ func (s *RunState) Apply(e Event) error {
 			return err
 		}
 		st.Error, st.CompletedAt = &p.Error, tp(at)
+		st.Dispatched, st.Until, st.RetryAt = false, nil, nil
 
 	case StepRetryScheduled:
 		p, err := decode[StepRetryScheduledPayload](e)
@@ -424,7 +435,7 @@ func (s *RunState) Apply(e Event) error {
 		if err := s.setStep(st, domain.StepRetrying); err != nil {
 			return err
 		}
-		st.Error = &p.Error
+		st.Error, st.RetryAt = &p.Error, tp(p.RetryAt)
 
 	case StepUnknown:
 		p, err := decode[StepRefPayload](e)
@@ -438,6 +449,7 @@ func (s *RunState) Apply(e Event) error {
 		if err := s.setStep(st, domain.StepUnknown); err != nil {
 			return err
 		}
+		st.Dispatched, st.Until = false, nil
 
 	case StepRequeued:
 		p, err := decode[StepRefPayload](e)
@@ -451,6 +463,21 @@ func (s *RunState) Apply(e Event) error {
 		if err := s.setStep(st, domain.StepReady); err != nil {
 			return err
 		}
+		st.Dispatched, st.Until, st.RetryAt = false, nil, nil
+
+	case StepDispatched:
+		p, err := decode[StepDispatchedPayload](e)
+		if err != nil {
+			return err
+		}
+		st, err := s.stepFor(e, p.StepKey)
+		if err != nil {
+			return err
+		}
+		if st.Status != domain.StepRunning || st.Dispatched {
+			return invalid("%s for step %q in %s", e.Type, p.StepKey, st.Status)
+		}
+		st.Dispatched, st.Until = true, p.Until
 
 	case ApprovalRequested:
 		p, err := decode[ApprovalRequestedPayload](e)

@@ -19,6 +19,7 @@ The runtime and each SDK are versioned and released separately; see [docs/releas
 - `max_parallel_tools` in an agent's configuration (`max_parallel_tools` in the Python SDK, `maxParallelTools` in TypeScript): how many tool calls of one reply run at once, 10 by default, 1 to run them in order.
 - `rate_limit_max_wait_seconds` in an agent's configuration (`rate_limit_max_wait_seconds` in Python, `rateLimitMaxWaitSeconds` in TypeScript): how long to wait for a rate limited or overloaded model provider.
 - A `fanout` benchmark scenario: a reply with 5 slow tool calls.
+- A comparison with a plain loop and LangGraph on the same agent, with its code and raw results: [docs/comparison.md](docs/comparison.md).
 
 ### Changed
 

@@ -29,7 +29,7 @@
  },
  "arguments": {
   "quick": "False",
-  "bin": "/home/user/sinuelo/.claude/worktrees/agent-acd219270aa991cc5/bin/sinuelo",
+  "bin": "bin/sinuelo",
   "setups": "plain,langgraph-async,sinuelo-http,sinuelo-sdk",
   "scenarios": "long",
   "rounds": "3",
@@ -45,7 +45,7 @@
   "timeout": "600",
   "out": "results/long-1000.json",
   "report": "None",
-  "logs": "/home/user/sinuelo/.claude/worktrees/agent-acd219270aa991cc5/bench/compare/results/logs"
+  "logs": "bench/compare/results/logs"
  },
  "summary": [
   {

@@ -29,7 +29,7 @@
  },
  "arguments": {
   "quick": "False",
-  "bin": "/home/user/sinuelo/.claude/worktrees/agent-acd219270aa991cc5/bin/sinuelo",
+  "bin": "bin/sinuelo",
   "setups": "plain,langgraph-async,langgraph-sync,sinuelo-sdk,sinuelo-http",
   "scenarios": "concurrency",
   "rounds": "3",
@@ -45,7 +45,7 @@
   "timeout": "600",
   "out": "results/concurrency-100.json",
   "report": "None",
-  "logs": "/home/user/sinuelo/.claude/worktrees/agent-acd219270aa991cc5/bench/compare/results/logs"
+  "logs": "bench/compare/results/logs"
  },
  "summary": [
   {

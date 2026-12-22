@@ -61,7 +61,7 @@ export default function Benchmarks() {
 
       <section className="wrap band">
         <h2 id="comparison">Next to a plain loop <em>and LangGraph</em></h2>
-        <p className="lead">The same agent, the same tools and the same fake model. A plain loop saves nothing and is the fastest at one run at a time. LangGraph saves to Postgres too, and starts and steps short runs faster than Sinuelo. Sinuelo stores less and holds up better with many runs at once, as long as a worker has room for them.</p>
+        <p className="lead">The same agent, the same tools and the same fake model. A plain loop saves nothing and is the fastest at one run at a time. LangGraph saves to Postgres too, and starts and steps short runs faster than Sinuelo. Sinuelo stores less, and gets more runs through when the model answers at once. With a slow model its default settings hold it back.</p>
         <Table head={["What", "Plain loop", "LangGraph", "Sinuelo, HTTP tools", "Sinuelo, Python tool worker"]} rows={versus} />
         <p className="fine">2026-12-22, Linux, 4 CPUs, Postgres 16.16. Medians of 3 rounds. LangGraph 1.3.5 with its Postgres checkpointer and default durability. A worker runs 10 runs at a time by default and a run keeps its place while the model answers, so with a slow model raise <code>SINUELO_WORKER_CONCURRENCY</code>. The plain loop and LangGraph ran in one Python process.</p>
         <p>After <code>kill -9</code>, Sinuelo picked the run up by itself in about 35 seconds. LangGraph continued from its checkpoint once the application called it again. The plain loop started over. The <a href={blob("docs/comparison.md")}>full comparison</a> has the method, every number and the cases we lose.</p>

@@ -20,7 +20,7 @@ Short version, current build, tools behind HTTP unless said otherwise. Sinuelo, 
 
 | Case | Sinuelo | LangGraph (async / sync) | Cause |
 |---|---|---|---|
-| 50 runs at once with a 1 s model (before PR #13) | 0.87 runs/s (tool worker: 0.81) | 4.16 / 4.13 runs/s | A worker runs 10 runs at a time by default ([`worker.go:41`](../internal/worker/worker.go)), and a run keeps its slot while the model answers. 550 model-seconds over 10 slots is 55 s |
+| 50 runs at once with a 1 s model, default settings | 0.86 runs/s (tool worker: 0.81) | 4.13 runs/s, async only | A worker runs 10 runs at a time by default ([`worker.go:41`](../internal/worker/worker.go)), and a run keeps its slot while the model answers. 550 model-seconds over 10 slots is 55 s. With `SINUELO_WORKER_CONCURRENCY=100`: 3.92 (worker: 3.88) against 4.15 |
 | Step with tools in the Python worker, p50 | 16.8 ms | 6.7 / 7.4 ms | The run is handed over twice per call: task to the tool worker, result back, run claimed again |
 | Step ~1000 of a run, tools in the Python worker (before PR #13, one run) | 127 ms (20 ms at the start) | 85 ms (10 ms), async only | The whole journal is replayed twice per tool call: when the result arrives ([`tasks.go:253`](../internal/store/tasks.go)) and when the run is claimed again ([`leases.go:60`](../internal/store/leases.go)). About 37 ms each with 5,000 events, measured with temporary timing logs |
 | A 10-step run, start to result | 126 ms (worker: 208) | 79 / 87 ms | Start goes over HTTP and through the queue; `wait()` asks for the status from 50 ms on ([`client.py`](../sdk/python/src/sinuelo/client.py)) |
@@ -58,7 +58,7 @@ Short version, current build, tools behind HTTP unless said otherwise. Sinuelo, 
 - **LangGraph setup:** a `StateGraph` over `MessagesState`, `ChatAnthropic` with `cache_control`, `ToolNode`, and `AsyncPostgresSaver` on a `psycopg` pool, as its documentation shows ([source](../bench/compare/setups/langgraph_pg.py)). The durability modes are those of `langgraph/types.py`: `sync` persists before the next step starts, `async` while the next step runs, `exit` only when the graph ends (not measured). LangGraph's `DeltaChannel`, which stores less for long threads, is in beta and not used.
 - **Prompt caching:** all setups ask for it the way their library offers it. The model server simulates what a provider's cache would read and write, counting bytes of JSON as a stand-in for tokens, without minimum sizes or expiry. It is not a measurement of a real provider.
 
-**Versions and machine:** Intel(R) Xeon(R) Processor @ 2.10GHz, 4 CPUs, Linux; Python 3.13.18; go1.27.5; Postgres 16.16 (shared_buffers 128MB, fsync and synchronous_commit on). Packages, pinned in [`requirements.txt`](../bench/compare/requirements.txt): anthropic 2.24.0, langgraph 1.3.5, langgraph-checkpoint-postgres 3.3.0, langchain-anthropic 1.9.2, langchain-core 1.9.6, psycopg 3.3.10, psycopg-pool 3.3.4, httpx 0.29.0, pydantic 2.14.4. Commits measured: current build `c1b69da` (includes PR #13); concurrency-100 `c1b69da`; before PR #13 `18031c7`; 1000 steps `18031c7`.
+**Versions and machine:** Intel(R) Xeon(R) Processor @ 2.10GHz, 4 CPUs, Linux; Python 3.13.18; go1.27.5; Postgres 16.16 (shared_buffers 128MB, fsync and synchronous_commit on). Packages, pinned in [`requirements.txt`](../bench/compare/requirements.txt): anthropic 2.24.0, langgraph 1.3.5, langgraph-checkpoint-postgres 3.3.0, langchain-anthropic 1.9.2, langchain-core 1.9.6, psycopg 3.3.10, psycopg-pool 3.3.4, httpx 0.29.0, pydantic 2.14.4. Commits measured: current build `c1b69da` (includes PR #13); concurrency-100 `c1b69da`; slow-model-10 and slow-model-100, the same binary (their files name a later commit that changes only documents); before PR #13 `18031c7`; 1000 steps `18031c7`.
 
 ## Results
 
@@ -142,7 +142,7 @@ Each table comes from one build and one session; do not compare numbers across t
 
 ### Sinuelo with `SINUELO_WORKER_CONCURRENCY=100` (not the default)
 
-Same build as above, its own session. With an instant model, more slots do not raise Sinuelo's throughput (compare with the plain loop and LangGraph of this table, not of the one above). The setting matters when runs wait on the model: in one round on an earlier build, not kept in the results, 50 runs with a 1 s model took 12–13 s with 100 slots against 34 s with 10.
+Same build as above, its own session. With an instant model, more slots do not raise Sinuelo's throughput (compare with the plain loop and LangGraph of this table, not of the one above). The setting matters when runs wait on the model, as the next section shows.
 
 #### concurrency
 
@@ -162,6 +162,32 @@ Same build as above, its own session. With an instant model, more slots do not r
 | cache write B/run | 4,985 | 5,155 | 5,155 | 5,025 | 5,025 |
 | uncached B/run | 0 | 0 | 0 | 0 | 0 |
 
+### 50 runs at once with a 1 s model
+
+The current build, in its own session, with the plain loop and `langgraph-sync` left out. A run holds its slot while it waits for the model, so the default of 10 runs per worker is the limit here, not the machine. More slots, or more workers, remove most of the difference.
+
+#### 10 runs per worker (the default)
+
+| | langgraph-async | sinuelo-sdk | sinuelo-http |
+|---|---:|---:|---:|
+| step p50 ms | 10.8 (9.9–13.1) | 93.5 (92.9–96.7) | 9.8 (9.4–10.0) |
+| step p95 ms | 36.5 (36.1–45.4) | 524.1 (445.5–530.4) | 13.1 (12.7–14.4) |
+| start→model p50 | 131.4 (118.4–144.3) | 24,235.2 (23,636.9–24,480.6) | 22,175.7 (22,145.8–22,444.2) |
+| run total p50 ms | 11,309 (11,269–11,317) | 37,212 (36,793–37,281) | 33,819 (33,778–33,891) |
+| last reply→result p50 | 4.9 (4.7–6.0) | 494.7 (486.5–548.3) | 509.6 (496.6–651.6) |
+| runs/s | 4.13 (4.11–4.17) | 0.81 | 0.86 |
+
+#### 100 runs per worker
+
+| | langgraph-async | sinuelo-sdk | sinuelo-http |
+|---|---:|---:|---:|
+| step p50 ms | 11.2 (10.3–11.4) | 21.1 (21.1–21.5) | 10.1 (10.0–10.2) |
+| step p95 ms | 32.5 (30.3–49.2) | 30.4 (27.8–33.4) | 14.2 (13.7–14.4) |
+| start→model p50 | 114.3 (111.7–115.0) | 141.6 (136.8–186.3) | 171.2 (149.7–206.6) |
+| run total p50 ms | 11,280 (11,221–11,320) | 11,738 (11,670–11,788) | 11,722 (11,721–11,792) |
+| last reply→result p50 | 5.3 (5.3–5.8) | 472.9 (470.7–519.7) | 515.8 (509.3–523.3) |
+| runs/s | 4.15 (4.10–4.17) | 3.88 (3.87–3.93) | 3.92 (3.87–3.92) |
+
 ### Before PR #13: with a 1 s model
 
 Taken before `wait()` was changed to check from 50 ms on: it then slept 1 s between checks, which adds up to 1 s to Sinuelo's run totals here. Step times, database and request sizes do not depend on it. Fixed model waits are most of these runs, so they were not repeated.
@@ -177,18 +203,6 @@ Taken before `wait()` was changed to check from 50 ms on: it then slept 1 s betw
 | run total p50 ms | 11,132 (10,689–11,274) | 11,193 (10,739–11,320) | 11,198 (10,771–11,343) | 12,051 (11,046–12,052) | 12,054 (11,051–12,059) |
 | last reply→result p50 | 1.2 (0.9–1.2) | 4.5 (4.4–4.8) | 4.9 (4.3–5.0) | 632.6 (213.3–785.4) | 696.8 (254.4–861.0) |
 | runs/s | 0.09 | 0.09 | 0.09 | 0.08 (0.08–0.09) | 0.08 (0.08–0.09) |
-
-#### concurrency-delay
-
-| | plain | langgraph-async | langgraph-sync | sinuelo-sdk | sinuelo-http |
-|---|---:|---:|---:|---:|---:|
-| step p50 ms | 1.5 (1.3–1.8) | 4.8 (4.5–7.9) | 5.8 (5.8–10.3) | 83.6 (79.1–84.4) | 7.0 (6.8–7.4) |
-| step p95 ms | 2.5 (2.4–3.2) | 15.1 (12.1–21.8) | 15.7 (14.8–27.9) | 490.6 (382.4–505.3) | 10.0 (9.7–11.0) |
-| over plain p95 | 0.0 | 12.6 (9.7–18.6) | 13.3 (12.4–24.7) | 488.1 (380.1–502.1) | 7.5 (6.5–8.6) |
-| start→model p50 | 15.6 (14.6–18.4) | 69.3 (64.8–81.2) | 136.9 (124.8–162.7) | 24,771.7 (24,057.7–24,797.1) | 22,180.5 (22,168.0–22,421.4) |
-| run total p50 ms | 11,000 (10,980–11,099) | 11,151 (11,090–11,187) | 11,274 (11,169–11,284) | 37,230 (36,212–38,272) | 34,205 (33,253–34,220) |
-| last reply→result p50 | 0.7 (0.5–0.8) | 3.1 (2.6–3.8) | 2.6 (2.5–3.8) | 473.2 (450.9–590.4) | 585.7 (519.3–666.9) |
-| runs/s | 4.23 (4.17–4.24) | 4.16 (4.15–4.23) | 4.13 (4.12–4.20) | 0.81 (0.80–0.82) | 0.87 |
 
 ### Before PR #13: one run of 1000 steps
 
@@ -273,10 +287,11 @@ Needs Go, Python 3.11+ and a Postgres whose user may create databases. See [`ben
 ./bench/compare/run.sh --quick                                          # about a minute
 ./bench/compare/run.sh --scenarios steps,long,fanout,concurrency --long-steps 100   # current-build table
 ./bench/compare/run.sh --scenarios steps-delay,concurrency-delay        # 1 s model
+SINUELO_WORKER_CONCURRENCY=100 ./bench/compare/run.sh --scenarios concurrency-delay
 ./bench/compare/run.sh --scenarios long --long-steps 1000 --rounds 1    # 1000 steps
 SINUELO_WORKER_CONCURRENCY=100 ./bench/compare/run.sh --scenarios concurrency
 ./bench/compare/run.sh crash
 python3 bench/compare/compare.py --report bench/compare/results/full-after-13.json  # needs the virtualenv
 ```
 
-Raw results are in [`bench/compare/results`](../bench/compare/results): `full-after-13.json`, `concurrency-100.json`, `full-before-13.json` (all scenarios, 200-step `long`), `long-1000.json` and `crash.json`, each with its commit and machine.
+Raw results are in [`bench/compare/results`](../bench/compare/results): `full-after-13.json`, `concurrency-100.json`, `slow-model-10.json`, `slow-model-100.json`, `full-before-13.json` (all scenarios, 200-step `long`), `long-1000.json` and `crash.json`, each with its commit and machine.

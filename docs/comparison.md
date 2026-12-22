@@ -14,19 +14,18 @@ DBOS and Temporal are not measured yet; [`bench/compare/setups/base.py`](../benc
 
 ## Summary
 
-Short version, current build, tools behind HTTP unless said otherwise. Sinuelo, like LangGraph, is slower than a plain loop in every timing of a single run. Against LangGraph it wins some cases and loses others.
+Short version, current build, tools behind HTTP unless said otherwise. Sinuelo, like LangGraph, is slower than a plain loop in every timing of a single short run. Against LangGraph it wins some cases, ties others and loses the ones below.
 
 **Where Sinuelo loses**
 
 | Case | Sinuelo | LangGraph (async / sync) | Cause |
 |---|---|---|---|
-| 50 runs at once with a 1 s model, default settings | 0.86 runs/s (tool worker: 0.81) | 4.13 runs/s, async only | A worker runs 10 runs at a time by default ([`worker.go:41`](../internal/worker/worker.go)), and a run keeps its slot while the model answers. 550 model-seconds over 10 slots is 55 s. With `SINUELO_WORKER_CONCURRENCY=100`: 3.92 (worker: 3.88) against 4.15 |
-| Step with tools in the Python worker, p50 | 16.8 ms | 6.7 / 7.4 ms | The run is handed over twice per call: task to the tool worker, result back, run claimed again |
-| Step ~1000 of a run, tools in the Python worker (before PR #13, one run) | 127 ms (20 ms at the start) | 85 ms (10 ms), async only | The whole journal is replayed twice per tool call: when the result arrives ([`tasks.go:253`](../internal/store/tasks.go)) and when the run is claimed again ([`leases.go:60`](../internal/store/leases.go)). About 37 ms each with 5,000 events, measured with temporary timing logs |
-| A 10-step run, start to result | 126 ms (worker: 208) | 79 / 87 ms | Start goes over HTTP and through the queue; `wait()` asks for the status from 50 ms on ([`client.py`](../sdk/python/src/sinuelo/client.py)) |
-| Start request to first model call, p50 | 11 ms (worker: 12) | 4 / 6 ms | HTTP calls to register the agent and create the run, then a claim |
-| 5 tool calls of 500 ms in one reply, step p50 | 516 ms (worker: 538) | 511 / 512 ms | Each call is its own journaled step |
-| Bytes sent to the model | 6% above the plain loop | 2.5% above | Mostly JSON wrapping. A string result is also sent JSON-encoded, with quotes and escapes ([`llm.go:374`](../internal/agent/llm.go)): text with many newlines or quotes costs more input tokens than in the other setups |
+| Step with tools in the Python worker, p50 | 19.9 ms | 8.0 / 9.1 ms | The run is handed over twice per call: task to the tool worker, result back, run claimed again |
+| Step ~1000 of a run, tools in the Python worker (one run) | 122 ms (25 ms at the start) | 74 / 104 ms (9 / 10 ms) | The whole journal is replayed twice per tool call: when the result arrives ([`tasks.go`](../internal/store/tasks.go)) and when the run is claimed again ([`leases.go`](../internal/store/leases.go)) |
+| A 10-step run, start to result | 113 ms (worker: 219) | 91 / 106 ms | Start goes over HTTP and through the queue; several commits per step |
+| Start request to first model call, p50 | 15 ms (worker: 12) | 4 / 7 ms | HTTP calls to register the agent and create the run, then a claim |
+| 5 tool calls of 500 ms in one reply, step p50 | 521 ms (worker: 547) | 511 / 514 ms | Each call is its own journaled step |
+| Bytes sent to the model | 6% above the plain loop | 2.5% above | Mostly JSON wrapping. A string result is also sent JSON-encoded, with quotes and escapes ([`llm.go`](../internal/agent/llm.go)): text with many newlines or quotes costs more input tokens than in the other setups |
 
 What we are changing about each of these is on the [roadmap](roadmap.md#closing-the-gaps-the-comparison-found).
 
@@ -34,13 +33,33 @@ What we are changing about each of these is on the [roadmap](roadmap.md#closing-
 
 | Case | Sinuelo | LangGraph (async / sync) |
 |---|---|---|
-| 50 runs at once, instant model, runs/s | 26.5 (worker: 17.7) | 13.3 / 12.3 |
-| A 100-step run, start to result | 1,027 ms (worker: 2,170, which is worse) | 1,189 / 1,279 ms |
-| Data stored for a 100-step run | 364 KB (worker: 447 KB) | 1.7 MB |
-| Data stored for a 1000-step run | 3.7 MB (worker: 4.5 MB) | 115 MB, async only |
+| 50 runs at once, instant model, runs/s | 27.6 (worker: 18.1) | 12.2 / 11.2 |
+| A 100-step run, start to result | 1,179 ms (worker: 2,814, which is worse) | 1,285 / 1,387 ms |
+| A 1000-step run, start to result (one run) | 19 s (worker: 80 s, which is worse) | 66 / 62 s |
+| Data stored for a 100-step run | 365 KB (worker: 448 KB) | 1.7 MB |
+| Data stored for a 1000-step run | 3.7 MB (worker: 4.5 MB) | 114 MB |
 | After `kill -9` | finishes on its own about 35 s later | waits for the application to call it again |
 
-**About the same:** the overhead of one step with HTTP tools at low load (p95 7.2 ms over the plain loop; LangGraph 6.1 / 7.2 ms).
+**About the same:**
+
+- 50 runs at once with a 1 s model: 4.13 runs/s (worker: 4.11) against 4.12 / 4.11.
+- One step with HTTP tools at low load: p50 8.7 ms against 8.0 / 9.1. At p95 it adds 10.7 ms to the plain loop, against 7.6 / 8.9.
+
+### What changed since the first comparison
+
+Two of the causes found by the first comparison were removed, and the same setups were run again. The sessions are not comparable in milliseconds (see [Limits](#limits)), so LangGraph of the same session is next to each.
+
+| | Before | LangGraph then | Now | LangGraph now |
+|---|---:|---:|---:|---:|
+| 50 runs at once with a 1 s model, default settings, runs/s | 0.86 (worker: 0.81) | 4.13 | **4.13** (worker: 4.11) | 4.12 |
+| Last model reply to the client having the result, 10-step run, p50 | 34.0 ms (worker: 23.0) | 4.5 ms | **5.6 ms** (worker: 5.5) | 5.7 ms |
+| A 10-step run, start to result | 126 ms (worker: 208) | 79 ms | 113 ms (worker: 219) | 91 ms |
+| One step, p50 | 7.8 ms (worker: 16.8) | 6.7 ms | 8.7 ms (worker: 19.9) | 8.0 ms |
+
+- **A worker takes 100 runs at a time by default** instead of 10. A run keeps its place while the model answers, so 10 places were the limit, not the machine.
+- **The server tells a waiting client the moment the run ends**, instead of the client asking again and again.
+- **The cost of a step did not change**, and was not expected to. In the 100-step run it looked 35 to 40% higher than in the first comparison, LangGraph 9%, so the old and the new binary were also run alternately in one session, 5 rounds: 11.8 ms before and 10.8 now with HTTP tools, 26.9 and 25.5 with the Python worker. The difference between the sessions was the machine.
+- **The price of 100 places:** with 50 runs and a model that answers at once, runs share the machine instead of queueing. One step then takes 130 ms at the median with HTTP tools (28 before), while the total stays the same or better.
 
 ## Method
 
@@ -51,7 +70,7 @@ What we are changing about each of these is on the [roadmap](roadmap.md#closing-
   | Scenario | What runs |
   |---|---|
   | `steps` | 10 tool calls (11 model calls), 10 runs one after the other |
-  | `long` | the same with 100 steps in the main table (200 and 1000 in the earlier ones), one run per round |
+  | `long` | the same with 100 steps, one run per round, and once with 1000 |
   | `fanout` | one reply asking for 5 calls of a tool that takes 500 ms, 5 runs |
   | `concurrency` | 50 runs of 10 steps at once |
   | `*-delay` | the same with the 1 s model |
@@ -60,11 +79,11 @@ What we are changing about each of these is on the [roadmap](roadmap.md#closing-
 - **LangGraph setup:** a `StateGraph` over `MessagesState`, `ChatAnthropic` with `cache_control`, `ToolNode`, and `AsyncPostgresSaver` on a `psycopg` pool, as its documentation shows ([source](../bench/compare/setups/langgraph_pg.py)). The durability modes are those of `langgraph/types.py`: `sync` persists before the next step starts, `async` while the next step runs, `exit` only when the graph ends (not measured). LangGraph's `DeltaChannel`, which stores less for long threads, is in beta and not used.
 - **Prompt caching:** all setups ask for it the way their library offers it. The model server simulates what a provider's cache would read and write, counting bytes of JSON as a stand-in for tokens, without minimum sizes or expiry. It is not a measurement of a real provider.
 
-**Versions and machine:** Intel(R) Xeon(R) Processor @ 2.10GHz, 4 CPUs, Linux; Python 3.13.18; go1.27.5; Postgres 16.16 (shared_buffers 128MB, fsync and synchronous_commit on). Packages, pinned in [`requirements.txt`](../bench/compare/requirements.txt): anthropic 2.24.0, langgraph 1.3.5, langgraph-checkpoint-postgres 3.3.0, langchain-anthropic 1.9.2, langchain-core 1.9.6, psycopg 3.3.10, psycopg-pool 3.3.4, httpx 0.29.0, pydantic 2.14.4. Commits measured: current build `c1b69da` (includes PR #13); concurrency-100 `c1b69da`; slow-model-10 and slow-model-100, the same binary (their files name a later commit that changes only documents); before PR #13 `18031c7`; 1000 steps `18031c7`.
+**Versions and machine:** Intel(R) Xeon(R) Processor @ 2.10GHz, 4 CPUs, Linux; Python 3.13.18; go1.27.5; Postgres 16.16 (shared_buffers 128MB, fsync and synchronous_commit on). Packages, pinned in [`requirements.txt`](../bench/compare/requirements.txt): anthropic 2.24.0, langgraph 1.3.5, langgraph-checkpoint-postgres 3.3.0, langchain-anthropic 1.9.2, langchain-core 1.9.6, psycopg 3.3.10, psycopg-pool 3.3.4, httpx 0.29.0, pydantic 2.14.4. Commit measured: `e9b8450`, the same code as `main` after PR #21. The crash checks were run on an earlier build. "Before" in the table above is `c1b69da`.
 
 ## Results
 
-Each table comes from one build and one session; do not compare numbers across tables as if they were one measurement. Times in ms; the spread in parentheses is the min and max over 3 rounds.
+The first six tables are one session; the 1000-step run is another, right after it. Times in ms; the spread in parentheses is the min and max over 3 rounds.
 
 ### Current build
 
@@ -72,17 +91,17 @@ Each table comes from one build and one session; do not compare numbers across t
 
 | | plain | langgraph-async | langgraph-sync | sinuelo-sdk | sinuelo-http |
 |---|---:|---:|---:|---:|---:|
-| step p50 ms | 1.9 (1.3–1.9) | 6.7 (6.4–7.6) | 7.4 (6.9–7.7) | 16.8 (14.8–17.1) | 7.8 (6.6–7.9) |
-| step p95 ms | 2.1 (1.6–2.9) | 9.0 (7.7–9.2) | 10.1 (8.3–10.5) | 19.8 (18.9–20.6) | 9.4 (9.0–10.0) |
-| over plain p95 | 0.0 | 6.1 (6.1–7.0) | 7.2 (6.6–8.4) | 17.7 (17.3–17.7) | 7.2 (7.1–7.3) |
-| start→model p50 | 1.0 (0.8–1.1) | 3.5 (3.2–3.8) | 5.7 (4.9–5.8) | 11.9 (10.8–12.0) | 10.8 (10.0–12.7) |
-| run total p50 ms | 21 (15–23) | 79 (75–87) | 87 (78–88) | 208 (207–208) | 126 (125–127) |
-| last reply→result p50 | 0.6 (0.4–0.6) | 4.5 (4.2–4.9) | 3.3 (2.9–3.5) | 23.0 (22.3–41.3) | 34.0 (33.9–44.4) |
-| runs/s | 46.55 (45.91–62.80) | 12.91 (11.47–13.55) | 11.43 (11.28–12.57) | 4.81 (4.79–4.83) | 7.92 (7.86–8.00) |
+| step p50 ms | 1.5 (1.4–1.5) | 8.0 (7.1–8.2) | 9.1 (8.9–9.2) | 19.9 (18.4–22.6) | 8.7 (8.2–12.1) |
+| step p95 ms | 1.7 (1.6–1.8) | 9.4 (8.8–10.6) | 10.5 (10.4–10.8) | 25.1 (22.4–30.9) | 12.3 (11.8–16.9) |
+| over plain p95 | 0.0 | 7.6 (7.0–9.0) | 8.9 (8.6–9.1) | 23.5 (20.6–29.1) | 10.7 (10.1–15.1) |
+| start→model p50 | 0.8 (0.8–0.9) | 4.0 (3.7–4.5) | 7.2 (7.2–7.4) | 12.3 (11.0–14.0) | 14.6 (12.3–15.8) |
+| run total p50 ms | 18 (17–18) | 91 (84–95) | 106 (102–106) | 219 (204–257) | 113 (101–150) |
+| last reply→result p50 | 0.5 (0.4–0.5) | 5.7 (5.5–6.0) | 4.2 (3.9–4.5) | 5.5 (5.1–6.2) | 5.6 (4.6–6.9) |
+| runs/s | 56.32 (55.21–58.24) | 10.85 (10.35–12.01) | 9.48 (9.43–9.75) | 4.51 (3.92–4.85) | 8.85 (6.75–9.55) |
 | DB rows/run | 0 | 89 | 89 | 138 | 88 |
-| DB data B/run | 0 | 76,201 (76,160–76,212) | 76,199 (76,183–76,206) | 47,171 (47,062–47,210) | 38,873 (38,854–38,924) |
-| DB disk B/run | 0 | 125,338 (125,338–126,157) | 126,157 (124,518–126,157) | 117,146 (116,326–117,146) | 189,235 |
-| sent to model B/run | 37,521 | 38,456 | 38,456 | 39,761 | 39,761 |
+| DB data B/run | 0 | 76,216 (76,208–76,255) | 76,202 (76,199–76,252) | 47,412 (47,311–47,602) | 38,929 (38,927–39,285) |
+| DB disk B/run | 0 | 126,157 (125,338–126,157) | 126,157 (124,518–126,157) | 118,784 (117,965–118,784) | 189,235 (189,235–190,874) |
+| sent to model B/run | 37,521 | 38,456 | 38,456 | 39,915 | 39,915 |
 | cache write B/run | 5,045 | 5,215 | 5,215 | 5,085 | 5,085 |
 | uncached B/run | 0 | 0 | 0 | 0 | 0 |
 
@@ -90,37 +109,37 @@ Each table comes from one build and one session; do not compare numbers across t
 
 | | plain | langgraph-async | langgraph-sync | sinuelo-sdk | sinuelo-http |
 |---|---:|---:|---:|---:|---:|
-| step p50 ms | 2.6 (2.3–2.9) | 10.3 (10.3–10.4) | 12.6 (11.0–12.6) | 19.3 (18.9–19.8) | 8.1 (7.8–8.8) |
-| step p95 ms | 4.4 (3.6–4.5) | 15.5 (14.1–16.4) | 17.3 (15.2–19.3) | 25.2 (24.5–25.3) | 10.2 (9.8–10.8) |
-| over plain p95 | 0.0 | 11.9 (9.7–11.9) | 13.7 (10.8–14.8) | 20.9 (20.7–20.9) | 6.1 (5.8–6.3) |
-| start→model p50 | 1.2 (0.9–1.4) | 4.5 (3.7–5.1) | 7.5 (6.3–7.5) | 14.6 (14.1–15.4) | 15.3 (12.8–15.7) |
-| run total p50 ms | 378 (349–402) | 1,189 (1,111–1,214) | 1,279 (1,128–1,325) | 2,170 (2,169–2,173) | 1,027 (1,025–1,028) |
-| last reply→result p50 | 0.6 (0.5–0.8) | 80.1 (58.9–132.3) | 5.1 (4.3–12.7) | 214.2 (153.6–218.1) | 179.4 (110.2–215.4) |
-| runs/s | 2.65 (2.49–2.87) | 0.84 (0.82–0.90) | 0.78 (0.75–0.89) | 0.46 | 0.97 (0.97–0.98) |
+| step p50 ms | 2.8 (2.7–3.0) | 11.2 (10.9–11.4) | 13.3 (12.2–13.8) | 27.3 (22.3–27.4) | 10.9 (10.4–11.1) |
+| step p95 ms | 4.1 (3.7–4.6) | 16.5 (16.4–16.5) | 17.6 (16.8–17.8) | 33.4 (27.9–34.8) | 14.2 (12.6–14.4) |
+| over plain p95 | 0.0 | 12.4 (12.0–12.7) | 13.5 (12.3–14.1) | 29.3 (24.2–30.3) | 9.6 (9.0–10.3) |
+| start→model p50 | 1.0 (0.9–1.0) | 5.9 (5.3–6.4) | 9.6 (8.6–10.2) | 20.6 (19.6–26.8) | 19.4 (16.2–20.6) |
+| run total p50 ms | 392 (370–416) | 1,285 (1,219–1,286) | 1,387 (1,302–1,414) | 2,814 (2,343–2,843) | 1,179 (1,106–1,189) |
+| last reply→result p50 | 0.9 (0.6–0.9) | 82.6 (61.7–90.3) | 5.7 (5.4–5.8) | 5.6 (5.0–7.0) | 5.9 (5.2–7.1) |
+| runs/s | 2.55 (2.40–2.70) | 0.78 (0.78–0.82) | 0.72 (0.71–0.77) | 0.36 (0.35–0.43) | 0.85 (0.84–0.90) |
 | DB rows/run | 0 | 809 | 809 | 1,308 | 808 |
-| DB data B/run | 0 | 1,681,104 (1,681,069–1,681,508) | 1,684,258 (1,682,172–1,684,593) | 447,012 (446,760–447,236) | 364,022 (363,658–364,050) |
-| DB disk B/run | 0 | 2,244,608 | 2,260,992 (2,252,800–2,269,184) | 1,163,264 (1,155,072–1,171,456) | 1,867,776 |
-| sent to model B/run | 2,588,042 | 2,673,892 | 2,673,892 | 2,740,717 | 2,740,717 |
+| DB data B/run | 0 | 1,684,020 (1,682,727–1,684,493) | 1,683,801 (1,683,178–1,686,087) | 448,244 (448,188–448,468) | 364,638 (364,582–364,750) |
+| DB disk B/run | 0 | 2,252,800 (2,244,608–2,252,800) | 2,244,608 (2,244,608–2,269,184) | 1,155,072 (1,146,880–1,155,072) | 1,867,776 |
+| sent to model B/run | 2,588,042 | 2,673,892 | 2,673,892 | 2,742,131 | 2,742,131 |
 | cache write B/run | 49,997 | 51,697 | 51,697 | 50,397 | 50,397 |
 | uncached B/run | 0 | 0 | 0 | 0 | 0 |
-| steps 6–25 p50 ms | 2.0 (1.7–2.1) | 7.3 (6.0–7.7) | 8.1 (7.5–10.3) | 15.9 (14.9–16.0) | 6.6 (6.4–7.4) |
-| last 20 steps p50 ms | 3.5 (3.4–3.8) | 14.5 (12.9–15.3) | 16.3 (14.3–17.5) | 21.6 (21.1–21.9) | 8.7 (8.2–8.7) |
+| steps 6–25 p50 ms | 1.9 (1.8–2.0) | 8.4 (7.9–8.9) | 9.7 (9.4–10.5) | 24.9 (19.3–26.1) | 10.7 (10.0–11.5) |
+| last 20 steps p50 ms | 3.7 (3.5–3.7) | 14.8 (14.4–15.3) | 16.1 (16.0–17.0) | 30.8 (24.1–32.9) | 12.3 (10.2–12.3) |
 
 #### fanout
 
 | | plain | langgraph-async | langgraph-sync | sinuelo-sdk | sinuelo-http |
 |---|---:|---:|---:|---:|---:|
-| step p50 ms | 503.5 (503.4–503.6) | 510.5 (510.2–512.1) | 511.8 (511.6–511.9) | 538.0 (535.3–539.5) | 515.7 (515.5–516.9) |
-| step p95 ms | 503.8 (503.6–504.5) | 512.1 (511.4–512.5) | 512.8 (512.6–513.6) | 542.5 (541.6–563.4) | 517.7 (517.6–520.4) |
-| over plain p95 | 0.0 | 8.0 (7.8–8.3) | 9.0 (9.0–9.1) | 38.0 (38.0–59.6) | 13.9 (13.0–16.7) |
-| start→model p50 | 1.2 | 4.2 (3.9–4.7) | 6.4 (6.3–7.8) | 11.7 (11.6–13.0) | 13.5 (12.9–14.3) |
-| run total p50 ms | 506 | 520 (519–523) | 523 (522–524) | 591 (590–593) | 593 (591–595) |
-| last reply→result p50 | 0.9 (0.9–1.0) | 4.3 (3.7–5.1) | 3.6 (3.3–3.8) | 41.7 (38.2–43.1) | 62.9 (61.8–63.2) |
-| runs/s | 1.98 | 1.93 (1.92–1.93) | 1.91 (1.91–1.92) | 1.69 | 1.69 (1.68–1.69) |
+| step p50 ms | 503.7 (503.7–503.9) | 511.1 (511.0–512.6) | 514.3 (512.0–514.9) | 546.7 (540.6–554.7) | 520.7 (520.6–521.1) |
+| step p95 ms | 504.0 (503.8–504.2) | 512.0 (511.6–514.7) | 514.6 (512.3–515.2) | 559.0 (552.7–564.6) | 525.6 (524.9–527.1) |
+| over plain p95 | 0.0 | 8.0 (7.7–10.5) | 10.6 (8.5–11.1) | 55.0 (48.9–60.4) | 21.4 (21.0–23.0) |
+| start→model p50 | 1.2 (1.2–1.3) | 4.9 (4.6–5.1) | 7.8 (6.0–9.0) | 12.8 (12.1–14.9) | 15.1 (14.8–17.0) |
+| run total p50 ms | 506 (506–507) | 522 (521–523) | 528 (523–528) | 567 (559–575) | 542 (541–545) |
+| last reply→result p50 | 1.1 (1.1–1.2) | 5.1 (4.9–5.5) | 4.8 (3.9–5.0) | 6.1 (4.8–6.4) | 5.3 (5.1–6.8) |
+| runs/s | 1.97 (1.97–1.98) | 1.92 (1.91–1.92) | 1.89 (1.89–1.91) | 1.76 (1.73–1.78) | 1.84 |
 | DB rows/run | 0 | 17 | 17 | 45 | 32 |
-| DB data B/run | 0 | 13,614 (13,609–13,622) | 13,612 (13,607–13,625) | 16,959 (16,959–16,985) | 14,198 (14,188–14,227) |
-| DB disk B/run | 0 | 63,898 (63,898–65,536) | 63,898 (63,898–65,536) | 119,603 | 106,496 (106,496–108,134) |
-| sent to model B/run | 4,084 | 4,169 | 4,169 | 4,316 | 4,316 |
+| DB data B/run | 0 | 13,616 (13,605–13,618) | 13,607 (13,606–13,609) | 16,999 (16,978–17,041) | 14,263 (14,253–14,270) |
+| DB disk B/run | 0 | 63,898 | 63,898 | 121,242 (119,603–122,880) | 106,496 |
+| sent to model B/run | 4,084 | 4,169 | 4,169 | 4,344 | 4,344 |
 | cache write B/run | 2,571 | 2,656 | 2,656 | 2,591 | 2,591 |
 | uncached B/run | 0 | 0 | 0 | 0 | 0 |
 
@@ -128,101 +147,79 @@ Each table comes from one build and one session; do not compare numbers across t
 
 | | plain | langgraph-async | langgraph-sync | sinuelo-sdk | sinuelo-http |
 |---|---:|---:|---:|---:|---:|
-| step p50 ms | 59.6 (58.8–64.7) | 247.8 (242.2–266.6) | 363.3 (358.1–381.9) | 47.1 (46.1–53.0) | 28.4 (28.2–30.1) |
-| step p95 ms | 66.9 (65.0–77.3) | 420.2 (411.8–529.0) | 415.7 (413.8–419.3) | 93.5 (85.7–96.5) | 35.3 (34.7–39.8) |
-| over plain p95 | 0.0 | 355.2 (334.5–462.1) | 346.9 (338.4–354.4) | 18.8 (16.3–31.5) | -31.6 (-37.4–-30.3) |
-| start→model p50 | 36.8 (32.9–38.4) | 89.6 (82.9–103.4) | 188.2 (179.5–201.0) | 1,019.2 (832.4–1,077.6) | 729.5 (721.3–809.8) |
-| run total p50 ms | 653 (637–719) | 3,741 (3,701–4,135) | 4,039 (3,930–4,133) | 1,639 (1,625–1,784) | 1,161 (1,072–1,242) |
-| last reply→result p50 | 11.5 (9.4–13.6) | 1,073.2 (957.3–1,203.7) | 180.0 (173.9–182.4) | 147.7 (141.8–156.0) | 129.0 (102.9–135.4) |
-| runs/s | 73.22 (66.34–75.50) | 13.27 (12.02–13.41) | 12.26 (12.00–12.63) | 17.72 (15.96–17.82) | 26.49 (23.89–27.41) |
+| step p50 ms | 64.9 (64.3–65.2) | 264.8 (254.2–271.8) | 402.5 (396.1–460.3) | 47.6 (44.1–50.6) | 130.2 (121.4–131.0) |
+| step p95 ms | 71.6 (71.3–74.4) | 423.7 (415.4–438.0) | 440.4 (439.0–501.8) | 81.6 (71.1–91.2) | 160.1 (148.4–161.4) |
+| over plain p95 | 0.0 | 352.1 (344.0–363.6) | 368.8 (367.7–427.4) | 7.3 (-0.5–19.9) | 85.7 (76.7–90.0) |
+| start→model p50 | 35.4 (33.7–36.3) | 97.1 (96.4–97.2) | 210.2 (187.0–229.1) | 1,142.4 (1,075.1–1,187.4) | 327.5 (312.7–343.1) |
+| run total p50 ms | 689 (689–693) | 4,074 (4,019–4,310) | 4,445 (4,263–5,013) | 1,708 (1,553–1,721) | 1,629 (1,568–1,698) |
+| last reply→result p50 | 11.6 (11.2–12.5) | 1,261.0 (1,135.5–1,367.1) | 194.4 (181.3–201.8) | 9.8 (9.4–11.0) | 28.0 (27.2–31.5) |
+| runs/s | 69.69 (69.40–70.08) | 12.18 (11.51–12.35) | 11.15 (9.89–11.64) | 18.09 (17.80–19.34) | 27.61 (26.48–28.39) |
 | DB rows/run | 0 | 89 | 89 | 138 | 88 |
-| DB data B/run | 0 | 76,357 (76,328–76,379) | 76,361 (76,339–76,407) | 47,536 (47,522–47,614) | 39,186 (39,185–39,217) |
-| DB disk B/run | 0 | 105,185 (105,021–105,185) | 105,021 (104,530–105,185) | 89,620 (88,965–89,784) | 108,626 (107,971–109,937) |
-| sent to model B/run | 37,521 | 38,456 | 38,456 | 39,761 | 39,761 |
+| DB data B/run | 0 | 76,336 (76,335–76,337) | 76,364 (76,354–76,367) | 47,602 (47,542–47,606) | 39,061 (39,057–39,075) |
+| DB disk B/run | 0 | 105,349 (104,858–105,513) | 105,021 (103,547–105,185) | 88,474 (88,146–89,129) | 102,072 (101,417–102,728) |
+| sent to model B/run | 37,521 | 38,456 | 38,456 | 39,915 | 39,915 |
 | cache write B/run | 4,985 | 5,155 | 5,155 | 5,025 | 5,025 |
 | uncached B/run | 0 | 0 | 0 | 0 | 0 |
-
-### Sinuelo with `SINUELO_WORKER_CONCURRENCY=100` (not the default)
-
-Same build as above, its own session. With an instant model, more slots do not raise Sinuelo's throughput (compare with the plain loop and LangGraph of this table, not of the one above). The setting matters when runs wait on the model, as the next section shows.
-
-#### concurrency
-
-| | plain | langgraph-async | langgraph-sync | sinuelo-sdk | sinuelo-http |
-|---|---:|---:|---:|---:|---:|
-| step p50 ms | 65.1 (62.6–71.8) | 289.2 (260.2–293.2) | 381.0 (367.1–435.9) | 51.7 (44.3–57.0) | 119.5 (111.7–125.5) |
-| step p95 ms | 72.8 (72.1–89.1) | 462.9 (461.3–562.9) | 431.0 (413.1–611.9) | 94.3 (76.7–111.0) | 170.5 (138.5–234.0) |
-| over plain p95 | 0.0 | 389.2 (373.8–490.1) | 341.9 (341.0–539.2) | 21.5 (4.6–21.8) | 81.4 (66.3–161.2) |
-| start→model p50 | 38.7 (35.2–41.4) | 113.2 (93.0–114.9) | 210.7 (188.2–216.3) | 929.8 (917.8–1,036.5) | 340.0 (322.5–368.2) |
-| run total p50 ms | 710 (682–774) | 4,568 (3,969–4,644) | 4,170 (4,060–4,936) | 1,793 (1,555–1,825) | 1,809 (1,709–1,873) |
-| last reply→result p50 | 10.9 (9.7–13.2) | 1,315.8 (1,110.9–1,472.7) | 187.7 (176.3–191.9) | 134.8 (131.6–141.8) | 164.2 (152.9–250.7) |
-| runs/s | 67.67 (62.43–70.76) | 10.88 (10.70–12.52) | 11.90 (10.06–12.22) | 17.38 (16.01–17.95) | 24.67 (21.95–25.92) |
-| DB rows/run | 0 | 89 | 89 | 138 | 88 |
-| DB data B/run | 0 | 76,361 (76,354–76,398) | 76,361 (76,360–76,371) | 47,561 (47,496–47,634) | 39,166 (39,160–39,222) |
-| DB disk B/run | 0 | 105,185 (104,530–105,677) | 104,858 (104,202–105,021) | 89,129 (88,801–89,293) | 103,875 (103,711–104,202) |
-| sent to model B/run | 37,521 | 38,456 | 38,456 | 39,761 | 39,761 |
-| cache write B/run | 4,985 | 5,155 | 5,155 | 5,025 | 5,025 |
-| uncached B/run | 0 | 0 | 0 | 0 | 0 |
-
-### 50 runs at once with a 1 s model
-
-The current build, in its own session, with the plain loop and `langgraph-sync` left out. A run holds its slot while it waits for the model, so the default of 10 runs per worker is the limit here, not the machine. More slots, or more workers, remove most of the difference.
-
-#### 10 runs per worker (the default)
-
-| | langgraph-async | sinuelo-sdk | sinuelo-http |
-|---|---:|---:|---:|
-| step p50 ms | 10.8 (9.9–13.1) | 93.5 (92.9–96.7) | 9.8 (9.4–10.0) |
-| step p95 ms | 36.5 (36.1–45.4) | 524.1 (445.5–530.4) | 13.1 (12.7–14.4) |
-| start→model p50 | 131.4 (118.4–144.3) | 24,235.2 (23,636.9–24,480.6) | 22,175.7 (22,145.8–22,444.2) |
-| run total p50 ms | 11,309 (11,269–11,317) | 37,212 (36,793–37,281) | 33,819 (33,778–33,891) |
-| last reply→result p50 | 4.9 (4.7–6.0) | 494.7 (486.5–548.3) | 509.6 (496.6–651.6) |
-| runs/s | 4.13 (4.11–4.17) | 0.81 | 0.86 |
-
-#### 100 runs per worker
-
-| | langgraph-async | sinuelo-sdk | sinuelo-http |
-|---|---:|---:|---:|
-| step p50 ms | 11.2 (10.3–11.4) | 21.1 (21.1–21.5) | 10.1 (10.0–10.2) |
-| step p95 ms | 32.5 (30.3–49.2) | 30.4 (27.8–33.4) | 14.2 (13.7–14.4) |
-| start→model p50 | 114.3 (111.7–115.0) | 141.6 (136.8–186.3) | 171.2 (149.7–206.6) |
-| run total p50 ms | 11,280 (11,221–11,320) | 11,738 (11,670–11,788) | 11,722 (11,721–11,792) |
-| last reply→result p50 | 5.3 (5.3–5.8) | 472.9 (470.7–519.7) | 515.8 (509.3–523.3) |
-| runs/s | 4.15 (4.10–4.17) | 3.88 (3.87–3.93) | 3.92 (3.87–3.92) |
-
-### Before PR #13: with a 1 s model
-
-Taken before `wait()` was changed to check from 50 ms on: it then slept 1 s between checks, which adds up to 1 s to Sinuelo's run totals here. Step times, database and request sizes do not depend on it. Fixed model waits are most of these runs, so they were not repeated.
 
 #### steps-delay
 
 | | plain | langgraph-async | langgraph-sync | sinuelo-sdk | sinuelo-http |
 |---|---:|---:|---:|---:|---:|
-| step p50 ms | 2.5 (2.3–2.7) | 6.5 (6.3–7.9) | 8.6 (8.3–9.3) | 15.0 (14.4–15.9) | 9.8 (7.7–12.2) |
-| step p95 ms | 2.7 (2.5–3.7) | 8.0 (7.9–11.0) | 11.0 (10.1–11.6) | 20.5 (19.2–21.6) | 11.9 (10.9–13.9) |
-| over plain p95 | 0.0 | 5.5 (5.2–7.4) | 8.2 (6.4–9.1) | 17.7 (15.6–19.1) | 9.2 (7.2–11.4) |
-| start→model p50 | 1.0 (0.8–1.1) | 4.0 (3.8–4.5) | 5.5 (5.1–5.7) | 11.1 (10.0–11.9) | 12.5 (11.5–14.8) |
-| run total p50 ms | 11,132 (10,689–11,274) | 11,193 (10,739–11,320) | 11,198 (10,771–11,343) | 12,051 (11,046–12,052) | 12,054 (11,051–12,059) |
-| last reply→result p50 | 1.2 (0.9–1.2) | 4.5 (4.4–4.8) | 4.9 (4.3–5.0) | 632.6 (213.3–785.4) | 696.8 (254.4–861.0) |
-| runs/s | 0.09 | 0.09 | 0.09 | 0.08 (0.08–0.09) | 0.08 (0.08–0.09) |
+| step p50 ms | 2.9 (2.9–3.1) | 8.9 (8.6–9.1) | 12.0 (11.4–12.5) | 25.1 (23.4–25.5) | 13.0 (12.5–13.9) |
+| step p95 ms | 3.9 (3.8–4.2) | 9.9 (9.9–10.1) | 13.3 (12.5–14.2) | 34.1 (27.4–35.5) | 16.3 (15.3–18.7) |
+| over plain p95 | 0.0 | 6.1 (5.7–6.2) | 9.5 (8.3–10.3) | 30.2 (23.3–31.7) | 12.4 (11.5–14.5) |
+| start→model p50 | 1.2 (1.2–1.3) | 5.2 (4.6–6.3) | 9.1 (8.6–9.7) | 16.8 (16.6–18.1) | 20.4 (15.4–22.2) |
+| run total p50 ms | 11,137 (10,700–11,282) | 11,202 (10,768–11,348) | 11,238 (10,807–11,377) | 11,381 (10,945–11,507) | 11,255 (10,821–11,421) |
+| last reply→result p50 | 1.2 (1.2–1.4) | 6.3 (5.8–6.3) | 6.1 (5.8–6.5) | 7.4 (7.2–8.0) | 7.3 (7.1–9.5) |
+| runs/s | 0.09 | 0.09 | 0.09 | 0.09 | 0.09 |
+| DB rows/run | 0 | 89 | 89 | 138 | 88 |
+| DB data B/run | 0 | 76,428 (76,384–76,440) | 76,395 (76,348–76,400) | 47,920 | 39,740 |
+| DB disk B/run | 0 | 225,280 (221,184–225,280) | 221,184 (217,088–233,472) | 303,104 (290,816–307,200) | 327,680 (323,584–331,776) |
+| sent to model B/run | 37,554 | 38,489 | 38,489 | 39,948 | 39,948 |
+| cache write B/run | 5,346 | 5,516 | 5,516 | 5,386 | 5,386 |
+| uncached B/run | 0 | 0 | 0 | 0 | 0 |
 
-### Before PR #13: one run of 1000 steps
+#### concurrency-delay
 
-**One run per setup**, not a median over rounds; `langgraph-sync` was not included. Sinuelo's totals can include up to 1 s of `wait()` polling.
+| | plain | langgraph-async | langgraph-sync | sinuelo-sdk | sinuelo-http |
+|---|---:|---:|---:|---:|---:|
+| step p50 ms | 2.6 (2.4–2.7) | 11.5 (11.2–13.7) | 14.0 (14.0–16.6) | 19.2 (18.8–22.5) | 10.5 (9.8–11.5) |
+| step p95 ms | 4.7 (4.2–4.8) | 43.2 (37.5–63.0) | 45.3 (30.9–57.2) | 26.0 (25.9–30.3) | 14.5 (14.3–16.2) |
+| over plain p95 | 0.0 | 38.5 (33.2–58.2) | 41.0 (26.2–52.3) | 21.7 (21.2–25.4) | 10.1 (9.8–11.3) |
+| start→model p50 | 23.0 (20.0–26.0) | 110.0 (108.2–121.3) | 187.7 (180.7–194.4) | 124.3 (120.7–154.5) | 134.3 (132.0–144.9) |
+| run total p50 ms | 11,021 (11,009–11,114) | 11,278 (11,222–11,327) | 11,378 (11,338–11,460) | 11,329 (11,322–11,407) | 11,232 (11,227–11,308) |
+| last reply→result p50 | 1.2 (1.1–1.3) | 5.9 (5.7–6.8) | 5.1 (5.1–6.1) | 5.7 (5.0–6.1) | 5.5 (5.5–6.6) |
+| runs/s | 4.22 (4.17–4.23) | 4.12 (4.11–4.18) | 4.11 (4.07–4.13) | 4.11 (4.07–4.13) | 4.13 (4.13–4.15) |
+| DB rows/run | 0 | 89 | 89 | 138 | 88 |
+| DB data B/run | 0 | 76,420 (76,409–76,458) | 76,394 (76,393–76,420) | 47,920 | 39,740 |
+| DB disk B/run | 0 | 105,349 (105,185–105,513) | 105,349 (104,694–105,349) | 87,491 (85,033–90,604) | 100,925 (90,276–107,315) |
+| sent to model B/run | 37,554 | 38,489 | 38,489 | 39,948 | 39,948 |
+| cache write B/run | 4,988 | 5,158 | 5,158 | 5,028 | 5,028 |
+| uncached B/run | 0 | 0 | 0 | 0 | 0 |
+
+### One run of 1000 steps
+
+**One run per setup**, not a median over rounds.
 
 #### long
 
-| | plain | langgraph-async | sinuelo-sdk | sinuelo-http |
-|---|---:|---:|---:|---:|
-| step p50 ms | 17.2 | 50.5 | 81.4 | 15.4 |
-| step p95 ms | 40.6 | 92.4 | 136.9 | 24.2 |
-| run total p50 ms | 22,539 | 77,666 | 84,322 | 19,084 |
-| last reply→result p50 | 4.9 | 20,937.4 | 60.1 | 296.2 |
-| DB rows/run | 0 | 8,009 | 13,008 | 8,008 |
-| DB data B/run | 0 | 114,514,175 | 4,499,325 | 3,662,583 |
-| DB disk B/run | 0 | 121,372,672 | 7,561,216 | 12,140,544 |
-| steps 6–25 p50 ms | 2.0 | 10.0 | 19.9 | 8.4 |
-| last 20 steps p50 ms | 43.3 | 85.3 | 126.9 | 25.0 |
+| | plain | langgraph-async | langgraph-sync | sinuelo-sdk | sinuelo-http |
+|---|---:|---:|---:|---:|---:|
+| step p50 ms | 13.8 | 41.6 | 59.3 | 72.0 | 15.6 |
+| step p95 ms | 25.0 | 79.0 | 101.8 | 122.5 | 24.2 |
+| over plain p95 | 0.0 | 54.0 | 76.8 | 97.4 | -0.8 |
+| start→model p50 | 1.4 | 6.2 | 8.1 | 20.1 | 19.8 |
+| run total p50 ms | 16,302 | 66,104 | 61,822 | 80,237 | 18,877 |
+| last reply→result p50 | 2.7 | 17,280.1 | 31.2 | 7.2 | 7.8 |
+| runs/s | 0.06 | 0.02 | 0.02 | 0.01 | 0.05 |
+| DB rows/run | 0 | 8,009 | 8,009 | 13,008 | 8,008 |
+| DB data B/run | 0 | 114,441,709 | 114,485,293 | 4,499,577 | 3,662,443 |
+| DB disk B/run | 0 | 121,389,056 | 121,315,328 | 7,569,408 | 11,059,200 |
+| sent to model B/run | 249,792,943 | 258,301,443 | 258,301,443 | 264,383,482 | 264,383,482 |
+| cache write B/run | 496,398 | 513,398 | 513,398 | 500,398 | 500,398 |
+| uncached B/run | 0 | 0 | 0 | 0 | 0 |
+| steps 6–25 p50 ms | 1.8 | 9.4 | 10.0 | 24.7 | 10.9 |
+| last 20 steps p50 ms | 26.4 | 74.0 | 104.3 | 121.7 | 22.8 |
 
 ## Guarantees after a crash
 
@@ -259,25 +256,25 @@ Read with these notes:
 The times above do not buy the same things.
 
 - **Sinuelo** does, on top of persisting the run: an HTTP API with tenants and keys; a queue with leases, fencing tokens and heartbeats, so another worker takes over a dead one's run without being asked; retries of model and tool calls; a record that a call's outcome is unknown, with a person to reconcile it, instead of repeating a non-idempotent call; approvals; tools in other processes and languages; Prometheus metrics, traces and a web UI. That is also why a run costs two more processes and an HTTP hop to start.
-- **LangGraph** runs inside the application, with no server to operate. It keeps a checkpoint per superstep, which allows resuming from, inspecting or forking an earlier point of a thread, and it has graphs, interrupts and token streaming, which this comparison does not exercise. Sinuelo had no token streaming when this was measured.
+- **LangGraph** runs inside the application, with no server to operate. It keeps a checkpoint per superstep, which allows resuming from, inspecting or forking an earlier point of a thread, and it has graphs, interrupts and token streaming, which this comparison does not exercise. Sinuelo has token streaming too.
 - **The plain loop** does none of this and is the fastest.
 
 ## Against the roadmap's budget
 
 | Target | Result | |
 |---|---|---|
-| Overhead per step at low load, p95 ≤ 50 ms | 7.2 ms (HTTP tools), 17.7 ms (Python worker) over the plain loop | **met** |
-| Step 1000 against step 10, p50 ≤ 1.5× | HTTP tools: 8.4 → 25 ms (3×). These times include building and sending a request that grows with the run, which takes the plain loop from 2 to 43 ms. The runtime alone met the target at the median in [`benchmark.md`](benchmark.md#long-runs). Python worker: 20 → 127 ms (6.4×) | **not met for worker tools; not settled here for HTTP tools** (one run) |
-| Time to first token added, p95 ≤ 100 ms | no token streaming when this was measured. Added since; not compared here (see [`decisions.md`](decisions.md#token-streaming)) | **not measured here** |
-| N parallel tool calls: the slowest plus the overhead | 5 × 500 ms take 516 ms (HTTP), 538 ms (worker) | **met** up to `max_parallel_tools` (10) |
+| Overhead per step at low load, p95 ≤ 50 ms | 10.7 ms (HTTP tools), 23.5 ms (Python worker) over the plain loop | **met** |
+| Step 1000 against step 10, p50 ≤ 1.5× | HTTP tools: 10.9 → 22.8 ms (2.1×). These times include building and sending a request that grows with the run, which takes the plain loop from 1.8 to 26 ms. The runtime alone met the target at the median in [`benchmark.md`](benchmark.md#long-runs). Python worker: 25 → 122 ms (4.9×) | **not met for worker tools; not settled here for HTTP tools** (one run) |
+| Time to first token added, p95 ≤ 100 ms | not compared here. Measured alone: met one run at a time, not always with 20 or 50 at once ([`decisions.md`](decisions.md#token-streaming)) | **not measured here** |
+| N parallel tool calls: the slowest plus the overhead | 5 × 500 ms take 521 ms (HTTP), 547 ms (worker) | **met** up to `max_parallel_tools` (10) |
 | Input tokens at full price no more than a direct loop with caching | none outside a cache breakpoint; cache writes within 1% of the plain loop in the simulation | **met in simulation**; not checked with a provider, and string results cost a little more (above) |
 
 ## Limits
 
-- One machine with 4 CPUs, shared with other work for part of the earlier sessions. The load average before each cell is in the raw files. The container restarted between the earlier sessions and the last one, after which it reports a different CPU clock (2.10 GHz, 2.30 before) and a repeat of one scenario differed by 20–40%. That is why tables are not mixed.
+- One machine with 4 CPUs. Its speed differs between sessions: the same LangGraph scenario was up to 25% slower in this session than in the first. That is why numbers from different sessions are compared only next to LangGraph's. The load average before each cell is in the raw files.
 - One Python client process drives each setup. LangGraph and the plain loop execute the agent in that process, so at 50 runs at once they share one CPU core; Sinuelo's worker is a separate Go process. A deployment with several application processes would change the concurrency figures for all.
 - Postgres is local, with default settings. A remote database adds a round trip to every write, and the setups make different numbers of them; not measured.
-- The fake model streams nothing, returns tiny usage numbers and never fails. Rate limits and retries are not measured.
+- The fake model answers with the whole reply at once, also when Sinuelo asks it to stream. Reading a real stream costs the worker about 65 µs of CPU per piece of text ([`decisions.md`](decisions.md#token-streaming)), which is not in these numbers. It returns tiny usage numbers and never fails. Rate limits and retries are not measured.
 - Request bytes and the cache simulation stand in for tokens and billing; neither was checked against a real provider.
 - Database size: *data* is the sum of the stored column values of live rows; *disk* includes indexes, TOAST and dead rows, and at a few runs is coarse (pages of 8 KB).
 
@@ -287,13 +284,10 @@ Needs Go, Python 3.11+ and a Postgres whose user may create databases. See [`ben
 
 ```sh
 ./bench/compare/run.sh --quick                                          # about a minute
-./bench/compare/run.sh --scenarios steps,long,fanout,concurrency --long-steps 100   # current-build table
-./bench/compare/run.sh --scenarios steps-delay,concurrency-delay        # 1 s model
-SINUELO_WORKER_CONCURRENCY=100 ./bench/compare/run.sh --scenarios concurrency-delay
-./bench/compare/run.sh --scenarios long --long-steps 1000 --rounds 1    # 1000 steps
-SINUELO_WORKER_CONCURRENCY=100 ./bench/compare/run.sh --scenarios concurrency
+./bench/compare/run.sh --long-steps 100                                 # every scenario, about 15 minutes
+./bench/compare/run.sh --scenarios long --long-steps 1000 --rounds 1    # 1000 steps, about 5 minutes
 ./bench/compare/run.sh crash
-python3 bench/compare/compare.py --report bench/compare/results/full-after-13.json  # needs the virtualenv
+python3 bench/compare/compare.py --report bench/compare/results/full-after-21.json  # needs the virtualenv
 ```
 
-Raw results are in [`bench/compare/results`](../bench/compare/results): `full-after-13.json`, `concurrency-100.json`, `slow-model-10.json`, `slow-model-100.json`, `full-before-13.json` (all scenarios, 200-step `long`), `long-1000.json` and `crash.json`, each with its commit and machine.
+Raw results are in [`bench/compare/results`](../bench/compare/results), each with its commit and machine: `full-after-21.json` and `long-1000-after-21.json` are the tables above, and `crash.json` the crash checks. The others are the first comparison: `full-after-13.json` (default settings), `slow-model-10.json` and `slow-model-100.json` (1 s model with 10 and 100 runs per worker), `concurrency-100.json`, `full-before-13.json` and `long-1000.json`.

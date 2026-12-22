@@ -1,0 +1,6518 @@
+{
+ "environment": {
+  "date": "2026-12-22 14:22 UTC",
+  "os": "Linux-6.18.44-fc-v4990-x86_64-with-glibc2.39",
+  "cpus": 4,
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+  "python": "3.13.18",
+  "go": "go1.27.5",
+  "commit": "e9b8450",
+  "runtime_changed": false,
+  "postgres": {
+   "server_version": "16.16 (Ubuntu 16.16-0ubuntu0.24.04.1)",
+   "shared_buffers": "128MB",
+   "fsync": "on",
+   "synchronous_commit": "on",
+   "max_connections": "100"
+  },
+  "packages": {
+   "anthropic": "2.24.0",
+   "langgraph": "1.3.5",
+   "langgraph-checkpoint-postgres": "3.3.0",
+   "langchain-anthropic": "1.9.2",
+   "langchain-core": "1.9.6",
+   "psycopg": "3.3.10",
+   "psycopg-pool": "3.3.4",
+   "httpx": "0.29.0",
+   "pydantic": "2.14.4"
+  }
+ },
+ "arguments": {
+  "quick": "False",
+  "bin": "/home/user/sinuelo/.claude/worktrees/agent-a393044baa26dcd0f/bin/sinuelo",
+  "setups": "plain,langgraph-async,langgraph-sync,sinuelo-sdk,sinuelo-http",
+  "scenarios": "",
+  "rounds": "3",
+  "steps": "10",
+  "runs": "10",
+  "long_steps": "100",
+  "long_runs": "1",
+  "fanout_runs": "5",
+  "tool_ms": "500",
+  "agents": "50",
+  "delay_ms": "1000",
+  "delay_runs": "2",
+  "timeout": "600",
+  "out": "/home/user/sinuelo/.claude/worktrees/agent-a393044baa26dcd0f/bench/compare/results/full-after-21.json",
+  "report": "None",
+  "logs": "/home/user/sinuelo/.claude/worktrees/agent-a393044baa26dcd0f/bench/compare/results/logs"
+ },
+ "summary": [
+  {
+   "scenario": "steps",
+   "setup": "plain",
+   "rounds": 3,
+   "gap_p50_ms": {
+    "median": 1.4858335,
+    "min": 1.4473325,
+    "max": 1.546964
+   },
+   "gap_p95_ms": {
+    "median": 1.74413355,
+    "min": 1.6242523,
+    "max": 1.8076507499999999
+   },
+   "over_p50_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "over_p95_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "first_call_p50_ms": {
+    "median": 0.8180625,
+    "min": 0.794007,
+    "max": 0.859834
+   },
+   "first_call_p95_ms": {
+    "median": 0.9533108,
+    "min": 0.9469296500000001,
+    "max": 0.9738545000000001
+   },
+   "total_p50_ms": {
+    "median": 17.640224,
+    "min": 16.9620345,
+    "max": 18.146964
+   },
+   "tail_p50_ms": {
+    "median": 0.469384,
+    "min": 0.44140250000000003,
+    "max": 0.48737149999999996
+   },
+   "runs_per_s": {
+    "median": 56.31728659168249,
+    "min": 55.21364383911199,
+    "max": 58.24031127722465
+   },
+   "db_rows": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "db_data_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "db_disk_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "request_bytes": {
+    "median": 37521.0,
+    "min": 37521.0,
+    "max": 37521.0
+   },
+   "cache_read_bytes": {
+    "median": 30991.4,
+    "min": 30991.4,
+    "max": 30991.4
+   },
+   "cache_write_bytes": {
+    "median": 5044.6,
+    "min": 5044.6,
+    "max": 5044.6
+   },
+   "uncached_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   }
+  },
+  {
+   "scenario": "steps",
+   "setup": "langgraph-async",
+   "rounds": 3,
+   "gap_p50_ms": {
+    "median": 7.9677655000000005,
+    "min": 7.1186025,
+    "max": 8.208462
+   },
+   "gap_p95_ms": {
+    "median": 9.3538273,
+    "min": 8.8324637,
+    "max": 10.6222668
+   },
+   "over_p50_ms": {
+    "median": 6.4208015000000005,
+    "min": 5.632769,
+    "max": 6.761129500000001
+   },
+   "over_p95_ms": {
+    "median": 7.609693750000001,
+    "min": 7.02481295,
+    "max": 8.9980145
+   },
+   "first_call_p50_ms": {
+    "median": 4.043991500000001,
+    "min": 3.6986280000000002,
+    "max": 4.544413
+   },
+   "first_call_p95_ms": {
+    "median": 5.7771376000000005,
+    "min": 5.032692150000001,
+    "max": 7.249283400000002
+   },
+   "total_p50_ms": {
+    "median": 91.2727575,
+    "min": 83.6024795,
+    "max": 95.322587
+   },
+   "tail_p50_ms": {
+    "median": 5.7009925,
+    "min": 5.502833,
+    "max": 5.9589975
+   },
+   "runs_per_s": {
+    "median": 10.852464905866029,
+    "min": 10.353723555469248,
+    "max": 12.011684240923842
+   },
+   "db_rows": {
+    "median": 89.0,
+    "min": 89.0,
+    "max": 89.0
+   },
+   "db_data_bytes": {
+    "median": 76216.5,
+    "min": 76208.3,
+    "max": 76255.2
+   },
+   "db_disk_bytes": {
+    "median": 126156.8,
+    "min": 125337.6,
+    "max": 126156.8
+   },
+   "request_bytes": {
+    "median": 38456.0,
+    "min": 38456.0,
+    "max": 38456.0
+   },
+   "cache_read_bytes": {
+    "median": 31756.4,
+    "min": 31756.4,
+    "max": 31756.4
+   },
+   "cache_write_bytes": {
+    "median": 5214.6,
+    "min": 5214.6,
+    "max": 5214.6
+   },
+   "uncached_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   }
+  },
+  {
+   "scenario": "steps",
+   "setup": "langgraph-sync",
+   "rounds": 3,
+   "gap_p50_ms": {
+    "median": 9.112236,
+    "min": 8.9160575,
+    "max": 9.19868
+   },
+   "gap_p95_ms": {
+    "median": 10.494849349999999,
+    "min": 10.4298357,
+    "max": 10.805202999999999
+   },
+   "over_p50_ms": {
+    "median": 7.626402499999999,
+    "min": 7.369093500000001,
+    "max": 7.7513475
+   },
+   "over_p95_ms": {
+    "median": 8.870597049999999,
+    "min": 8.62218495,
+    "max": 9.061069449999998
+   },
+   "first_call_p50_ms": {
+    "median": 7.2129069999999995,
+    "min": 7.160344500000001,
+    "max": 7.425405
+   },
+   "first_call_p95_ms": {
+    "median": 10.018612550000002,
+    "min": 9.1539674,
+    "max": 11.139467
+   },
+   "total_p50_ms": {
+    "median": 105.65001799999999,
+    "min": 101.97282200000001,
+    "max": 106.1053285
+   },
+   "tail_p50_ms": {
+    "median": 4.2250305,
+    "min": 3.922752,
+    "max": 4.5475955
+   },
+   "runs_per_s": {
+    "median": 9.480731005355194,
+    "min": 9.427809053371549,
+    "max": 9.754028089279437
+   },
+   "db_rows": {
+    "median": 89.0,
+    "min": 89.0,
+    "max": 89.0
+   },
+   "db_data_bytes": {
+    "median": 76201.7,
+    "min": 76198.8,
+    "max": 76252.5
+   },
+   "db_disk_bytes": {
+    "median": 126156.8,
+    "min": 124518.4,
+    "max": 126156.8
+   },
+   "request_bytes": {
+    "median": 38456.0,
+    "min": 38456.0,
+    "max": 38456.0
+   },
+   "cache_read_bytes": {
+    "median": 31756.4,
+    "min": 31756.4,
+    "max": 31756.4
+   },
+   "cache_write_bytes": {
+    "median": 5214.6,
+    "min": 5214.6,
+    "max": 5214.6
+   },
+   "uncached_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   }
+  },
+  {
+   "scenario": "steps",
+   "setup": "sinuelo-sdk",
+   "rounds": 3,
+   "gap_p50_ms": {
+    "median": 19.9376815,
+    "min": 18.42949,
+    "max": 22.576155999999997
+   },
+   "gap_p95_ms": {
+    "median": 25.12282425,
+    "min": 22.379178149999998,
+    "max": 30.9398764
+   },
+   "over_p50_ms": {
+    "median": 18.490349000000002,
+    "min": 16.882526000000002,
+    "max": 21.0903225
+   },
+   "over_p95_ms": {
+    "median": 23.498571950000002,
+    "min": 20.635044599999997,
+    "max": 29.13222565
+   },
+   "first_call_p50_ms": {
+    "median": 12.321218,
+    "min": 11.041722,
+    "max": 14.0367055
+   },
+   "first_call_p95_ms": {
+    "median": 20.673338650000005,
+    "min": 15.163816500000001,
+    "max": 22.799654550000003
+   },
+   "total_p50_ms": {
+    "median": 219.26913050000002,
+    "min": 204.232502,
+    "max": 256.504304
+   },
+   "tail_p50_ms": {
+    "median": 5.469426,
+    "min": 5.1349675,
+    "max": 6.216023
+   },
+   "runs_per_s": {
+    "median": 4.507198268094282,
+    "min": 3.9168543384337533,
+    "max": 4.8484138112887445
+   },
+   "db_rows": {
+    "median": 138.0,
+    "min": 138.0,
+    "max": 138.0
+   },
+   "db_data_bytes": {
+    "median": 47411.8,
+    "min": 47311.0,
+    "max": 47602.2
+   },
+   "db_disk_bytes": {
+    "median": 118784.0,
+    "min": 117964.8,
+    "max": 118784.0
+   },
+   "request_bytes": {
+    "median": 39915.0,
+    "min": 39915.0,
+    "max": 39915.0
+   },
+   "cache_read_bytes": {
+    "median": 31171.4,
+    "min": 31171.4,
+    "max": 31171.4
+   },
+   "cache_write_bytes": {
+    "median": 5084.6,
+    "min": 5084.6,
+    "max": 5084.6
+   },
+   "uncached_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   }
+  },
+  {
+   "scenario": "steps",
+   "setup": "sinuelo-http",
+   "rounds": 3,
+   "gap_p50_ms": {
+    "median": 8.742676,
+    "min": 8.207918,
+    "max": 12.1026265
+   },
+   "gap_p95_ms": {
+    "median": 12.34713305,
+    "min": 11.81748065,
+    "max": 16.902032749999996
+   },
+   "over_p50_ms": {
+    "median": 7.195711999999999,
+    "min": 6.7605854999999995,
+    "max": 10.616793
+   },
+   "over_p95_ms": {
+    "median": 10.72288075,
+    "min": 10.0733471,
+    "max": 15.094381999999996
+   },
+   "first_call_p50_ms": {
+    "median": 14.606038999999999,
+    "min": 12.2893935,
+    "max": 15.787368500000001
+   },
+   "first_call_p95_ms": {
+    "median": 20.671339300000007,
+    "min": 18.690811050000004,
+    "max": 21.836144300000004
+   },
+   "total_p50_ms": {
+    "median": 113.492853,
+    "min": 100.822282,
+    "max": 150.4313525
+   },
+   "tail_p50_ms": {
+    "median": 5.604183,
+    "min": 4.595054,
+    "max": 6.878444
+   },
+   "runs_per_s": {
+    "median": 8.850643629248479,
+    "min": 6.753291629132744,
+    "max": 9.548917164681926
+   },
+   "db_rows": {
+    "median": 88.0,
+    "min": 88.0,
+    "max": 88.0
+   },
+   "db_data_bytes": {
+    "median": 38929.4,
+    "min": 38926.6,
+    "max": 39285.0
+   },
+   "db_disk_bytes": {
+    "median": 189235.2,
+    "min": 189235.2,
+    "max": 190873.6
+   },
+   "request_bytes": {
+    "median": 39915.0,
+    "min": 39915.0,
+    "max": 39915.0
+   },
+   "cache_read_bytes": {
+    "median": 31171.4,
+    "min": 31171.4,
+    "max": 31171.4
+   },
+   "cache_write_bytes": {
+    "median": 5084.6,
+    "min": 5084.6,
+    "max": 5084.6
+   },
+   "uncached_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   }
+  },
+  {
+   "scenario": "long",
+   "setup": "langgraph-async",
+   "rounds": 3,
+   "gap_p50_ms": {
+    "median": 11.169643,
+    "min": 10.945935,
+    "max": 11.385198500000001
+   },
+   "gap_p95_ms": {
+    "median": 16.45147125,
+    "min": 16.3648128,
+    "max": 16.50091595
+   },
+   "over_p50_ms": {
+    "median": 8.3287785,
+    "min": 7.990944000000001,
+    "max": 8.6854945
+   },
+   "over_p95_ms": {
+    "median": 12.35796765,
+    "min": 11.95059165,
+    "max": 12.679739349999998
+   },
+   "first_call_p50_ms": {
+    "median": 5.944342,
+    "min": 5.270994,
+    "max": 6.444591
+   },
+   "first_call_p95_ms": {
+    "median": 5.944342,
+    "min": 5.270994,
+    "max": 6.444591
+   },
+   "total_p50_ms": {
+    "median": 1285.117109,
+    "min": 1219.43127,
+    "max": 1285.822336
+   },
+   "tail_p50_ms": {
+    "median": 82.55693,
+    "min": 61.717493,
+    "max": 90.27582
+   },
+   "runs_per_s": {
+    "median": 0.7781392006975452,
+    "min": 0.7777124195173414,
+    "max": 0.8200544176630798
+   },
+   "db_rows": {
+    "median": 809.0,
+    "min": 809.0,
+    "max": 809.0
+   },
+   "db_data_bytes": {
+    "median": 1684020.0,
+    "min": 1682727.0,
+    "max": 1684493.0
+   },
+   "db_disk_bytes": {
+    "median": 2252800.0,
+    "min": 2244608.0,
+    "max": 2252800.0
+   },
+   "request_bytes": {
+    "median": 2673892.0,
+    "min": 2673892.0,
+    "max": 2673892.0
+   },
+   "cache_read_bytes": {
+    "median": 2599470.0,
+    "min": 2599470.0,
+    "max": 2599470.0
+   },
+   "cache_write_bytes": {
+    "median": 51697.0,
+    "min": 51697.0,
+    "max": 51697.0
+   },
+   "uncached_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "early_gap_p50_ms": {
+    "median": 8.437296,
+    "min": 7.9327075,
+    "max": 8.9477765
+   },
+   "late_gap_p50_ms": {
+    "median": 14.821826,
+    "min": 14.354579000000001,
+    "max": 15.305239499999999
+   }
+  },
+  {
+   "scenario": "long",
+   "setup": "langgraph-sync",
+   "rounds": 3,
+   "gap_p50_ms": {
+    "median": 13.2863215,
+    "min": 12.2330005,
+    "max": 13.7661725
+   },
+   "gap_p95_ms": {
+    "median": 17.64331465,
+    "min": 16.846228399999998,
+    "max": 17.794458849999998
+   },
+   "over_p50_ms": {
+    "median": 10.5866175,
+    "min": 9.2780095,
+    "max": 10.925308
+   },
+   "over_p95_ms": {
+    "median": 13.54981105,
+    "min": 12.295904099999998,
+    "max": 14.109385399999997
+   },
+   "first_call_p50_ms": {
+    "median": 9.622398,
+    "min": 8.646208,
+    "max": 10.204591
+   },
+   "first_call_p95_ms": {
+    "median": 9.622398,
+    "min": 8.646208,
+    "max": 10.204591
+   },
+   "total_p50_ms": {
+    "median": 1387.398565,
+    "min": 1301.637052,
+    "max": 1413.523861
+   },
+   "tail_p50_ms": {
+    "median": 5.742276,
+    "min": 5.384511,
+    "max": 5.76994
+   },
+   "runs_per_s": {
+    "median": 0.7207734138026876,
+    "min": 0.7074518001362553,
+    "max": 0.7682633176917277
+   },
+   "db_rows": {
+    "median": 809.0,
+    "min": 809.0,
+    "max": 809.0
+   },
+   "db_data_bytes": {
+    "median": 1683801.0,
+    "min": 1683178.0,
+    "max": 1686087.0
+   },
+   "db_disk_bytes": {
+    "median": 2244608.0,
+    "min": 2244608.0,
+    "max": 2269184.0
+   },
+   "request_bytes": {
+    "median": 2673892.0,
+    "min": 2673892.0,
+    "max": 2673892.0
+   },
+   "cache_read_bytes": {
+    "median": 2599470.0,
+    "min": 2599470.0,
+    "max": 2599470.0
+   },
+   "cache_write_bytes": {
+    "median": 51697.0,
+    "min": 51697.0,
+    "max": 51697.0
+   },
+   "uncached_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "early_gap_p50_ms": {
+    "median": 9.7409205,
+    "min": 9.393838500000001,
+    "max": 10.452681
+   },
+   "late_gap_p50_ms": {
+    "median": 16.1033045,
+    "min": 16.046882,
+    "max": 16.974487
+   }
+  },
+  {
+   "scenario": "long",
+   "setup": "sinuelo-sdk",
+   "rounds": 3,
+   "gap_p50_ms": {
+    "median": 27.343384999999998,
+    "min": 22.3410455,
+    "max": 27.401689
+   },
+   "gap_p95_ms": {
+    "median": 33.421583,
+    "min": 27.92606995,
+    "max": 34.8396714
+   },
+   "over_p50_ms": {
+    "median": 24.446698,
+    "min": 19.6413415,
+    "max": 24.5025205
+   },
+   "over_p95_ms": {
+    "median": 29.3280794,
+    "min": 24.240996499999998,
+    "max": 30.2893471
+   },
+   "first_call_p50_ms": {
+    "median": 20.583335,
+    "min": 19.550105,
+    "max": 26.77444
+   },
+   "first_call_p95_ms": {
+    "median": 20.583335,
+    "min": 19.550105,
+    "max": 26.77444
+   },
+   "total_p50_ms": {
+    "median": 2813.858351,
+    "min": 2342.65917,
+    "max": 2842.69846
+   },
+   "tail_p50_ms": {
+    "median": 5.611736,
+    "min": 4.96237,
+    "max": 6.973046
+   },
+   "runs_per_s": {
+    "median": 0.35538391605413117,
+    "min": 0.3517784295700502,
+    "max": 0.4268653386740846
+   },
+   "db_rows": {
+    "median": 1308.0,
+    "min": 1308.0,
+    "max": 1308.0
+   },
+   "db_data_bytes": {
+    "median": 448244.0,
+    "min": 448188.0,
+    "max": 448468.0
+   },
+   "db_disk_bytes": {
+    "median": 1155072.0,
+    "min": 1146880.0,
+    "max": 1155072.0
+   },
+   "request_bytes": {
+    "median": 2742131.0,
+    "min": 2742131.0,
+    "max": 2742131.0
+   },
+   "cache_read_bytes": {
+    "median": 2535120.0,
+    "min": 2535120.0,
+    "max": 2535120.0
+   },
+   "cache_write_bytes": {
+    "median": 50397.0,
+    "min": 50397.0,
+    "max": 50397.0
+   },
+   "uncached_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "early_gap_p50_ms": {
+    "median": 24.899531000000003,
+    "min": 19.317474500000003,
+    "max": 26.1026105
+   },
+   "late_gap_p50_ms": {
+    "median": 30.8320645,
+    "min": 24.0657295,
+    "max": 32.87502
+   }
+  },
+  {
+   "scenario": "long",
+   "setup": "sinuelo-http",
+   "rounds": 3,
+   "gap_p50_ms": {
+    "median": 10.9424365,
+    "min": 10.43545,
+    "max": 11.1237895
+   },
+   "gap_p95_ms": {
+    "median": 14.170311949999999,
+    "min": 12.6419959,
+    "max": 14.362963399999998
+   },
+   "over_p50_ms": {
+    "median": 8.101571999999999,
+    "min": 7.735745999999999,
+    "max": 8.168798500000001
+   },
+   "over_p95_ms": {
+    "median": 9.619987649999999,
+    "min": 8.95692245,
+    "max": 10.269459799999998
+   },
+   "first_call_p50_ms": {
+    "median": 19.447429,
+    "min": 16.172824,
+    "max": 20.615815
+   },
+   "first_call_p95_ms": {
+    "median": 19.447429,
+    "min": 16.172824,
+    "max": 20.615815
+   },
+   "total_p50_ms": {
+    "median": 1178.858708,
+    "min": 1106.39458,
+    "max": 1189.07078
+   },
+   "tail_p50_ms": {
+    "median": 5.861539,
+    "min": 5.161424,
+    "max": 7.094625
+   },
+   "runs_per_s": {
+    "median": 0.8482780788009415,
+    "min": 0.8409928297119538,
+    "max": 0.9038366764233426
+   },
+   "db_rows": {
+    "median": 808.0,
+    "min": 808.0,
+    "max": 808.0
+   },
+   "db_data_bytes": {
+    "median": 364638.0,
+    "min": 364582.0,
+    "max": 364750.0
+   },
+   "db_disk_bytes": {
+    "median": 1867776.0,
+    "min": 1867776.0,
+    "max": 1867776.0
+   },
+   "request_bytes": {
+    "median": 2742131.0,
+    "min": 2742131.0,
+    "max": 2742131.0
+   },
+   "cache_read_bytes": {
+    "median": 2535120.0,
+    "min": 2535120.0,
+    "max": 2535120.0
+   },
+   "cache_write_bytes": {
+    "median": 50397.0,
+    "min": 50397.0,
+    "max": 50397.0
+   },
+   "uncached_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "early_gap_p50_ms": {
+    "median": 10.714566999999999,
+    "min": 9.9601875,
+    "max": 11.5207155
+   },
+   "late_gap_p50_ms": {
+    "median": 12.254772500000001,
+    "min": 10.151968,
+    "max": 12.26534
+   }
+  },
+  {
+   "scenario": "long",
+   "setup": "plain",
+   "rounds": 3,
+   "gap_p50_ms": {
+    "median": 2.8408645,
+    "min": 2.699704,
+    "max": 2.9549909999999997
+   },
+   "gap_p95_ms": {
+    "median": 4.0935036,
+    "min": 3.68507345,
+    "max": 4.5503243
+   },
+   "over_p50_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "over_p95_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "first_call_p50_ms": {
+    "median": 0.965401,
+    "min": 0.916482,
+    "max": 1.00483
+   },
+   "first_call_p95_ms": {
+    "median": 0.965401,
+    "min": 0.916482,
+    "max": 1.00483
+   },
+   "total_p50_ms": {
+    "median": 392.12845,
+    "min": 369.970467,
+    "max": 416.10418
+   },
+   "tail_p50_ms": {
+    "median": 0.851749,
+    "min": 0.647847,
+    "max": 0.85433
+   },
+   "runs_per_s": {
+    "median": 2.55018476726185,
+    "min": 2.403244302905104,
+    "max": 2.7029184467310468
+   },
+   "db_rows": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "db_data_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "db_disk_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "request_bytes": {
+    "median": 2588042.0,
+    "min": 2588042.0,
+    "max": 2588042.0
+   },
+   "cache_read_bytes": {
+    "median": 2515320.0,
+    "min": 2515320.0,
+    "max": 2515320.0
+   },
+   "cache_write_bytes": {
+    "median": 49997.0,
+    "min": 49997.0,
+    "max": 49997.0
+   },
+   "uncached_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "early_gap_p50_ms": {
+    "median": 1.8781885,
+    "min": 1.8218480000000001,
+    "max": 1.968297
+   },
+   "late_gap_p50_ms": {
+    "median": 3.7280435,
+    "min": 3.5362635,
+    "max": 3.7322305
+   }
+  },
+  {
+   "scenario": "fanout",
+   "setup": "langgraph-sync",
+   "rounds": 3,
+   "gap_p50_ms": {
+    "median": 514.337986,
+    "min": 512.040656,
+    "max": 514.926475
+   },
+   "gap_p95_ms": {
+    "median": 514.6204663999999,
+    "min": 512.3097834,
+    "max": 515.2188966
+   },
+   "over_p50_ms": {
+    "median": 10.630417000000023,
+    "min": 8.313878999999986,
+    "max": 10.999261999999987
+   },
+   "over_p95_ms": {
+    "median": 10.605541799999969,
+    "min": 8.49225180000002,
+    "max": 11.063314400000024
+   },
+   "first_call_p50_ms": {
+    "median": 7.786391,
+    "min": 6.033821,
+    "max": 9.048231
+   },
+   "first_call_p95_ms": {
+    "median": 9.4268396,
+    "min": 7.2645836,
+    "max": 10.4681564
+   },
+   "total_p50_ms": {
+    "median": 528.002607,
+    "min": 522.576385,
+    "max": 528.049938
+   },
+   "tail_p50_ms": {
+    "median": 4.836469,
+    "min": 3.857503,
+    "max": 4.951962
+   },
+   "runs_per_s": {
+    "median": 1.8946201287986941,
+    "min": 1.893553185835768,
+    "max": 1.9135840733493676
+   },
+   "db_rows": {
+    "median": 17.0,
+    "min": 17.0,
+    "max": 17.0
+   },
+   "db_data_bytes": {
+    "median": 13607.4,
+    "min": 13606.0,
+    "max": 13608.6
+   },
+   "db_disk_bytes": {
+    "median": 63897.6,
+    "min": 63897.6,
+    "max": 63897.6
+   },
+   "request_bytes": {
+    "median": 4169.0,
+    "min": 4169.0,
+    "max": 4169.0
+   },
+   "cache_read_bytes": {
+    "median": 1444.8,
+    "min": 1444.8,
+    "max": 1444.8
+   },
+   "cache_write_bytes": {
+    "median": 2656.2,
+    "min": 2656.2,
+    "max": 2656.2
+   },
+   "uncached_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   }
+  },
+  {
+   "scenario": "fanout",
+   "setup": "sinuelo-sdk",
+   "rounds": 3,
+   "gap_p50_ms": {
+    "median": 546.673155,
+    "min": 540.615617,
+    "max": 554.683006
+   },
+   "gap_p95_ms": {
+    "median": 559.0339302,
+    "min": 552.6812386,
+    "max": 564.5931686
+   },
+   "over_p50_ms": {
+    "median": 42.96558599999997,
+    "min": 36.888840000000016,
+    "max": 50.75579299999998
+   },
+   "over_p95_ms": {
+    "median": 55.019005600000014,
+    "min": 48.86370700000003,
+    "max": 60.43758640000004
+   },
+   "first_call_p50_ms": {
+    "median": 12.800613,
+    "min": 12.123768,
+    "max": 14.934049
+   },
+   "first_call_p95_ms": {
+    "median": 19.3347286,
+    "min": 19.2802898,
+    "max": 19.6892826
+   },
+   "total_p50_ms": {
+    "median": 567.448313,
+    "min": 558.557147,
+    "max": 575.231758
+   },
+   "tail_p50_ms": {
+    "median": 6.140544,
+    "min": 4.783458,
+    "max": 6.357763
+   },
+   "runs_per_s": {
+    "median": 1.7562671309830444,
+    "min": 1.7278295890940154,
+    "max": 1.7774076200805489
+   },
+   "db_rows": {
+    "median": 45.0,
+    "min": 45.0,
+    "max": 45.0
+   },
+   "db_data_bytes": {
+    "median": 16998.8,
+    "min": 16978.2,
+    "max": 17040.6
+   },
+   "db_disk_bytes": {
+    "median": 121241.6,
+    "min": 119603.2,
+    "max": 122880.0
+   },
+   "request_bytes": {
+    "median": 4344.0,
+    "min": 4344.0,
+    "max": 4344.0
+   },
+   "cache_read_bytes": {
+    "median": 1444.8,
+    "min": 1444.8,
+    "max": 1444.8
+   },
+   "cache_write_bytes": {
+    "median": 2591.2,
+    "min": 2591.2,
+    "max": 2591.2
+   },
+   "uncached_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   }
+  },
+  {
+   "scenario": "fanout",
+   "setup": "sinuelo-http",
+   "rounds": 3,
+   "gap_p50_ms": {
+    "median": 520.722895,
+    "min": 520.578219,
+    "max": 521.112121
+   },
+   "gap_p95_ms": {
+    "median": 525.5972506,
+    "min": 524.8674078,
+    "max": 527.0576568
+   },
+   "over_p50_ms": {
+    "median": 16.996117999999967,
+    "min": 16.870650000000012,
+    "max": 17.184908000000007
+   },
+   "over_p95_ms": {
+    "median": 21.441668400000083,
+    "min": 21.04987620000003,
+    "max": 23.042732200000046
+   },
+   "first_call_p50_ms": {
+    "median": 15.128218,
+    "min": 14.820062,
+    "max": 16.989641
+   },
+   "first_call_p95_ms": {
+    "median": 20.0537094,
+    "min": 19.9315578,
+    "max": 22.671096
+   },
+   "total_p50_ms": {
+    "median": 541.522089,
+    "min": 541.378166,
+    "max": 545.197378
+   },
+   "tail_p50_ms": {
+    "median": 5.253766,
+    "min": 5.132603,
+    "max": 6.823936
+   },
+   "runs_per_s": {
+    "median": 1.8365187830595808,
+    "min": 1.8360071772325977,
+    "max": 1.83967566818205
+   },
+   "db_rows": {
+    "median": 32.0,
+    "min": 32.0,
+    "max": 32.0
+   },
+   "db_data_bytes": {
+    "median": 14263.4,
+    "min": 14253.4,
+    "max": 14270.2
+   },
+   "db_disk_bytes": {
+    "median": 106496.0,
+    "min": 106496.0,
+    "max": 106496.0
+   },
+   "request_bytes": {
+    "median": 4344.0,
+    "min": 4344.0,
+    "max": 4344.0
+   },
+   "cache_read_bytes": {
+    "median": 1444.8,
+    "min": 1444.8,
+    "max": 1444.8
+   },
+   "cache_write_bytes": {
+    "median": 2591.2,
+    "min": 2591.2,
+    "max": 2591.2
+   },
+   "uncached_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   }
+  },
+  {
+   "scenario": "fanout",
+   "setup": "plain",
+   "rounds": 3,
+   "gap_p50_ms": {
+    "median": 503.726777,
+    "min": 503.707569,
+    "max": 503.927213
+   },
+   "gap_p95_ms": {
+    "median": 504.0149246,
+    "min": 503.8175316,
+    "max": 504.15558219999997
+   },
+   "over_p50_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "over_p95_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "first_call_p50_ms": {
+    "median": 1.225566,
+    "min": 1.190104,
+    "max": 1.339083
+   },
+   "first_call_p95_ms": {
+    "median": 1.3980312,
+    "min": 1.3923874,
+    "max": 1.5336658
+   },
+   "total_p50_ms": {
+    "median": 506.295947,
+    "min": 506.181122,
+    "max": 506.6376
+   },
+   "tail_p50_ms": {
+    "median": 1.094339,
+    "min": 1.080787,
+    "max": 1.173501
+   },
+   "runs_per_s": {
+    "median": 1.9744001737522698,
+    "min": 1.9734566294304872,
+    "max": 1.9752786333472216
+   },
+   "db_rows": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "db_data_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "db_disk_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "request_bytes": {
+    "median": 4084.0,
+    "min": 4084.0,
+    "max": 4084.0
+   },
+   "cache_read_bytes": {
+    "median": 1444.8,
+    "min": 1444.8,
+    "max": 1444.8
+   },
+   "cache_write_bytes": {
+    "median": 2571.2,
+    "min": 2571.2,
+    "max": 2571.2
+   },
+   "uncached_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   }
+  },
+  {
+   "scenario": "fanout",
+   "setup": "langgraph-async",
+   "rounds": 3,
+   "gap_p50_ms": {
+    "median": 511.122187,
+    "min": 510.984048,
+    "max": 512.551527
+   },
+   "gap_p95_ms": {
+    "median": 512.0330906,
+    "min": 511.56554520000003,
+    "max": 514.6920266
+   },
+   "over_p50_ms": {
+    "median": 7.414618000000019,
+    "min": 7.257270999999946,
+    "max": 8.62431399999997
+   },
+   "over_p95_ms": {
+    "median": 8.018166000000065,
+    "min": 7.748013600000036,
+    "max": 10.536444399999993
+   },
+   "first_call_p50_ms": {
+    "median": 4.874159,
+    "min": 4.624249,
+    "max": 5.131364
+   },
+   "first_call_p95_ms": {
+    "median": 5.876589,
+    "min": 5.4742825999999996,
+    "max": 7.9628882
+   },
+   "total_p50_ms": {
+    "median": 521.979987,
+    "min": 521.292221,
+    "max": 522.619191
+   },
+   "tail_p50_ms": {
+    "median": 5.124686,
+    "min": 4.945757,
+    "max": 5.453133
+   },
+   "runs_per_s": {
+    "median": 1.9158848189466255,
+    "min": 1.9082302459012666,
+    "max": 1.920158714604957
+   },
+   "db_rows": {
+    "median": 17.0,
+    "min": 17.0,
+    "max": 17.0
+   },
+   "db_data_bytes": {
+    "median": 13616.0,
+    "min": 13604.6,
+    "max": 13618.2
+   },
+   "db_disk_bytes": {
+    "median": 63897.6,
+    "min": 63897.6,
+    "max": 63897.6
+   },
+   "request_bytes": {
+    "median": 4169.0,
+    "min": 4169.0,
+    "max": 4169.0
+   },
+   "cache_read_bytes": {
+    "median": 1444.8,
+    "min": 1444.8,
+    "max": 1444.8
+   },
+   "cache_write_bytes": {
+    "median": 2656.2,
+    "min": 2656.2,
+    "max": 2656.2
+   },
+   "uncached_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   }
+  },
+  {
+   "scenario": "concurrency",
+   "setup": "sinuelo-sdk",
+   "rounds": 3,
+   "gap_p50_ms": {
+    "median": 47.5978925,
+    "min": 44.079753,
+    "max": 50.5785945
+   },
+   "gap_p95_ms": {
+    "median": 81.6430935,
+    "min": 71.1441075,
+    "max": 91.18614415000002
+   },
+   "over_p50_ms": {
+    "median": -16.666117999999997,
+    "min": -20.780545000000004,
+    "max": -14.603533500000005
+   },
+   "over_p95_ms": {
+    "median": 7.256230850000009,
+    "min": -0.4891712499999983,
+    "max": 19.86517310000002
+   },
+   "first_call_p50_ms": {
+    "median": 1142.4093305000001,
+    "min": 1075.0625845,
+    "max": 1187.440525
+   },
+   "first_call_p95_ms": {
+    "median": 2130.31937395,
+    "min": 2014.1281396,
+    "max": 2314.9631137499996
+   },
+   "total_p50_ms": {
+    "median": 1708.24,
+    "min": 1552.6217495,
+    "max": 1720.7140915
+   },
+   "tail_p50_ms": {
+    "median": 9.833908000000001,
+    "min": 9.3973455,
+    "max": 11.0369855
+   },
+   "runs_per_s": {
+    "median": 18.085014596527408,
+    "min": 17.79832713459188,
+    "max": 19.340603596193997
+   },
+   "db_rows": {
+    "median": 138.0,
+    "min": 138.0,
+    "max": 138.0
+   },
+   "db_data_bytes": {
+    "median": 47601.64,
+    "min": 47541.72,
+    "max": 47606.12
+   },
+   "db_disk_bytes": {
+    "median": 88473.6,
+    "min": 88145.92,
+    "max": 89128.96
+   },
+   "request_bytes": {
+    "median": 39915.0,
+    "min": 39915.0,
+    "max": 39915.0
+   },
+   "cache_read_bytes": {
+    "median": 31231.08,
+    "min": 31231.08,
+    "max": 31231.08
+   },
+   "cache_write_bytes": {
+    "median": 5024.92,
+    "min": 5024.92,
+    "max": 5024.92
+   },
+   "uncached_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   }
+  },
+  {
+   "scenario": "concurrency",
+   "setup": "sinuelo-http",
+   "rounds": 3,
+   "gap_p50_ms": {
+    "median": 130.24125650000002,
+    "min": 121.36610350000001,
+    "max": 131.0065695
+   },
+   "gap_p95_ms": {
+    "median": 160.0501294,
+    "min": 148.3801782,
+    "max": 161.3569076
+   },
+   "over_p50_ms": {
+    "median": 65.8244415,
+    "min": 56.50580550000001,
+    "max": 65.97724600000002
+   },
+   "over_p95_ms": {
+    "median": 85.66326675,
+    "min": 76.74689944999999,
+    "max": 90.03593655
+   },
+   "first_call_p50_ms": {
+    "median": 327.539905,
+    "min": 312.6829125,
+    "max": 343.085231
+   },
+   "first_call_p95_ms": {
+    "median": 807.0755507999999,
+    "min": 738.653425,
+    "max": 825.37002345
+   },
+   "total_p50_ms": {
+    "median": 1629.3288,
+    "min": 1568.2997504999998,
+    "max": 1698.022145
+   },
+   "tail_p50_ms": {
+    "median": 27.985028,
+    "min": 27.158485,
+    "max": 31.453521000000002
+   },
+   "runs_per_s": {
+    "median": 27.60573401240899,
+    "min": 26.47579448847392,
+    "max": 28.39182517879921
+   },
+   "db_rows": {
+    "median": 88.0,
+    "min": 88.0,
+    "max": 88.0
+   },
+   "db_data_bytes": {
+    "median": 39061.0,
+    "min": 39057.08,
+    "max": 39075.0
+   },
+   "db_disk_bytes": {
+    "median": 102072.32,
+    "min": 101416.96,
+    "max": 102727.68
+   },
+   "request_bytes": {
+    "median": 39915.0,
+    "min": 39915.0,
+    "max": 39915.0
+   },
+   "cache_read_bytes": {
+    "median": 31231.08,
+    "min": 31231.08,
+    "max": 31231.08
+   },
+   "cache_write_bytes": {
+    "median": 5024.92,
+    "min": 5024.92,
+    "max": 5024.92
+   },
+   "uncached_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   }
+  },
+  {
+   "scenario": "concurrency",
+   "setup": "plain",
+   "rounds": 3,
+   "gap_p50_ms": {
+    "median": 64.860298,
+    "min": 64.2640105,
+    "max": 65.182128
+   },
+   "gap_p95_ms": {
+    "median": 71.63327875,
+    "min": 71.32097105,
+    "max": 74.38686265
+   },
+   "over_p50_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "over_p95_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "first_call_p50_ms": {
+    "median": 35.3631525,
+    "min": 33.7319855,
+    "max": 36.261838
+   },
+   "first_call_p95_ms": {
+    "median": 45.76108225,
+    "min": 43.71110915,
+    "max": 47.203684849999995
+   },
+   "total_p50_ms": {
+    "median": 688.9219915,
+    "min": 688.9091685000001,
+    "max": 692.5702505
+   },
+   "tail_p50_ms": {
+    "median": 11.618534499999999,
+    "min": 11.187894,
+    "max": 12.464063
+   },
+   "runs_per_s": {
+    "median": 69.69321602457845,
+    "min": 69.40020393499766,
+    "max": 70.07588490948011
+   },
+   "db_rows": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "db_data_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "db_disk_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "request_bytes": {
+    "median": 37521.0,
+    "min": 37521.0,
+    "max": 37521.0
+   },
+   "cache_read_bytes": {
+    "median": 31051.08,
+    "min": 31051.08,
+    "max": 31051.08
+   },
+   "cache_write_bytes": {
+    "median": 4984.92,
+    "min": 4984.92,
+    "max": 4984.92
+   },
+   "uncached_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   }
+  },
+  {
+   "scenario": "concurrency",
+   "setup": "langgraph-async",
+   "rounds": 3,
+   "gap_p50_ms": {
+    "median": 264.77527399999997,
+    "min": 254.21904999999998,
+    "max": 271.80399450000004
+   },
+   "gap_p95_ms": {
+    "median": 423.71219709999997,
+    "min": 415.35515955,
+    "max": 437.9794063
+   },
+   "over_p50_ms": {
+    "median": 199.59314599999996,
+    "min": 189.35875199999998,
+    "max": 207.53998400000006
+   },
+   "over_p95_ms": {
+    "median": 352.07891835,
+    "min": 344.0341885,
+    "max": 363.59254365
+   },
+   "first_call_p50_ms": {
+    "median": 97.1432495,
+    "min": 96.4202175,
+    "max": 97.16453849999999
+   },
+   "first_call_p95_ms": {
+    "median": 205.74105584999998,
+    "min": 188.4231022,
+    "max": 221.34944784999993
+   },
+   "total_p50_ms": {
+    "median": 4074.2673595,
+    "min": 4019.3069020000003,
+    "max": 4309.8050665
+   },
+   "tail_p50_ms": {
+    "median": 1260.976811,
+    "min": 1135.5492884999999,
+    "max": 1367.1310975000001
+   },
+   "runs_per_s": {
+    "median": 12.180486042587503,
+    "min": 11.513734146147359,
+    "max": 12.3546391060636
+   },
+   "db_rows": {
+    "median": 89.0,
+    "min": 89.0,
+    "max": 89.0
+   },
+   "db_data_bytes": {
+    "median": 76335.86,
+    "min": 76335.38,
+    "max": 76337.06
+   },
+   "db_disk_bytes": {
+    "median": 105349.12,
+    "min": 104857.6,
+    "max": 105512.96
+   },
+   "request_bytes": {
+    "median": 38456.0,
+    "min": 38456.0,
+    "max": 38456.0
+   },
+   "cache_read_bytes": {
+    "median": 31816.08,
+    "min": 31816.08,
+    "max": 31816.08
+   },
+   "cache_write_bytes": {
+    "median": 5154.92,
+    "min": 5154.92,
+    "max": 5154.92
+   },
+   "uncached_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   }
+  },
+  {
+   "scenario": "concurrency",
+   "setup": "langgraph-sync",
+   "rounds": 3,
+   "gap_p50_ms": {
+    "median": 402.459425,
+    "min": 396.093039,
+    "max": 460.3082035
+   },
+   "gap_p95_ms": {
+    "median": 440.42042405,
+    "min": 439.00508455,
+    "max": 501.8155769
+   },
+   "over_p50_ms": {
+    "median": 337.599127,
+    "min": 330.91091099999994,
+    "max": 396.044193
+   },
+   "over_p95_ms": {
+    "median": 368.7871453,
+    "min": 367.68411349999997,
+    "max": 427.42871425
+   },
+   "first_call_p50_ms": {
+    "median": 210.1951635,
+    "min": 187.017496,
+    "max": 229.1378295
+   },
+   "first_call_p95_ms": {
+    "median": 306.31620535,
+    "min": 269.67481439999995,
+    "max": 327.1523458
+   },
+   "total_p50_ms": {
+    "median": 4445.284464,
+    "min": 4263.2776565,
+    "max": 5013.0626275
+   },
+   "tail_p50_ms": {
+    "median": 194.444984,
+    "min": 181.32018599999998,
+    "max": 201.793568
+   },
+   "runs_per_s": {
+    "median": 11.152341075672966,
+    "min": 9.891490333239679,
+    "max": 11.642244671807392
+   },
+   "db_rows": {
+    "median": 89.0,
+    "min": 89.0,
+    "max": 89.0
+   },
+   "db_data_bytes": {
+    "median": 76364.12,
+    "min": 76353.62,
+    "max": 76367.28
+   },
+   "db_disk_bytes": {
+    "median": 105021.44,
+    "min": 103546.88,
+    "max": 105185.28
+   },
+   "request_bytes": {
+    "median": 38456.0,
+    "min": 38456.0,
+    "max": 38456.0
+   },
+   "cache_read_bytes": {
+    "median": 31816.08,
+    "min": 31816.08,
+    "max": 31816.08
+   },
+   "cache_write_bytes": {
+    "median": 5154.92,
+    "min": 5154.92,
+    "max": 5154.92
+   },
+   "uncached_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   }
+  },
+  {
+   "scenario": "steps-delay",
+   "setup": "sinuelo-http",
+   "rounds": 3,
+   "gap_p50_ms": {
+    "median": 12.9918945,
+    "min": 12.4998565,
+    "max": 13.866991500000001
+   },
+   "gap_p95_ms": {
+    "median": 16.254282600000003,
+    "min": 15.3113735,
+    "max": 18.71041275
+   },
+   "over_p50_ms": {
+    "median": 10.0639195,
+    "min": 9.3608795,
+    "max": 11.009336000000001
+   },
+   "over_p95_ms": {
+    "median": 12.357098600000004,
+    "min": 11.490601850000001,
+    "max": 14.543922499999997
+   },
+   "first_call_p50_ms": {
+    "median": 20.4456875,
+    "min": 15.4479535,
+    "max": 22.235503
+   },
+   "first_call_p95_ms": {
+    "median": 25.35255635,
+    "min": 16.36029385,
+    "max": 25.8441385
+   },
+   "total_p50_ms": {
+    "median": 11255.1931095,
+    "min": 10820.92644,
+    "max": 11421.3425455
+   },
+   "tail_p50_ms": {
+    "median": 7.3090785,
+    "min": 7.0538895,
+    "max": 9.548622
+   },
+   "runs_per_s": {
+    "median": 0.0888477924056923,
+    "min": 0.08755531497839625,
+    "max": 0.0924134577727402
+   },
+   "db_rows": {
+    "median": 88.0,
+    "min": 88.0,
+    "max": 88.0
+   },
+   "db_data_bytes": {
+    "median": 39740.0,
+    "min": 39740.0,
+    "max": 39740.0
+   },
+   "db_disk_bytes": {
+    "median": 327680.0,
+    "min": 323584.0,
+    "max": 331776.0
+   },
+   "request_bytes": {
+    "median": 39948.0,
+    "min": 39948.0,
+    "max": 39948.0
+   },
+   "cache_read_bytes": {
+    "median": 30903.0,
+    "min": 30903.0,
+    "max": 30903.0
+   },
+   "cache_write_bytes": {
+    "median": 5386.0,
+    "min": 5386.0,
+    "max": 5386.0
+   },
+   "uncached_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   }
+  },
+  {
+   "scenario": "steps-delay",
+   "setup": "plain",
+   "rounds": 3,
+   "gap_p50_ms": {
+    "median": 2.927975,
+    "min": 2.8576555,
+    "max": 3.1389769999999997
+   },
+   "gap_p95_ms": {
+    "median": 3.897184,
+    "min": 3.82077165,
+    "max": 4.166490250000002
+   },
+   "over_p50_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "over_p95_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "first_call_p50_ms": {
+    "median": 1.1889405000000002,
+    "min": 1.1778149999999998,
+    "max": 1.253659
+   },
+   "first_call_p95_ms": {
+    "median": 1.44536175,
+    "min": 1.2292707,
+    "max": 1.5302524000000002
+   },
+   "total_p50_ms": {
+    "median": 11136.8134855,
+    "min": 10699.9382975,
+    "max": 11281.8969545
+   },
+   "tail_p50_ms": {
+    "median": 1.2191165,
+    "min": 1.1551995,
+    "max": 1.422625
+   },
+   "runs_per_s": {
+    "median": 0.08979214914214498,
+    "min": 0.08863740048615507,
+    "max": 0.09345831407256391
+   },
+   "db_rows": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "db_data_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "db_disk_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "request_bytes": {
+    "median": 37554.0,
+    "min": 37554.0,
+    "max": 37554.0
+   },
+   "cache_read_bytes": {
+    "median": 30723.0,
+    "min": 30723.0,
+    "max": 30723.0
+   },
+   "cache_write_bytes": {
+    "median": 5346.0,
+    "min": 5346.0,
+    "max": 5346.0
+   },
+   "uncached_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   }
+  },
+  {
+   "scenario": "steps-delay",
+   "setup": "langgraph-async",
+   "rounds": 3,
+   "gap_p50_ms": {
+    "median": 8.896643000000001,
+    "min": 8.567449,
+    "max": 9.087422
+   },
+   "gap_p95_ms": {
+    "median": 9.94738545,
+    "min": 9.9003907,
+    "max": 10.0624405
+   },
+   "over_p50_ms": {
+    "median": 5.948445,
+    "min": 5.7097935,
+    "max": 5.968668000000001
+   },
+   "over_p95_ms": {
+    "median": 6.1266138,
+    "min": 5.733900449999999,
+    "max": 6.165256499999999
+   },
+   "first_call_p50_ms": {
+    "median": 5.2279105,
+    "min": 4.5936305,
+    "max": 6.2733095
+   },
+   "first_call_p95_ms": {
+    "median": 5.43797905,
+    "min": 4.682307949999999,
+    "max": 7.01562995
+   },
+   "total_p50_ms": {
+    "median": 11201.919111,
+    "min": 10768.036193,
+    "max": 11348.336394
+   },
+   "tail_p50_ms": {
+    "median": 6.2572875,
+    "min": 5.832034,
+    "max": 6.259959
+   },
+   "runs_per_s": {
+    "median": 0.08927034993390488,
+    "min": 0.08811858501583404,
+    "max": 0.09286738659621137
+   },
+   "db_rows": {
+    "median": 89.0,
+    "min": 89.0,
+    "max": 89.0
+   },
+   "db_data_bytes": {
+    "median": 76428.0,
+    "min": 76384.0,
+    "max": 76440.0
+   },
+   "db_disk_bytes": {
+    "median": 225280.0,
+    "min": 221184.0,
+    "max": 225280.0
+   },
+   "request_bytes": {
+    "median": 38489.0,
+    "min": 38489.0,
+    "max": 38489.0
+   },
+   "cache_read_bytes": {
+    "median": 31488.0,
+    "min": 31488.0,
+    "max": 31488.0
+   },
+   "cache_write_bytes": {
+    "median": 5516.0,
+    "min": 5516.0,
+    "max": 5516.0
+   },
+   "uncached_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   }
+  },
+  {
+   "scenario": "steps-delay",
+   "setup": "langgraph-sync",
+   "rounds": 3,
+   "gap_p50_ms": {
+    "median": 12.0463415,
+    "min": 11.4135075,
+    "max": 12.48581
+   },
+   "gap_p95_ms": {
+    "median": 13.345736800000001,
+    "min": 12.50227415,
+    "max": 14.1648327
+   },
+   "over_p50_ms": {
+    "median": 8.9073645,
+    "min": 8.555852,
+    "max": 9.557835
+   },
+   "over_p95_ms": {
+    "median": 9.52496515,
+    "min": 8.3357839,
+    "max": 10.267648699999999
+   },
+   "first_call_p50_ms": {
+    "median": 9.105730000000001,
+    "min": 8.6493295,
+    "max": 9.6624315
+   },
+   "first_call_p95_ms": {
+    "median": 9.1206484,
+    "min": 8.94444715,
+    "max": 10.78151085
+   },
+   "total_p50_ms": {
+    "median": 11238.3760405,
+    "min": 10807.265266999999,
+    "max": 11377.469996
+   },
+   "tail_p50_ms": {
+    "median": 6.0895785,
+    "min": 5.8298275,
+    "max": 6.5121389999999995
+   },
+   "runs_per_s": {
+    "median": 0.08898077829855137,
+    "min": 0.08789294366220361,
+    "max": 0.09253028713954337
+   },
+   "db_rows": {
+    "median": 89.0,
+    "min": 89.0,
+    "max": 89.0
+   },
+   "db_data_bytes": {
+    "median": 76395.0,
+    "min": 76347.5,
+    "max": 76399.5
+   },
+   "db_disk_bytes": {
+    "median": 221184.0,
+    "min": 217088.0,
+    "max": 233472.0
+   },
+   "request_bytes": {
+    "median": 38489.0,
+    "min": 38489.0,
+    "max": 38489.0
+   },
+   "cache_read_bytes": {
+    "median": 31488.0,
+    "min": 31488.0,
+    "max": 31488.0
+   },
+   "cache_write_bytes": {
+    "median": 5516.0,
+    "min": 5516.0,
+    "max": 5516.0
+   },
+   "uncached_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   }
+  },
+  {
+   "scenario": "steps-delay",
+   "setup": "sinuelo-sdk",
+   "rounds": 3,
+   "gap_p50_ms": {
+    "median": 25.058657500000002,
+    "min": 23.3600675,
+    "max": 25.549407000000002
+   },
+   "gap_p95_ms": {
+    "median": 34.0755004,
+    "min": 27.4423336,
+    "max": 35.5104193
+   },
+   "over_p50_ms": {
+    "median": 22.130682500000002,
+    "min": 20.502412,
+    "max": 22.41043
+   },
+   "over_p95_ms": {
+    "median": 30.178316400000003,
+    "min": 23.27584335,
+    "max": 31.68964765
+   },
+   "first_call_p50_ms": {
+    "median": 16.8204335,
+    "min": 16.5584465,
+    "max": 18.128687
+   },
+   "first_call_p95_ms": {
+    "median": 20.477213600000002,
+    "min": 19.93620815,
+    "max": 22.528969249999996
+   },
+   "total_p50_ms": {
+    "median": 11380.8852185,
+    "min": 10945.450741,
+    "max": 11507.472349
+   },
+   "tail_p50_ms": {
+    "median": 7.4353095,
+    "min": 7.228918999999999,
+    "max": 8.0291815
+   },
+   "runs_per_s": {
+    "median": 0.08786654645318755,
+    "min": 0.08689998220773267,
+    "max": 0.09136209110445083
+   },
+   "db_rows": {
+    "median": 138.0,
+    "min": 138.0,
+    "max": 138.0
+   },
+   "db_data_bytes": {
+    "median": 47920.0,
+    "min": 47920.0,
+    "max": 47920.0
+   },
+   "db_disk_bytes": {
+    "median": 303104.0,
+    "min": 290816.0,
+    "max": 307200.0
+   },
+   "request_bytes": {
+    "median": 39948.0,
+    "min": 39948.0,
+    "max": 39948.0
+   },
+   "cache_read_bytes": {
+    "median": 30903.0,
+    "min": 30903.0,
+    "max": 30903.0
+   },
+   "cache_write_bytes": {
+    "median": 5386.0,
+    "min": 5386.0,
+    "max": 5386.0
+   },
+   "uncached_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   }
+  },
+  {
+   "scenario": "concurrency-delay",
+   "setup": "plain",
+   "rounds": 3,
+   "gap_p50_ms": {
+    "median": 2.630968,
+    "min": 2.4364945000000002,
+    "max": 2.728519
+   },
+   "gap_p95_ms": {
+    "median": 4.67004075,
+    "min": 4.2420773,
+    "max": 4.8414623
+   },
+   "over_p50_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "over_p95_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "first_call_p50_ms": {
+    "median": 22.99071,
+    "min": 20.0283605,
+    "max": 26.0336725
+   },
+   "first_call_p95_ms": {
+    "median": 31.19952575,
+    "min": 26.00908925,
+    "max": 33.667370749999996
+   },
+   "total_p50_ms": {
+    "median": 11020.5383985,
+    "min": 11008.7515815,
+    "max": 11113.739982
+   },
+   "tail_p50_ms": {
+    "median": 1.2136765,
+    "min": 1.132098,
+    "max": 1.2740155
+   },
+   "runs_per_s": {
+    "median": 4.219964207281449,
+    "min": 4.166575566922399,
+    "max": 4.2289308403965
+   },
+   "db_rows": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "db_data_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "db_disk_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "request_bytes": {
+    "median": 37554.0,
+    "min": 37554.0,
+    "max": 37554.0
+   },
+   "cache_read_bytes": {
+    "median": 31081.08,
+    "min": 31081.08,
+    "max": 31081.08
+   },
+   "cache_write_bytes": {
+    "median": 4987.92,
+    "min": 4987.92,
+    "max": 4987.92
+   },
+   "uncached_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   }
+  },
+  {
+   "scenario": "concurrency-delay",
+   "setup": "langgraph-async",
+   "rounds": 3,
+   "gap_p50_ms": {
+    "median": 11.490092,
+    "min": 11.2471025,
+    "max": 13.713589500000001
+   },
+   "gap_p95_ms": {
+    "median": 43.15726655,
+    "min": 37.45349960000001,
+    "max": 62.998371500000005
+   },
+   "over_p50_ms": {
+    "median": 8.859124000000001,
+    "min": 8.810608,
+    "max": 10.9850705
+   },
+   "over_p95_ms": {
+    "median": 38.487225800000004,
+    "min": 33.21142230000001,
+    "max": 58.1569092
+   },
+   "first_call_p50_ms": {
+    "median": 110.013306,
+    "min": 108.195976,
+    "max": 121.30476949999999
+   },
+   "first_call_p95_ms": {
+    "median": 158.80686540000002,
+    "min": 157.8082916,
+    "max": 175.47325834999998
+   },
+   "total_p50_ms": {
+    "median": 11277.5562475,
+    "min": 11221.895123,
+    "max": 11326.912919999999
+   },
+   "tail_p50_ms": {
+    "median": 5.949705,
+    "min": 5.7017945,
+    "max": 6.8146165
+   },
+   "runs_per_s": {
+    "median": 4.1185861305244185,
+    "min": 4.105263625903433,
+    "max": 4.178714879134266
+   },
+   "db_rows": {
+    "median": 89.0,
+    "min": 89.0,
+    "max": 89.0
+   },
+   "db_data_bytes": {
+    "median": 76420.2,
+    "min": 76409.0,
+    "max": 76458.42
+   },
+   "db_disk_bytes": {
+    "median": 105349.12,
+    "min": 105185.28,
+    "max": 105512.96
+   },
+   "request_bytes": {
+    "median": 38489.0,
+    "min": 38489.0,
+    "max": 38489.0
+   },
+   "cache_read_bytes": {
+    "median": 31846.08,
+    "min": 31846.08,
+    "max": 31846.08
+   },
+   "cache_write_bytes": {
+    "median": 5157.92,
+    "min": 5157.92,
+    "max": 5157.92
+   },
+   "uncached_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   }
+  },
+  {
+   "scenario": "concurrency-delay",
+   "setup": "langgraph-sync",
+   "rounds": 3,
+   "gap_p50_ms": {
+    "median": 14.002097500000001,
+    "min": 13.965781,
+    "max": 16.567513499999997
+   },
+   "gap_p95_ms": {
+    "median": 45.27431435000001,
+    "min": 30.8530775,
+    "max": 57.1808001
+   },
+   "over_p50_ms": {
+    "median": 11.565603000000001,
+    "min": 11.334813,
+    "max": 13.838994499999997
+   },
+   "over_p95_ms": {
+    "median": 41.03223705000001,
+    "min": 26.18303675,
+    "max": 52.339337799999996
+   },
+   "first_call_p50_ms": {
+    "median": 187.6717095,
+    "min": 180.67913,
+    "max": 194.4095165
+   },
+   "first_call_p95_ms": {
+    "median": 236.7354364,
+    "min": 226.3813331,
+    "max": 238.56435845
+   },
+   "total_p50_ms": {
+    "median": 11378.198005999999,
+    "min": 11337.8795585,
+    "max": 11460.387827999999
+   },
+   "tail_p50_ms": {
+    "median": 5.108738000000001,
+    "min": 5.078856999999999,
+    "max": 6.0921015
+   },
+   "runs_per_s": {
+    "median": 4.10677396725661,
+    "min": 4.069620372215892,
+    "max": 4.1322962263429615
+   },
+   "db_rows": {
+    "median": 89.0,
+    "min": 89.0,
+    "max": 89.0
+   },
+   "db_data_bytes": {
+    "median": 76393.9,
+    "min": 76393.34,
+    "max": 76420.36
+   },
+   "db_disk_bytes": {
+    "median": 105349.12,
+    "min": 104693.76,
+    "max": 105349.12
+   },
+   "request_bytes": {
+    "median": 38489.0,
+    "min": 38489.0,
+    "max": 38489.0
+   },
+   "cache_read_bytes": {
+    "median": 31846.08,
+    "min": 31846.08,
+    "max": 31846.08
+   },
+   "cache_write_bytes": {
+    "median": 5157.92,
+    "min": 5157.92,
+    "max": 5157.92
+   },
+   "uncached_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   }
+  },
+  {
+   "scenario": "concurrency-delay",
+   "setup": "sinuelo-sdk",
+   "rounds": 3,
+   "gap_p50_ms": {
+    "median": 19.189066,
+    "min": 18.8079575,
+    "max": 22.5123465
+   },
+   "gap_p95_ms": {
+    "median": 25.979309,
+    "min": 25.9120412,
+    "max": 30.2736802
+   },
+   "over_p50_ms": {
+    "median": 16.752571500000002,
+    "min": 16.1769895,
+    "max": 19.7838275
+   },
+   "over_p95_ms": {
+    "median": 21.737231700000002,
+    "min": 21.24200045,
+    "max": 25.4322179
+   },
+   "first_call_p50_ms": {
+    "median": 124.27319,
+    "min": 120.7170495,
+    "max": 154.5015305
+   },
+   "first_call_p95_ms": {
+    "median": 198.32451385,
+    "min": 181.65160830000002,
+    "max": 225.3283301
+   },
+   "total_p50_ms": {
+    "median": 11328.9372445,
+    "min": 11322.082971,
+    "max": 11407.130516500001
+   },
+   "tail_p50_ms": {
+    "median": 5.6928075,
+    "min": 5.0084824999999995,
+    "max": 6.0856455
+   },
+   "runs_per_s": {
+    "median": 4.109850380851677,
+    "min": 4.071379886205236,
+    "max": 4.125284207814934
+   },
+   "db_rows": {
+    "median": 138.0,
+    "min": 138.0,
+    "max": 138.0
+   },
+   "db_data_bytes": {
+    "median": 47920.0,
+    "min": 47920.0,
+    "max": 47920.0
+   },
+   "db_disk_bytes": {
+    "median": 87490.56,
+    "min": 85032.96,
+    "max": 90603.52
+   },
+   "request_bytes": {
+    "median": 39948.0,
+    "min": 39948.0,
+    "max": 39948.0
+   },
+   "cache_read_bytes": {
+    "median": 31261.08,
+    "min": 31261.08,
+    "max": 31261.08
+   },
+   "cache_write_bytes": {
+    "median": 5027.92,
+    "min": 5027.92,
+    "max": 5027.92
+   },
+   "uncached_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   }
+  },
+  {
+   "scenario": "concurrency-delay",
+   "setup": "sinuelo-http",
+   "rounds": 3,
+   "gap_p50_ms": {
+    "median": 10.4944115,
+    "min": 9.8076985,
+    "max": 11.484781
+   },
+   "gap_p95_ms": {
+    "median": 14.469700800000002,
+    "min": 14.327038200000002,
+    "max": 16.1635902
+   },
+   "over_p50_ms": {
+    "median": 7.8634435,
+    "min": 7.3712040000000005,
+    "max": 8.756262
+   },
+   "over_p95_ms": {
+    "median": 10.084960900000002,
+    "min": 9.799660050000002,
+    "max": 11.322127900000002
+   },
+   "first_call_p50_ms": {
+    "median": 134.268034,
+    "min": 131.9712265,
+    "max": 144.94916849999998
+   },
+   "first_call_p95_ms": {
+    "median": 203.26891575,
+    "min": 202.12536805,
+    "max": 204.52920344999998
+   },
+   "total_p50_ms": {
+    "median": 11232.2773475,
+    "min": 11227.292605999999,
+    "max": 11308.4547665
+   },
+   "tail_p50_ms": {
+    "median": 5.522691,
+    "min": 5.5141,
+    "max": 6.64375
+   },
+   "runs_per_s": {
+    "median": 4.134278251611786,
+    "min": 4.1279065965351895,
+    "max": 4.145316767781214
+   },
+   "db_rows": {
+    "median": 88.0,
+    "min": 88.0,
+    "max": 88.0
+   },
+   "db_data_bytes": {
+    "median": 39740.0,
+    "min": 39740.0,
+    "max": 39740.0
+   },
+   "db_disk_bytes": {
+    "median": 100925.44,
+    "min": 90275.84,
+    "max": 107315.2
+   },
+   "request_bytes": {
+    "median": 39948.0,
+    "min": 39948.0,
+    "max": 39948.0
+   },
+   "cache_read_bytes": {
+    "median": 31261.08,
+    "min": 31261.08,
+    "max": 31261.08
+   },
+   "cache_write_bytes": {
+    "median": 5027.92,
+    "min": 5027.92,
+    "max": 5027.92
+   },
+   "uncached_bytes": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   }
+  }
+ ],
+ "rounds": [
+  {
+   "scenario": "steps",
+   "setup": "plain",
+   "runs": 10,
+   "load1": 1.49072265625,
+   "gap_p50_ms": 1.4473325,
+   "gap_p95_ms": 1.6242523,
+   "first_call_p50_ms": 0.8180625,
+   "first_call_p95_ms": 0.9533108,
+   "total_p50_ms": 16.9620345,
+   "total_p95_ms": 18.2808118,
+   "tail_p50_ms": 0.44140250000000003,
+   "runs_per_s": 58.24031127722465,
+   "model_calls": 11.0,
+   "db_rows": 0.0,
+   "db_data_bytes": 0.0,
+   "db_disk_bytes": 0.0,
+   "request_bytes": 37521.0,
+   "cache_read_bytes": 30991.4,
+   "cache_write_bytes": 5044.6,
+   "uncached_bytes": 0.0,
+   "round": 0,
+   "over_p50_ms": 0.0,
+   "over_p95_ms": 0.0
+  },
+  {
+   "scenario": "steps",
+   "setup": "langgraph-async",
+   "runs": 10,
+   "load1": 1.49072265625,
+   "gap_p50_ms": 8.208462,
+   "gap_p95_ms": 10.6222668,
+   "first_call_p50_ms": 4.544413,
+   "first_call_p95_ms": 7.249283400000002,
+   "total_p50_ms": 95.322587,
+   "total_p95_ms": 106.20640005,
+   "tail_p50_ms": 5.9589975,
+   "runs_per_s": 10.353723555469248,
+   "model_calls": 11.0,
+   "db_rows": 89.0,
+   "db_data_bytes": 76216.5,
+   "db_disk_bytes": 126156.8,
+   "request_bytes": 38456.0,
+   "cache_read_bytes": 31756.4,
+   "cache_write_bytes": 5214.6,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "checkpoints": {
+     "rows": 230,
+     "data_bytes": 222996,
+     "disk_bytes": 344064
+    },
+    "checkpoint_blobs": {
+     "rows": 230,
+     "data_bytes": 334069,
+     "disk_bytes": 532480
+    },
+    "checkpoint_writes": {
+     "rows": 430,
+     "data_bytes": 205100,
+     "disk_bytes": 385024
+    }
+   },
+   "round": 0,
+   "over_p50_ms": 6.761129500000001,
+   "over_p95_ms": 8.9980145
+  },
+  {
+   "scenario": "steps",
+   "setup": "langgraph-sync",
+   "runs": 10,
+   "load1": 1.451171875,
+   "gap_p50_ms": 9.19868,
+   "gap_p95_ms": 10.494849349999999,
+   "first_call_p50_ms": 7.2129069999999995,
+   "first_call_p95_ms": 11.139467,
+   "total_p50_ms": 105.65001799999999,
+   "total_p95_ms": 115.1000068,
+   "tail_p50_ms": 3.922752,
+   "runs_per_s": 9.427809053371549,
+   "model_calls": 11.0,
+   "db_rows": 89.0,
+   "db_data_bytes": 76252.5,
+   "db_disk_bytes": 126156.8,
+   "request_bytes": 38456.0,
+   "cache_read_bytes": 31756.4,
+   "cache_write_bytes": 5214.6,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "checkpoints": {
+     "rows": 230,
+     "data_bytes": 222972,
+     "disk_bytes": 344064
+    },
+    "checkpoint_blobs": {
+     "rows": 230,
+     "data_bytes": 334453,
+     "disk_bytes": 524288
+    },
+    "checkpoint_writes": {
+     "rows": 430,
+     "data_bytes": 205100,
+     "disk_bytes": 393216
+    }
+   },
+   "round": 0,
+   "over_p50_ms": 7.7513475,
+   "over_p95_ms": 8.870597049999999
+  },
+  {
+   "scenario": "steps",
+   "setup": "sinuelo-sdk",
+   "runs": 10,
+   "load1": 1.451171875,
+   "gap_p50_ms": 19.9376815,
+   "gap_p95_ms": 25.12282425,
+   "first_call_p50_ms": 12.321218,
+   "first_call_p95_ms": 20.673338650000005,
+   "total_p50_ms": 219.26913050000002,
+   "total_p95_ms": 250.40964480000002,
+   "tail_p50_ms": 5.469426,
+   "runs_per_s": 4.507198268094282,
+   "model_calls": 11.0,
+   "db_rows": 138.0,
+   "db_data_bytes": 47411.8,
+   "db_disk_bytes": 118784.0,
+   "request_bytes": 39915.0,
+   "cache_read_bytes": 31171.4,
+   "cache_write_bytes": 5084.6,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "runs": {
+     "rows": 10,
+     "data_bytes": 13480,
+     "disk_bytes": 221184
+    },
+    "run_events": {
+     "rows": 1060,
+     "data_bytes": 285898,
+     "disk_bytes": 483328
+    },
+    "steps": {
+     "rows": 210,
+     "data_bytes": 140340,
+     "disk_bytes": 294912
+    },
+    "tasks": {
+     "rows": 100,
+     "data_bytes": 34400,
+     "disk_bytes": 155648
+    },
+    "approvals": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 32768
+    }
+   },
+   "round": 0,
+   "over_p50_ms": 18.490349000000002,
+   "over_p95_ms": 23.498571950000002
+  },
+  {
+   "scenario": "steps",
+   "setup": "sinuelo-http",
+   "runs": 10,
+   "load1": 1.4150390625,
+   "gap_p50_ms": 8.207918,
+   "gap_p95_ms": 12.34713305,
+   "first_call_p50_ms": 12.2893935,
+   "first_call_p95_ms": 20.671339300000007,
+   "total_p50_ms": 100.822282,
+   "total_p95_ms": 132.49697310000002,
+   "tail_p50_ms": 4.595054,
+   "runs_per_s": 9.548917164681926,
+   "model_calls": 11.0,
+   "db_rows": 88.0,
+   "db_data_bytes": 38926.6,
+   "db_disk_bytes": 189235.2,
+   "request_bytes": 39915.0,
+   "cache_read_bytes": 31171.4,
+   "cache_write_bytes": 5084.6,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "runs": {
+     "rows": 10,
+     "data_bytes": 13800,
+     "disk_bytes": 1146880
+    },
+    "run_events": {
+     "rows": 660,
+     "data_bytes": 235910,
+     "disk_bytes": 385024
+    },
+    "steps": {
+     "rows": 210,
+     "data_bytes": 139556,
+     "disk_bytes": 286720
+    },
+    "tasks": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 40960
+    },
+    "approvals": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 32768
+    }
+   },
+   "round": 0,
+   "over_p50_ms": 6.7605854999999995,
+   "over_p95_ms": 10.72288075
+  },
+  {
+   "scenario": "long",
+   "setup": "langgraph-async",
+   "runs": 1,
+   "load1": 1.38134765625,
+   "gap_p50_ms": 10.945935,
+   "gap_p95_ms": 16.50091595,
+   "first_call_p50_ms": 6.444591,
+   "first_call_p95_ms": 6.444591,
+   "total_p50_ms": 1219.43127,
+   "total_p95_ms": 1219.43127,
+   "tail_p50_ms": 61.717493,
+   "runs_per_s": 0.8200544176630798,
+   "model_calls": 101.0,
+   "db_rows": 809.0,
+   "db_data_bytes": 1684493.0,
+   "db_disk_bytes": 2252800.0,
+   "request_bytes": 2673892.0,
+   "cache_read_bytes": 2599470.0,
+   "cache_write_bytes": 51697.0,
+   "uncached_bytes": 0.0,
+   "early_gap_p50_ms": 7.9327075,
+   "late_gap_p50_ms": 14.821826,
+   "db_tables": {
+    "checkpoints": {
+     "rows": 203,
+     "data_bytes": 204642,
+     "disk_bytes": 327680
+    },
+    "checkpoint_blobs": {
+     "rows": 203,
+     "data_bytes": 1286809,
+     "disk_bytes": 1581056
+    },
+    "checkpoint_writes": {
+     "rows": 403,
+     "data_bytes": 193042,
+     "disk_bytes": 344064
+    }
+   },
+   "round": 0,
+   "over_p50_ms": 7.990944000000001,
+   "over_p95_ms": 11.95059165
+  },
+  {
+   "scenario": "long",
+   "setup": "langgraph-sync",
+   "runs": 1,
+   "load1": 1.38134765625,
+   "gap_p50_ms": 12.2330005,
+   "gap_p95_ms": 16.846228399999998,
+   "first_call_p50_ms": 9.622398,
+   "first_call_p95_ms": 9.622398,
+   "total_p50_ms": 1301.637052,
+   "total_p95_ms": 1301.637052,
+   "tail_p50_ms": 5.384511,
+   "runs_per_s": 0.7682633176917277,
+   "model_calls": 101.0,
+   "db_rows": 809.0,
+   "db_data_bytes": 1686087.0,
+   "db_disk_bytes": 2269184.0,
+   "request_bytes": 2673892.0,
+   "cache_read_bytes": 2599470.0,
+   "cache_write_bytes": 51697.0,
+   "uncached_bytes": 0.0,
+   "early_gap_p50_ms": 9.393838500000001,
+   "late_gap_p50_ms": 16.046882,
+   "db_tables": {
+    "checkpoints": {
+     "rows": 203,
+     "data_bytes": 203918,
+     "disk_bytes": 335872
+    },
+    "checkpoint_blobs": {
+     "rows": 203,
+     "data_bytes": 1289127,
+     "disk_bytes": 1597440
+    },
+    "checkpoint_writes": {
+     "rows": 403,
+     "data_bytes": 193042,
+     "disk_bytes": 335872
+    }
+   },
+   "round": 0,
+   "over_p50_ms": 9.2780095,
+   "over_p95_ms": 12.295904099999998
+  },
+  {
+   "scenario": "long",
+   "setup": "sinuelo-sdk",
+   "runs": 1,
+   "load1": 1.43115234375,
+   "gap_p50_ms": 27.401689,
+   "gap_p95_ms": 34.8396714,
+   "first_call_p50_ms": 19.550105,
+   "first_call_p95_ms": 19.550105,
+   "total_p50_ms": 2842.69846,
+   "total_p95_ms": 2842.69846,
+   "tail_p50_ms": 6.973046,
+   "runs_per_s": 0.3517784295700502,
+   "model_calls": 101.0,
+   "db_rows": 1308.0,
+   "db_data_bytes": 448244.0,
+   "db_disk_bytes": 1155072.0,
+   "request_bytes": 2742131.0,
+   "cache_read_bytes": 2535120.0,
+   "cache_write_bytes": 50397.0,
+   "uncached_bytes": 0.0,
+   "early_gap_p50_ms": 26.1026105,
+   "late_gap_p50_ms": 32.87502,
+   "db_tables": {
+    "runs": {
+     "rows": 1,
+     "data_bytes": 1349,
+     "disk_bytes": 204800
+    },
+    "run_events": {
+     "rows": 1006,
+     "data_bytes": 274786,
+     "disk_bytes": 466944
+    },
+    "steps": {
+     "rows": 201,
+     "data_bytes": 137347,
+     "disk_bytes": 303104
+    },
+    "tasks": {
+     "rows": 100,
+     "data_bytes": 34762,
+     "disk_bytes": 147456
+    },
+    "approvals": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 32768
+    }
+   },
+   "round": 0,
+   "over_p50_ms": 24.446698,
+   "over_p95_ms": 30.2893471
+  },
+  {
+   "scenario": "long",
+   "setup": "sinuelo-http",
+   "runs": 1,
+   "load1": 1.43115234375,
+   "gap_p50_ms": 11.1237895,
+   "gap_p95_ms": 14.170311949999999,
+   "first_call_p50_ms": 19.447429,
+   "first_call_p95_ms": 19.447429,
+   "total_p50_ms": 1189.07078,
+   "total_p95_ms": 1189.07078,
+   "tail_p50_ms": 5.161424,
+   "runs_per_s": 0.8409928297119538,
+   "model_calls": 101.0,
+   "db_rows": 808.0,
+   "db_data_bytes": 364750.0,
+   "db_disk_bytes": 1867776.0,
+   "request_bytes": 2742131.0,
+   "cache_read_bytes": 2535120.0,
+   "cache_write_bytes": 50397.0,
+   "uncached_bytes": 0.0,
+   "early_gap_p50_ms": 11.5207155,
+   "late_gap_p50_ms": 12.254772500000001,
+   "db_tables": {
+    "runs": {
+     "rows": 1,
+     "data_bytes": 1381,
+     "disk_bytes": 1122304
+    },
+    "run_events": {
+     "rows": 606,
+     "data_bytes": 226302,
+     "disk_bytes": 376832
+    },
+    "steps": {
+     "rows": 201,
+     "data_bytes": 137067,
+     "disk_bytes": 294912
+    },
+    "tasks": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 40960
+    },
+    "approvals": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 32768
+    }
+   },
+   "round": 0,
+   "over_p50_ms": 8.168798500000001,
+   "over_p95_ms": 9.619987649999999
+  },
+  {
+   "scenario": "long",
+   "setup": "plain",
+   "runs": 1,
+   "load1": 1.55712890625,
+   "gap_p50_ms": 2.9549909999999997,
+   "gap_p95_ms": 4.5503243,
+   "first_call_p50_ms": 1.00483,
+   "first_call_p95_ms": 1.00483,
+   "total_p50_ms": 416.10418,
+   "total_p95_ms": 416.10418,
+   "tail_p50_ms": 0.85433,
+   "runs_per_s": 2.403244302905104,
+   "model_calls": 101.0,
+   "db_rows": 0.0,
+   "db_data_bytes": 0.0,
+   "db_disk_bytes": 0.0,
+   "request_bytes": 2588042.0,
+   "cache_read_bytes": 2515320.0,
+   "cache_write_bytes": 49997.0,
+   "uncached_bytes": 0.0,
+   "early_gap_p50_ms": 1.8218480000000001,
+   "late_gap_p50_ms": 3.7280435,
+   "round": 0,
+   "over_p50_ms": 0.0,
+   "over_p95_ms": 0.0
+  },
+  {
+   "scenario": "fanout",
+   "setup": "langgraph-sync",
+   "runs": 5,
+   "load1": 1.43212890625,
+   "gap_p50_ms": 514.926475,
+   "gap_p95_ms": 515.2188966,
+   "first_call_p50_ms": 7.786391,
+   "first_call_p95_ms": 9.4268396,
+   "total_p50_ms": 528.002607,
+   "total_p95_ms": 529.333655,
+   "tail_p50_ms": 4.836469,
+   "runs_per_s": 1.8946201287986941,
+   "model_calls": 2.0,
+   "db_rows": 17.0,
+   "db_data_bytes": 13606.0,
+   "db_disk_bytes": 63897.6,
+   "request_bytes": 4169.0,
+   "cache_read_bytes": 1444.8,
+   "cache_write_bytes": 2656.2,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "checkpoints": {
+     "rows": 25,
+     "data_bytes": 20442,
+     "disk_bytes": 106496
+    },
+    "checkpoint_blobs": {
+     "rows": 25,
+     "data_bytes": 27027,
+     "disk_bytes": 106496
+    },
+    "checkpoint_writes": {
+     "rows": 35,
+     "data_bytes": 20561,
+     "disk_bytes": 106496
+    }
+   },
+   "round": 0,
+   "over_p50_ms": 10.999261999999987,
+   "over_p95_ms": 11.063314400000024
+  },
+  {
+   "scenario": "fanout",
+   "setup": "sinuelo-sdk",
+   "runs": 5,
+   "load1": 1.43212890625,
+   "gap_p50_ms": 554.683006,
+   "gap_p95_ms": 564.5931686,
+   "first_call_p50_ms": 14.934049,
+   "first_call_p95_ms": 19.3347286,
+   "total_p50_ms": 575.231758,
+   "total_p95_ms": 590.9976436000001,
+   "tail_p50_ms": 6.140544,
+   "runs_per_s": 1.7278295890940154,
+   "model_calls": 2.0,
+   "db_rows": 45.0,
+   "db_data_bytes": 17040.6,
+   "db_disk_bytes": 122880.0,
+   "request_bytes": 4344.0,
+   "cache_read_bytes": 1444.8,
+   "cache_write_bytes": 2591.2,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "runs": {
+     "rows": 5,
+     "data_bytes": 6800,
+     "disk_bytes": 188416
+    },
+    "run_events": {
+     "rows": 160,
+     "data_bytes": 41949,
+     "disk_bytes": 147456
+    },
+    "steps": {
+     "rows": 35,
+     "data_bytes": 27129,
+     "disk_bytes": 122880
+    },
+    "tasks": {
+     "rows": 25,
+     "data_bytes": 9325,
+     "disk_bytes": 122880
+    },
+    "approvals": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 32768
+    }
+   },
+   "round": 0,
+   "over_p50_ms": 50.75579299999998,
+   "over_p95_ms": 60.43758640000004
+  },
+  {
+   "scenario": "fanout",
+   "setup": "sinuelo-http",
+   "runs": 5,
+   "load1": 1.3173828125,
+   "gap_p50_ms": 521.112121,
+   "gap_p95_ms": 525.5972506,
+   "first_call_p50_ms": 14.820062,
+   "first_call_p95_ms": 22.671096,
+   "total_p50_ms": 541.522089,
+   "total_p95_ms": 553.5364912,
+   "tail_p50_ms": 5.132603,
+   "runs_per_s": 1.8365187830595808,
+   "model_calls": 2.0,
+   "db_rows": 32.0,
+   "db_data_bytes": 14263.4,
+   "db_disk_bytes": 106496.0,
+   "request_bytes": 4344.0,
+   "cache_read_bytes": 1444.8,
+   "cache_write_bytes": 2591.2,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "runs": {
+     "rows": 5,
+     "data_bytes": 6960,
+     "disk_bytes": 221184
+    },
+    "run_events": {
+     "rows": 120,
+     "data_bytes": 37312,
+     "disk_bytes": 114688
+    },
+    "steps": {
+     "rows": 35,
+     "data_bytes": 27045,
+     "disk_bytes": 122880
+    },
+    "tasks": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 40960
+    },
+    "approvals": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 32768
+    }
+   },
+   "round": 0,
+   "over_p50_ms": 17.184908000000007,
+   "over_p95_ms": 21.441668400000083
+  },
+  {
+   "scenario": "fanout",
+   "setup": "plain",
+   "runs": 5,
+   "load1": 1.21142578125,
+   "gap_p50_ms": 503.927213,
+   "gap_p95_ms": 504.15558219999997,
+   "first_call_p50_ms": 1.339083,
+   "first_call_p95_ms": 1.5336658,
+   "total_p50_ms": 506.6376,
+   "total_p95_ms": 507.1313424,
+   "tail_p50_ms": 1.094339,
+   "runs_per_s": 1.9734566294304872,
+   "model_calls": 2.0,
+   "db_rows": 0.0,
+   "db_data_bytes": 0.0,
+   "db_disk_bytes": 0.0,
+   "request_bytes": 4084.0,
+   "cache_read_bytes": 1444.8,
+   "cache_write_bytes": 2571.2,
+   "uncached_bytes": 0.0,
+   "round": 0,
+   "over_p50_ms": 0.0,
+   "over_p95_ms": 0.0
+  },
+  {
+   "scenario": "fanout",
+   "setup": "langgraph-async",
+   "runs": 5,
+   "load1": 1.1142578125,
+   "gap_p50_ms": 512.551527,
+   "gap_p95_ms": 514.6920266,
+   "first_call_p50_ms": 5.131364,
+   "first_call_p95_ms": 7.9628882,
+   "total_p50_ms": 522.619191,
+   "total_p95_ms": 529.4198348,
+   "tail_p50_ms": 5.124686,
+   "runs_per_s": 1.9082302459012666,
+   "model_calls": 2.0,
+   "db_rows": 17.0,
+   "db_data_bytes": 13618.2,
+   "db_disk_bytes": 63897.6,
+   "request_bytes": 4169.0,
+   "cache_read_bytes": 1444.8,
+   "cache_write_bytes": 2656.2,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "checkpoints": {
+     "rows": 25,
+     "data_bytes": 20494,
+     "disk_bytes": 106496
+    },
+    "checkpoint_blobs": {
+     "rows": 25,
+     "data_bytes": 27027,
+     "disk_bytes": 106496
+    },
+    "checkpoint_writes": {
+     "rows": 35,
+     "data_bytes": 20570,
+     "disk_bytes": 106496
+    }
+   },
+   "round": 0,
+   "over_p50_ms": 8.62431399999997,
+   "over_p95_ms": 10.536444399999993
+  },
+  {
+   "scenario": "concurrency",
+   "setup": "sinuelo-sdk",
+   "runs": 50,
+   "load1": 1.02490234375,
+   "gap_p50_ms": 47.5978925,
+   "gap_p95_ms": 81.6430935,
+   "first_call_p50_ms": 1187.440525,
+   "first_call_p95_ms": 2314.9631137499996,
+   "total_p50_ms": 1720.7140915,
+   "total_p95_ms": 2687.3452934499996,
+   "tail_p50_ms": 9.833908000000001,
+   "runs_per_s": 18.085014596527408,
+   "model_calls": 11.0,
+   "db_rows": 138.0,
+   "db_data_bytes": 47606.12,
+   "db_disk_bytes": 88473.6,
+   "request_bytes": 39915.0,
+   "cache_read_bytes": 31231.08,
+   "cache_write_bytes": 5024.92,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "runs": {
+     "rows": 50,
+     "data_bytes": 67400,
+     "disk_bytes": 647168
+    },
+    "run_events": {
+     "rows": 5300,
+     "data_bytes": 1435090,
+     "disk_bytes": 2129920
+    },
+    "steps": {
+     "rows": 1050,
+     "data_bytes": 705816,
+     "disk_bytes": 1228800
+    },
+    "tasks": {
+     "rows": 500,
+     "data_bytes": 172000,
+     "disk_bytes": 385024
+    },
+    "approvals": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 32768
+    }
+   },
+   "round": 0,
+   "over_p50_ms": -16.666117999999997,
+   "over_p95_ms": 7.256230850000009
+  },
+  {
+   "scenario": "concurrency",
+   "setup": "sinuelo-http",
+   "runs": 50,
+   "load1": 1.58349609375,
+   "gap_p50_ms": 130.24125650000002,
+   "gap_p95_ms": 160.0501294,
+   "first_call_p50_ms": 343.085231,
+   "first_call_p95_ms": 825.37002345,
+   "total_p50_ms": 1698.022145,
+   "total_p95_ms": 1868.65609935,
+   "tail_p50_ms": 27.158485,
+   "runs_per_s": 26.47579448847392,
+   "model_calls": 11.0,
+   "db_rows": 88.0,
+   "db_data_bytes": 39075.0,
+   "db_disk_bytes": 102072.32,
+   "request_bytes": 39915.0,
+   "cache_read_bytes": 31231.08,
+   "cache_write_bytes": 5024.92,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "runs": {
+     "rows": 50,
+     "data_bytes": 69000,
+     "disk_bytes": 2154496
+    },
+    "run_events": {
+     "rows": 3300,
+     "data_bytes": 1184674,
+     "disk_bytes": 1654784
+    },
+    "steps": {
+     "rows": 1050,
+     "data_bytes": 700076,
+     "disk_bytes": 1220608
+    },
+    "tasks": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 40960
+    },
+    "approvals": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 32768
+    }
+   },
+   "round": 0,
+   "over_p50_ms": 65.97724600000002,
+   "over_p95_ms": 85.66326675
+  },
+  {
+   "scenario": "concurrency",
+   "setup": "plain",
+   "runs": 50,
+   "load1": 1.53662109375,
+   "gap_p50_ms": 64.2640105,
+   "gap_p95_ms": 74.38686265,
+   "first_call_p50_ms": 36.261838,
+   "first_call_p95_ms": 45.76108225,
+   "total_p50_ms": 692.5702505,
+   "total_p95_ms": 695.0076881,
+   "tail_p50_ms": 11.187894,
+   "runs_per_s": 69.40020393499766,
+   "model_calls": 11.0,
+   "db_rows": 0.0,
+   "db_data_bytes": 0.0,
+   "db_disk_bytes": 0.0,
+   "request_bytes": 37521.0,
+   "cache_read_bytes": 31051.08,
+   "cache_write_bytes": 4984.92,
+   "uncached_bytes": 0.0,
+   "round": 0,
+   "over_p50_ms": 0.0,
+   "over_p95_ms": 0.0
+  },
+  {
+   "scenario": "concurrency",
+   "setup": "langgraph-async",
+   "runs": 50,
+   "load1": 1.53662109375,
+   "gap_p50_ms": 271.80399450000004,
+   "gap_p95_ms": 437.9794063,
+   "first_call_p50_ms": 97.1432495,
+   "first_call_p95_ms": 205.74105584999998,
+   "total_p50_ms": 4309.8050665,
+   "total_p95_ms": 4332.43928355,
+   "tail_p50_ms": 1367.1310975000001,
+   "runs_per_s": 11.513734146147359,
+   "model_calls": 11.0,
+   "db_rows": 89.0,
+   "db_data_bytes": 76337.06,
+   "db_disk_bytes": 105349.12,
+   "request_bytes": 38456.0,
+   "cache_read_bytes": 31816.08,
+   "cache_write_bytes": 5154.92,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "checkpoints": {
+     "rows": 1150,
+     "data_bytes": 1113752,
+     "disk_bytes": 1490944
+    },
+    "checkpoint_blobs": {
+     "rows": 1150,
+     "data_bytes": 1677601,
+     "disk_bytes": 2179072
+    },
+    "checkpoint_writes": {
+     "rows": 2150,
+     "data_bytes": 1025500,
+     "disk_bytes": 1597440
+    }
+   },
+   "round": 0,
+   "over_p50_ms": 207.53998400000006,
+   "over_p95_ms": 363.59254365
+  },
+  {
+   "scenario": "concurrency",
+   "setup": "langgraph-sync",
+   "runs": 50,
+   "load1": 1.447265625,
+   "gap_p50_ms": 460.3082035,
+   "gap_p95_ms": 501.8155769,
+   "first_call_p50_ms": 229.1378295,
+   "first_call_p95_ms": 327.1523458,
+   "total_p50_ms": 5013.0626275,
+   "total_p95_ms": 5043.8533342,
+   "tail_p50_ms": 201.793568,
+   "runs_per_s": 9.891490333239679,
+   "model_calls": 11.0,
+   "db_rows": 89.0,
+   "db_data_bytes": 76353.62,
+   "db_disk_bytes": 105185.28,
+   "request_bytes": 38456.0,
+   "cache_read_bytes": 31816.08,
+   "cache_write_bytes": 5154.92,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "checkpoints": {
+     "rows": 1150,
+     "data_bytes": 1114128,
+     "disk_bytes": 1507328
+    },
+    "checkpoint_blobs": {
+     "rows": 1150,
+     "data_bytes": 1678053,
+     "disk_bytes": 2195456
+    },
+    "checkpoint_writes": {
+     "rows": 2150,
+     "data_bytes": 1025500,
+     "disk_bytes": 1556480
+    }
+   },
+   "round": 0,
+   "over_p50_ms": 396.044193,
+   "over_p95_ms": 427.42871425
+  },
+  {
+   "scenario": "steps-delay",
+   "setup": "sinuelo-http",
+   "runs": 2,
+   "load1": 1.3310546875,
+   "gap_p50_ms": 12.4998565,
+   "gap_p95_ms": 15.3113735,
+   "first_call_p50_ms": 20.4456875,
+   "first_call_p95_ms": 25.35255635,
+   "total_p50_ms": 11255.1931095,
+   "total_p95_ms": 11274.79976925,
+   "tail_p50_ms": 9.548622,
+   "runs_per_s": 0.0888477924056923,
+   "model_calls": 11.0,
+   "db_rows": 88.0,
+   "db_data_bytes": 39740.0,
+   "db_disk_bytes": 327680.0,
+   "request_bytes": 39948.0,
+   "cache_read_bytes": 30903.0,
+   "cache_write_bytes": 5386.0,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "runs": {
+     "rows": 2,
+     "data_bytes": 2766,
+     "disk_bytes": 335872
+    },
+    "run_events": {
+     "rows": 132,
+     "data_bytes": 48254,
+     "disk_bytes": 122880
+    },
+    "steps": {
+     "rows": 42,
+     "data_bytes": 28460,
+     "disk_bytes": 122880
+    },
+    "tasks": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 40960
+    },
+    "approvals": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 32768
+    }
+   },
+   "round": 0,
+   "over_p50_ms": 9.3608795,
+   "over_p95_ms": 11.490601850000001
+  },
+  {
+   "scenario": "steps-delay",
+   "setup": "plain",
+   "runs": 2,
+   "load1": 0.95654296875,
+   "gap_p50_ms": 3.1389769999999997,
+   "gap_p95_ms": 3.82077165,
+   "first_call_p50_ms": 1.1889405000000002,
+   "first_call_p95_ms": 1.44536175,
+   "total_p50_ms": 11136.8134855,
+   "total_p95_ms": 11170.96748245,
+   "tail_p50_ms": 1.2191165,
+   "runs_per_s": 0.08979214914214498,
+   "model_calls": 11.0,
+   "db_rows": 0.0,
+   "db_data_bytes": 0.0,
+   "db_disk_bytes": 0.0,
+   "request_bytes": 37554.0,
+   "cache_read_bytes": 30723.0,
+   "cache_write_bytes": 5346.0,
+   "uncached_bytes": 0.0,
+   "round": 0,
+   "over_p50_ms": 0.0,
+   "over_p95_ms": 0.0
+  },
+  {
+   "scenario": "steps-delay",
+   "setup": "langgraph-async",
+   "runs": 2,
+   "load1": 0.68408203125,
+   "gap_p50_ms": 9.087422,
+   "gap_p95_ms": 9.94738545,
+   "first_call_p50_ms": 4.5936305,
+   "first_call_p95_ms": 4.682307949999999,
+   "total_p50_ms": 11201.919111,
+   "total_p95_ms": 11232.1670004,
+   "tail_p50_ms": 5.832034,
+   "runs_per_s": 0.08927034993390488,
+   "model_calls": 11.0,
+   "db_rows": 89.0,
+   "db_data_bytes": 76440.0,
+   "db_disk_bytes": 221184.0,
+   "request_bytes": 38489.0,
+   "cache_read_bytes": 31488.0,
+   "cache_write_bytes": 5516.0,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "checkpoints": {
+     "rows": 46,
+     "data_bytes": 44600,
+     "disk_bytes": 131072
+    },
+    "checkpoint_blobs": {
+     "rows": 46,
+     "data_bytes": 67254,
+     "disk_bytes": 163840
+    },
+    "checkpoint_writes": {
+     "rows": 86,
+     "data_bytes": 41026,
+     "disk_bytes": 147456
+    }
+   },
+   "round": 0,
+   "over_p50_ms": 5.948445,
+   "over_p95_ms": 6.1266138
+  },
+  {
+   "scenario": "steps-delay",
+   "setup": "langgraph-sync",
+   "runs": 2,
+   "load1": 0.44921875,
+   "gap_p50_ms": 12.0463415,
+   "gap_p95_ms": 13.345736800000001,
+   "first_call_p50_ms": 9.105730000000001,
+   "first_call_p95_ms": 9.1206484,
+   "total_p50_ms": 11238.3760405,
+   "total_p95_ms": 11268.12922645,
+   "tail_p50_ms": 5.8298275,
+   "runs_per_s": 0.08898077829855137,
+   "model_calls": 11.0,
+   "db_rows": 89.0,
+   "db_data_bytes": 76399.5,
+   "db_disk_bytes": 221184.0,
+   "request_bytes": 38489.0,
+   "cache_read_bytes": 31488.0,
+   "cache_write_bytes": 5516.0,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "checkpoints": {
+     "rows": 46,
+     "data_bytes": 44676,
+     "disk_bytes": 131072
+    },
+    "checkpoint_blobs": {
+     "rows": 46,
+     "data_bytes": 67097,
+     "disk_bytes": 163840
+    },
+    "checkpoint_writes": {
+     "rows": 86,
+     "data_bytes": 41026,
+     "disk_bytes": 147456
+    }
+   },
+   "round": 0,
+   "over_p50_ms": 8.9073645,
+   "over_p95_ms": 9.52496515
+  },
+  {
+   "scenario": "steps-delay",
+   "setup": "sinuelo-sdk",
+   "runs": 2,
+   "load1": 0.294921875,
+   "gap_p50_ms": 25.549407000000002,
+   "gap_p95_ms": 35.5104193,
+   "first_call_p50_ms": 16.8204335,
+   "first_call_p95_ms": 22.528969249999996,
+   "total_p50_ms": 11380.8852185,
+   "total_p95_ms": 11389.88465465,
+   "tail_p50_ms": 7.4353095,
+   "runs_per_s": 0.08786654645318755,
+   "model_calls": 11.0,
+   "db_rows": 138.0,
+   "db_data_bytes": 47920.0,
+   "db_disk_bytes": 307200.0,
+   "request_bytes": 39948.0,
+   "cache_read_bytes": 30903.0,
+   "cache_write_bytes": 5386.0,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "runs": {
+     "rows": 2,
+     "data_bytes": 2702,
+     "disk_bytes": 163840
+    },
+    "run_events": {
+     "rows": 212,
+     "data_bytes": 57798,
+     "disk_bytes": 172032
+    },
+    "steps": {
+     "rows": 42,
+     "data_bytes": 28460,
+     "disk_bytes": 131072
+    },
+    "tasks": {
+     "rows": 20,
+     "data_bytes": 6880,
+     "disk_bytes": 114688
+    },
+    "approvals": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 32768
+    }
+   },
+   "round": 0,
+   "over_p50_ms": 22.41043,
+   "over_p95_ms": 31.68964765
+  },
+  {
+   "scenario": "concurrency-delay",
+   "setup": "plain",
+   "runs": 50,
+   "load1": 0.27392578125,
+   "gap_p50_ms": 2.630968,
+   "gap_p95_ms": 4.67004075,
+   "first_call_p50_ms": 26.0336725,
+   "first_call_p95_ms": 33.667370749999996,
+   "total_p50_ms": 11020.5383985,
+   "total_p95_ms": 11639.183753,
+   "tail_p50_ms": 1.2740155,
+   "runs_per_s": 4.219964207281449,
+   "model_calls": 11.0,
+   "db_rows": 0.0,
+   "db_data_bytes": 0.0,
+   "db_disk_bytes": 0.0,
+   "request_bytes": 37554.0,
+   "cache_read_bytes": 31081.08,
+   "cache_write_bytes": 4987.92,
+   "uncached_bytes": 0.0,
+   "round": 0,
+   "over_p50_ms": 0.0,
+   "over_p95_ms": 0.0
+  },
+  {
+   "scenario": "concurrency-delay",
+   "setup": "langgraph-async",
+   "runs": 50,
+   "load1": 0.212890625,
+   "gap_p50_ms": 11.490092,
+   "gap_p95_ms": 43.15726655,
+   "first_call_p50_ms": 108.195976,
+   "first_call_p95_ms": 157.8082916,
+   "total_p50_ms": 11221.895123,
+   "total_p95_ms": 11844.595637,
+   "tail_p50_ms": 5.7017945,
+   "runs_per_s": 4.1185861305244185,
+   "model_calls": 11.0,
+   "db_rows": 89.0,
+   "db_data_bytes": 76458.42,
+   "db_disk_bytes": 105185.28,
+   "request_bytes": 38489.0,
+   "cache_read_bytes": 31846.08,
+   "cache_write_bytes": 5157.92,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "checkpoints": {
+     "rows": 1150,
+     "data_bytes": 1114304,
+     "disk_bytes": 1499136
+    },
+    "checkpoint_blobs": {
+     "rows": 1150,
+     "data_bytes": 1682967,
+     "disk_bytes": 2187264
+    },
+    "checkpoint_writes": {
+     "rows": 2150,
+     "data_bytes": 1025650,
+     "disk_bytes": 1572864
+    }
+   },
+   "round": 0,
+   "over_p50_ms": 8.859124000000001,
+   "over_p95_ms": 38.487225800000004
+  },
+  {
+   "scenario": "concurrency-delay",
+   "setup": "langgraph-sync",
+   "runs": 50,
+   "load1": 0.54833984375,
+   "gap_p50_ms": 13.965781,
+   "gap_p95_ms": 30.8530775,
+   "first_call_p50_ms": 194.4095165,
+   "first_call_p95_ms": 238.56435845,
+   "total_p50_ms": 11337.8795585,
+   "total_p95_ms": 11948.78328655,
+   "tail_p50_ms": 5.108738000000001,
+   "runs_per_s": 4.10677396725661,
+   "model_calls": 11.0,
+   "db_rows": 89.0,
+   "db_data_bytes": 76393.9,
+   "db_disk_bytes": 105349.12,
+   "request_bytes": 38489.0,
+   "cache_read_bytes": 31846.08,
+   "cache_write_bytes": 5157.92,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "checkpoints": {
+     "rows": 1150,
+     "data_bytes": 1114040,
+     "disk_bytes": 1499136
+    },
+    "checkpoint_blobs": {
+     "rows": 1150,
+     "data_bytes": 1680005,
+     "disk_bytes": 2195456
+    },
+    "checkpoint_writes": {
+     "rows": 2150,
+     "data_bytes": 1025650,
+     "disk_bytes": 1572864
+    }
+   },
+   "round": 0,
+   "over_p50_ms": 11.334813,
+   "over_p95_ms": 26.18303675
+  },
+  {
+   "scenario": "concurrency-delay",
+   "setup": "sinuelo-sdk",
+   "runs": 50,
+   "load1": 0.54443359375,
+   "gap_p50_ms": 18.8079575,
+   "gap_p95_ms": 25.9120412,
+   "first_call_p50_ms": 120.7170495,
+   "first_call_p95_ms": 181.65160830000002,
+   "total_p50_ms": 11322.082971,
+   "total_p95_ms": 11894.56797985,
+   "tail_p50_ms": 5.0084824999999995,
+   "runs_per_s": 4.109850380851677,
+   "model_calls": 11.0,
+   "db_rows": 138.0,
+   "db_data_bytes": 47920.0,
+   "db_disk_bytes": 85032.96,
+   "request_bytes": 39948.0,
+   "cache_read_bytes": 31261.08,
+   "cache_write_bytes": 5027.92,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "runs": {
+     "rows": 50,
+     "data_bytes": 67550,
+     "disk_bytes": 548864
+    },
+    "run_events": {
+     "rows": 5300,
+     "data_bytes": 1444950,
+     "disk_bytes": 2113536
+    },
+    "steps": {
+     "rows": 1050,
+     "data_bytes": 711500,
+     "disk_bytes": 1196032
+    },
+    "tasks": {
+     "rows": 500,
+     "data_bytes": 172000,
+     "disk_bytes": 360448
+    },
+    "approvals": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 32768
+    }
+   },
+   "round": 0,
+   "over_p50_ms": 16.1769895,
+   "over_p95_ms": 21.24200045
+  },
+  {
+   "scenario": "concurrency-delay",
+   "setup": "sinuelo-http",
+   "runs": 50,
+   "load1": 0.64453125,
+   "gap_p50_ms": 10.4944115,
+   "gap_p95_ms": 14.469700800000002,
+   "first_call_p50_ms": 131.9712265,
+   "first_call_p95_ms": 204.52920344999998,
+   "total_p50_ms": 11232.2773475,
+   "total_p95_ms": 11872.4730581,
+   "tail_p50_ms": 5.5141,
+   "runs_per_s": 4.1279065965351895,
+   "model_calls": 11.0,
+   "db_rows": 88.0,
+   "db_data_bytes": 39740.0,
+   "db_disk_bytes": 107315.2,
+   "request_bytes": 39948.0,
+   "cache_read_bytes": 31261.08,
+   "cache_write_bytes": 5027.92,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "runs": {
+     "rows": 50,
+     "data_bytes": 69150,
+     "disk_bytes": 2400256
+    },
+    "run_events": {
+     "rows": 3300,
+     "data_bytes": 1206350,
+     "disk_bytes": 1687552
+    },
+    "steps": {
+     "rows": 1050,
+     "data_bytes": 711500,
+     "disk_bytes": 1204224
+    },
+    "tasks": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 40960
+    },
+    "approvals": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 32768
+    }
+   },
+   "round": 0,
+   "over_p50_ms": 7.8634435,
+   "over_p95_ms": 9.799660050000002
+  },
+  {
+   "scenario": "steps",
+   "setup": "plain",
+   "runs": 10,
+   "load1": 0.544921875,
+   "gap_p50_ms": 1.546964,
+   "gap_p95_ms": 1.74413355,
+   "first_call_p50_ms": 0.859834,
+   "first_call_p95_ms": 0.9738545000000001,
+   "total_p50_ms": 18.146964,
+   "total_p95_ms": 19.42377485,
+   "tail_p50_ms": 0.469384,
+   "runs_per_s": 55.21364383911199,
+   "model_calls": 11.0,
+   "db_rows": 0.0,
+   "db_data_bytes": 0.0,
+   "db_disk_bytes": 0.0,
+   "request_bytes": 37521.0,
+   "cache_read_bytes": 30991.4,
+   "cache_write_bytes": 5044.6,
+   "uncached_bytes": 0.0,
+   "round": 1,
+   "over_p50_ms": 0.0,
+   "over_p95_ms": 0.0
+  },
+  {
+   "scenario": "steps",
+   "setup": "sinuelo-http",
+   "runs": 10,
+   "load1": 0.58154296875,
+   "gap_p50_ms": 8.742676,
+   "gap_p95_ms": 11.81748065,
+   "first_call_p50_ms": 14.606038999999999,
+   "first_call_p95_ms": 18.690811050000004,
+   "total_p50_ms": 113.492853,
+   "total_p95_ms": 125.6676436,
+   "tail_p50_ms": 5.604183,
+   "runs_per_s": 8.850643629248479,
+   "model_calls": 11.0,
+   "db_rows": 88.0,
+   "db_data_bytes": 38929.4,
+   "db_disk_bytes": 189235.2,
+   "request_bytes": 39915.0,
+   "cache_read_bytes": 31171.4,
+   "cache_write_bytes": 5084.6,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "runs": {
+     "rows": 10,
+     "data_bytes": 13800,
+     "disk_bytes": 1146880
+    },
+    "run_events": {
+     "rows": 660,
+     "data_bytes": 235994,
+     "disk_bytes": 385024
+    },
+    "steps": {
+     "rows": 210,
+     "data_bytes": 139500,
+     "disk_bytes": 286720
+    },
+    "tasks": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 40960
+    },
+    "approvals": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 32768
+    }
+   },
+   "round": 1,
+   "over_p50_ms": 7.195711999999999,
+   "over_p95_ms": 10.0733471
+  },
+  {
+   "scenario": "steps",
+   "setup": "sinuelo-sdk",
+   "runs": 10,
+   "load1": 0.58154296875,
+   "gap_p50_ms": 18.42949,
+   "gap_p95_ms": 22.379178149999998,
+   "first_call_p50_ms": 11.041722,
+   "first_call_p95_ms": 15.163816500000001,
+   "total_p50_ms": 204.232502,
+   "total_p95_ms": 222.3364086,
+   "tail_p50_ms": 5.1349675,
+   "runs_per_s": 4.8484138112887445,
+   "model_calls": 11.0,
+   "db_rows": 138.0,
+   "db_data_bytes": 47311.0,
+   "db_disk_bytes": 117964.8,
+   "request_bytes": 39915.0,
+   "cache_read_bytes": 31171.4,
+   "cache_write_bytes": 5084.6,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "runs": {
+     "rows": 10,
+     "data_bytes": 13480,
+     "disk_bytes": 221184
+    },
+    "run_events": {
+     "rows": 1060,
+     "data_bytes": 285282,
+     "disk_bytes": 483328
+    },
+    "steps": {
+     "rows": 210,
+     "data_bytes": 139948,
+     "disk_bytes": 294912
+    },
+    "tasks": {
+     "rows": 100,
+     "data_bytes": 34400,
+     "disk_bytes": 147456
+    },
+    "approvals": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 32768
+    }
+   },
+   "round": 1,
+   "over_p50_ms": 16.882526000000002,
+   "over_p95_ms": 20.635044599999997
+  },
+  {
+   "scenario": "steps",
+   "setup": "langgraph-sync",
+   "runs": 10,
+   "load1": 0.615234375,
+   "gap_p50_ms": 8.9160575,
+   "gap_p95_ms": 10.805202999999999,
+   "first_call_p50_ms": 7.425405,
+   "first_call_p95_ms": 9.1539674,
+   "total_p50_ms": 101.97282200000001,
+   "total_p95_ms": 113.2331023,
+   "tail_p50_ms": 4.2250305,
+   "runs_per_s": 9.754028089279437,
+   "model_calls": 11.0,
+   "db_rows": 89.0,
+   "db_data_bytes": 76201.7,
+   "db_disk_bytes": 126156.8,
+   "request_bytes": 38456.0,
+   "cache_read_bytes": 31756.4,
+   "cache_write_bytes": 5214.6,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "checkpoints": {
+     "rows": 230,
+     "data_bytes": 222844,
+     "disk_bytes": 344064
+    },
+    "checkpoint_blobs": {
+     "rows": 230,
+     "data_bytes": 334073,
+     "disk_bytes": 532480
+    },
+    "checkpoint_writes": {
+     "rows": 430,
+     "data_bytes": 205100,
+     "disk_bytes": 385024
+    }
+   },
+   "round": 1,
+   "over_p50_ms": 7.369093500000001,
+   "over_p95_ms": 9.061069449999998
+  },
+  {
+   "scenario": "steps",
+   "setup": "langgraph-async",
+   "runs": 10,
+   "load1": 0.615234375,
+   "gap_p50_ms": 7.9677655000000005,
+   "gap_p95_ms": 9.3538273,
+   "first_call_p50_ms": 4.043991500000001,
+   "first_call_p95_ms": 5.7771376000000005,
+   "total_p50_ms": 91.2727575,
+   "total_p95_ms": 96.8427995,
+   "tail_p50_ms": 5.7009925,
+   "runs_per_s": 10.852464905866029,
+   "model_calls": 11.0,
+   "db_rows": 89.0,
+   "db_data_bytes": 76208.3,
+   "db_disk_bytes": 126156.8,
+   "request_bytes": 38456.0,
+   "cache_read_bytes": 31756.4,
+   "cache_write_bytes": 5214.6,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "checkpoints": {
+     "rows": 230,
+     "data_bytes": 222812,
+     "disk_bytes": 352256
+    },
+    "checkpoint_blobs": {
+     "rows": 230,
+     "data_bytes": 334171,
+     "disk_bytes": 516096
+    },
+    "checkpoint_writes": {
+     "rows": 430,
+     "data_bytes": 205100,
+     "disk_bytes": 393216
+    }
+   },
+   "round": 1,
+   "over_p50_ms": 6.4208015000000005,
+   "over_p95_ms": 7.609693750000001
+  },
+  {
+   "scenario": "long",
+   "setup": "langgraph-async",
+   "runs": 1,
+   "load1": 0.7265625,
+   "gap_p50_ms": 11.169643,
+   "gap_p95_ms": 16.45147125,
+   "first_call_p50_ms": 5.270994,
+   "first_call_p95_ms": 5.270994,
+   "total_p50_ms": 1285.117109,
+   "total_p95_ms": 1285.117109,
+   "tail_p50_ms": 82.55693,
+   "runs_per_s": 0.7781392006975452,
+   "model_calls": 101.0,
+   "db_rows": 809.0,
+   "db_data_bytes": 1684020.0,
+   "db_disk_bytes": 2252800.0,
+   "request_bytes": 2673892.0,
+   "cache_read_bytes": 2599470.0,
+   "cache_write_bytes": 51697.0,
+   "uncached_bytes": 0.0,
+   "early_gap_p50_ms": 8.437296,
+   "late_gap_p50_ms": 14.354579000000001,
+   "db_tables": {
+    "checkpoints": {
+     "rows": 203,
+     "data_bytes": 204626,
+     "disk_bytes": 335872
+    },
+    "checkpoint_blobs": {
+     "rows": 203,
+     "data_bytes": 1286352,
+     "disk_bytes": 1572864
+    },
+    "checkpoint_writes": {
+     "rows": 403,
+     "data_bytes": 193042,
+     "disk_bytes": 344064
+    }
+   },
+   "round": 1,
+   "over_p50_ms": 8.3287785,
+   "over_p95_ms": 12.35796765
+  },
+  {
+   "scenario": "long",
+   "setup": "plain",
+   "runs": 1,
+   "load1": 0.74853515625,
+   "gap_p50_ms": 2.8408645,
+   "gap_p95_ms": 4.0935036,
+   "first_call_p50_ms": 0.965401,
+   "first_call_p95_ms": 0.965401,
+   "total_p50_ms": 392.12845,
+   "total_p95_ms": 392.12845,
+   "tail_p50_ms": 0.851749,
+   "runs_per_s": 2.55018476726185,
+   "model_calls": 101.0,
+   "db_rows": 0.0,
+   "db_data_bytes": 0.0,
+   "db_disk_bytes": 0.0,
+   "request_bytes": 2588042.0,
+   "cache_read_bytes": 2515320.0,
+   "cache_write_bytes": 49997.0,
+   "uncached_bytes": 0.0,
+   "early_gap_p50_ms": 1.968297,
+   "late_gap_p50_ms": 3.7322305,
+   "round": 1,
+   "over_p50_ms": 0.0,
+   "over_p95_ms": 0.0
+  },
+  {
+   "scenario": "long",
+   "setup": "sinuelo-http",
+   "runs": 1,
+   "load1": 0.74853515625,
+   "gap_p50_ms": 10.9424365,
+   "gap_p95_ms": 14.362963399999998,
+   "first_call_p50_ms": 20.615815,
+   "first_call_p95_ms": 20.615815,
+   "total_p50_ms": 1178.858708,
+   "total_p95_ms": 1178.858708,
+   "tail_p50_ms": 5.861539,
+   "runs_per_s": 0.8482780788009415,
+   "model_calls": 101.0,
+   "db_rows": 808.0,
+   "db_data_bytes": 364638.0,
+   "db_disk_bytes": 1867776.0,
+   "request_bytes": 2742131.0,
+   "cache_read_bytes": 2535120.0,
+   "cache_write_bytes": 50397.0,
+   "uncached_bytes": 0.0,
+   "early_gap_p50_ms": 10.714566999999999,
+   "late_gap_p50_ms": 12.26534,
+   "db_tables": {
+    "runs": {
+     "rows": 1,
+     "data_bytes": 1381,
+     "disk_bytes": 1122304
+    },
+    "run_events": {
+     "rows": 606,
+     "data_bytes": 226190,
+     "disk_bytes": 376832
+    },
+    "steps": {
+     "rows": 201,
+     "data_bytes": 137067,
+     "disk_bytes": 294912
+    },
+    "tasks": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 40960
+    },
+    "approvals": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 32768
+    }
+   },
+   "round": 1,
+   "over_p50_ms": 8.101571999999999,
+   "over_p95_ms": 10.269459799999998
+  },
+  {
+   "scenario": "long",
+   "setup": "sinuelo-sdk",
+   "runs": 1,
+   "load1": 0.74853515625,
+   "gap_p50_ms": 27.343384999999998,
+   "gap_p95_ms": 33.421583,
+   "first_call_p50_ms": 26.77444,
+   "first_call_p95_ms": 26.77444,
+   "total_p50_ms": 2813.858351,
+   "total_p95_ms": 2813.858351,
+   "tail_p50_ms": 5.611736,
+   "runs_per_s": 0.35538391605413117,
+   "model_calls": 101.0,
+   "db_rows": 1308.0,
+   "db_data_bytes": 448468.0,
+   "db_disk_bytes": 1146880.0,
+   "request_bytes": 2742131.0,
+   "cache_read_bytes": 2535120.0,
+   "cache_write_bytes": 50397.0,
+   "uncached_bytes": 0.0,
+   "early_gap_p50_ms": 24.899531000000003,
+   "late_gap_p50_ms": 30.8320645,
+   "db_tables": {
+    "runs": {
+     "rows": 1,
+     "data_bytes": 1349,
+     "disk_bytes": 204800
+    },
+    "run_events": {
+     "rows": 1006,
+     "data_bytes": 274898,
+     "disk_bytes": 458752
+    },
+    "steps": {
+     "rows": 201,
+     "data_bytes": 137459,
+     "disk_bytes": 294912
+    },
+    "tasks": {
+     "rows": 100,
+     "data_bytes": 34762,
+     "disk_bytes": 155648
+    },
+    "approvals": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 32768
+    }
+   },
+   "round": 1,
+   "over_p50_ms": 24.5025205,
+   "over_p95_ms": 29.3280794
+  },
+  {
+   "scenario": "long",
+   "setup": "langgraph-sync",
+   "runs": 1,
+   "load1": 0.76904296875,
+   "gap_p50_ms": 13.7661725,
+   "gap_p95_ms": 17.64331465,
+   "first_call_p50_ms": 8.646208,
+   "first_call_p95_ms": 8.646208,
+   "total_p50_ms": 1413.523861,
+   "total_p95_ms": 1413.523861,
+   "tail_p50_ms": 5.76994,
+   "runs_per_s": 0.7074518001362553,
+   "model_calls": 101.0,
+   "db_rows": 809.0,
+   "db_data_bytes": 1683801.0,
+   "db_disk_bytes": 2244608.0,
+   "request_bytes": 2673892.0,
+   "cache_read_bytes": 2599470.0,
+   "cache_write_bytes": 51697.0,
+   "uncached_bytes": 0.0,
+   "early_gap_p50_ms": 10.452681,
+   "late_gap_p50_ms": 16.1033045,
+   "db_tables": {
+    "checkpoints": {
+     "rows": 203,
+     "data_bytes": 203930,
+     "disk_bytes": 319488
+    },
+    "checkpoint_blobs": {
+     "rows": 203,
+     "data_bytes": 1286829,
+     "disk_bytes": 1581056
+    },
+    "checkpoint_writes": {
+     "rows": 403,
+     "data_bytes": 193042,
+     "disk_bytes": 344064
+    }
+   },
+   "round": 1,
+   "over_p50_ms": 10.925308,
+   "over_p95_ms": 13.54981105
+  },
+  {
+   "scenario": "fanout",
+   "setup": "langgraph-sync",
+   "runs": 5,
+   "load1": 0.78759765625,
+   "gap_p50_ms": 514.337986,
+   "gap_p95_ms": 514.6204663999999,
+   "first_call_p50_ms": 9.048231,
+   "first_call_p95_ms": 10.4681564,
+   "total_p50_ms": 528.049938,
+   "total_p95_ms": 529.6398582,
+   "tail_p50_ms": 4.951962,
+   "runs_per_s": 1.893553185835768,
+   "model_calls": 2.0,
+   "db_rows": 17.0,
+   "db_data_bytes": 13607.4,
+   "db_disk_bytes": 63897.6,
+   "request_bytes": 4169.0,
+   "cache_read_bytes": 1444.8,
+   "cache_write_bytes": 2656.2,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "checkpoints": {
+     "rows": 25,
+     "data_bytes": 20486,
+     "disk_bytes": 106496
+    },
+    "checkpoint_blobs": {
+     "rows": 25,
+     "data_bytes": 26997,
+     "disk_bytes": 106496
+    },
+    "checkpoint_writes": {
+     "rows": 35,
+     "data_bytes": 20554,
+     "disk_bytes": 106496
+    }
+   },
+   "round": 1,
+   "over_p50_ms": 10.630417000000023,
+   "over_p95_ms": 10.605541799999969
+  },
+  {
+   "scenario": "fanout",
+   "setup": "langgraph-async",
+   "runs": 5,
+   "load1": 0.72412109375,
+   "gap_p50_ms": 511.122187,
+   "gap_p95_ms": 512.0330906,
+   "first_call_p50_ms": 4.874159,
+   "first_call_p95_ms": 5.4742825999999996,
+   "total_p50_ms": 521.979987,
+   "total_p95_ms": 523.7631538,
+   "tail_p50_ms": 5.453133,
+   "runs_per_s": 1.9158848189466255,
+   "model_calls": 2.0,
+   "db_rows": 17.0,
+   "db_data_bytes": 13604.6,
+   "db_disk_bytes": 63897.6,
+   "request_bytes": 4169.0,
+   "cache_read_bytes": 1444.8,
+   "cache_write_bytes": 2656.2,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "checkpoints": {
+     "rows": 25,
+     "data_bytes": 20458,
+     "disk_bytes": 106496
+    },
+    "checkpoint_blobs": {
+     "rows": 25,
+     "data_bytes": 27010,
+     "disk_bytes": 106496
+    },
+    "checkpoint_writes": {
+     "rows": 35,
+     "data_bytes": 20555,
+     "disk_bytes": 106496
+    }
+   },
+   "round": 1,
+   "over_p50_ms": 7.414618000000019,
+   "over_p95_ms": 8.018166000000065
+  },
+  {
+   "scenario": "fanout",
+   "setup": "plain",
+   "runs": 5,
+   "load1": 0.666015625,
+   "gap_p50_ms": 503.707569,
+   "gap_p95_ms": 504.0149246,
+   "first_call_p50_ms": 1.190104,
+   "first_call_p95_ms": 1.3923874,
+   "total_p50_ms": 506.295947,
+   "total_p95_ms": 506.8363738,
+   "tail_p50_ms": 1.173501,
+   "runs_per_s": 1.9744001737522698,
+   "model_calls": 2.0,
+   "db_rows": 0.0,
+   "db_data_bytes": 0.0,
+   "db_disk_bytes": 0.0,
+   "request_bytes": 4084.0,
+   "cache_read_bytes": 1444.8,
+   "cache_write_bytes": 2571.2,
+   "uncached_bytes": 0.0,
+   "round": 1,
+   "over_p50_ms": 0.0,
+   "over_p95_ms": 0.0
+  },
+  {
+   "scenario": "fanout",
+   "setup": "sinuelo-http",
+   "runs": 5,
+   "load1": 0.6123046875,
+   "gap_p50_ms": 520.578219,
+   "gap_p95_ms": 527.0576568,
+   "first_call_p50_ms": 15.128218,
+   "first_call_p95_ms": 19.9315578,
+   "total_p50_ms": 541.378166,
+   "total_p95_ms": 552.7962836,
+   "tail_p50_ms": 5.253766,
+   "runs_per_s": 1.8360071772325977,
+   "model_calls": 2.0,
+   "db_rows": 32.0,
+   "db_data_bytes": 14253.4,
+   "db_disk_bytes": 106496.0,
+   "request_bytes": 4344.0,
+   "cache_read_bytes": 1444.8,
+   "cache_write_bytes": 2591.2,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "runs": {
+     "rows": 5,
+     "data_bytes": 6960,
+     "disk_bytes": 221184
+    },
+    "run_events": {
+     "rows": 120,
+     "data_bytes": 37234,
+     "disk_bytes": 114688
+    },
+    "steps": {
+     "rows": 35,
+     "data_bytes": 27073,
+     "disk_bytes": 122880
+    },
+    "tasks": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 40960
+    },
+    "approvals": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 32768
+    }
+   },
+   "round": 1,
+   "over_p50_ms": 16.870650000000012,
+   "over_p95_ms": 23.042732200000046
+  },
+  {
+   "scenario": "fanout",
+   "setup": "sinuelo-sdk",
+   "runs": 5,
+   "load1": 0.56298828125,
+   "gap_p50_ms": 546.673155,
+   "gap_p95_ms": 559.0339302,
+   "first_call_p50_ms": 12.800613,
+   "first_call_p95_ms": 19.2802898,
+   "total_p50_ms": 567.448313,
+   "total_p95_ms": 584.8515961999999,
+   "tail_p50_ms": 6.357763,
+   "runs_per_s": 1.7562671309830444,
+   "model_calls": 2.0,
+   "db_rows": 45.0,
+   "db_data_bytes": 16998.8,
+   "db_disk_bytes": 121241.6,
+   "request_bytes": 4344.0,
+   "cache_read_bytes": 1444.8,
+   "cache_write_bytes": 2591.2,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "runs": {
+     "rows": 5,
+     "data_bytes": 6800,
+     "disk_bytes": 180224
+    },
+    "run_events": {
+     "rows": 160,
+     "data_bytes": 41880,
+     "disk_bytes": 147456
+    },
+    "steps": {
+     "rows": 35,
+     "data_bytes": 26989,
+     "disk_bytes": 122880
+    },
+    "tasks": {
+     "rows": 25,
+     "data_bytes": 9325,
+     "disk_bytes": 122880
+    },
+    "approvals": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 32768
+    }
+   },
+   "round": 1,
+   "over_p50_ms": 42.96558599999997,
+   "over_p95_ms": 55.019005600000014
+  },
+  {
+   "scenario": "concurrency",
+   "setup": "sinuelo-sdk",
+   "runs": 50,
+   "load1": 0.75830078125,
+   "gap_p50_ms": 44.079753,
+   "gap_p95_ms": 71.1441075,
+   "first_call_p50_ms": 1075.0625845,
+   "first_call_p95_ms": 2130.31937395,
+   "total_p50_ms": 1552.6217495,
+   "total_p95_ms": 2510.03390795,
+   "tail_p50_ms": 9.3973455,
+   "runs_per_s": 19.340603596193997,
+   "model_calls": 11.0,
+   "db_rows": 138.0,
+   "db_data_bytes": 47541.72,
+   "db_disk_bytes": 88145.92,
+   "request_bytes": 39915.0,
+   "cache_read_bytes": 31231.08,
+   "cache_write_bytes": 5024.92,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "runs": {
+     "rows": 50,
+     "data_bytes": 67400,
+     "disk_bytes": 679936
+    },
+    "run_events": {
+     "rows": 5300,
+     "data_bytes": 1432934,
+     "disk_bytes": 2088960
+    },
+    "steps": {
+     "rows": 1050,
+     "data_bytes": 704752,
+     "disk_bytes": 1220608
+    },
+    "tasks": {
+     "rows": 500,
+     "data_bytes": 172000,
+     "disk_bytes": 385024
+    },
+    "approvals": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 32768
+    }
+   },
+   "round": 1,
+   "over_p50_ms": -20.780545000000004,
+   "over_p95_ms": -0.4891712499999983
+  },
+  {
+   "scenario": "concurrency",
+   "setup": "langgraph-sync",
+   "runs": 50,
+   "load1": 0.77783203125,
+   "gap_p50_ms": 402.459425,
+   "gap_p95_ms": 440.42042405,
+   "first_call_p50_ms": 210.1951635,
+   "first_call_p95_ms": 306.31620535,
+   "total_p50_ms": 4445.284464,
+   "total_p95_ms": 4472.7520112,
+   "tail_p50_ms": 194.444984,
+   "runs_per_s": 11.152341075672966,
+   "model_calls": 11.0,
+   "db_rows": 89.0,
+   "db_data_bytes": 76367.28,
+   "db_disk_bytes": 105021.44,
+   "request_bytes": 38456.0,
+   "cache_read_bytes": 31816.08,
+   "cache_write_bytes": 5154.92,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "checkpoints": {
+     "rows": 1150,
+     "data_bytes": 1114656,
+     "disk_bytes": 1499136
+    },
+    "checkpoint_blobs": {
+     "rows": 1150,
+     "data_bytes": 1678208,
+     "disk_bytes": 2195456
+    },
+    "checkpoint_writes": {
+     "rows": 2150,
+     "data_bytes": 1025500,
+     "disk_bytes": 1556480
+    }
+   },
+   "round": 1,
+   "over_p50_ms": 337.599127,
+   "over_p95_ms": 368.7871453
+  },
+  {
+   "scenario": "concurrency",
+   "setup": "langgraph-async",
+   "runs": 50,
+   "load1": 0.8759765625,
+   "gap_p50_ms": 254.21904999999998,
+   "gap_p95_ms": 423.71219709999997,
+   "first_call_p50_ms": 97.16453849999999,
+   "first_call_p95_ms": 188.4231022,
+   "total_p50_ms": 4074.2673595,
+   "total_p95_ms": 4093.91694655,
+   "tail_p50_ms": 1260.976811,
+   "runs_per_s": 12.180486042587503,
+   "model_calls": 11.0,
+   "db_rows": 89.0,
+   "db_data_bytes": 76335.38,
+   "db_disk_bytes": 105512.96,
+   "request_bytes": 38456.0,
+   "cache_read_bytes": 31816.08,
+   "cache_write_bytes": 5154.92,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "checkpoints": {
+     "rows": 1150,
+     "data_bytes": 1114316,
+     "disk_bytes": 1490944
+    },
+    "checkpoint_blobs": {
+     "rows": 1150,
+     "data_bytes": 1676953,
+     "disk_bytes": 2187264
+    },
+    "checkpoint_writes": {
+     "rows": 2150,
+     "data_bytes": 1025500,
+     "disk_bytes": 1597440
+    }
+   },
+   "round": 1,
+   "over_p50_ms": 189.35875199999998,
+   "over_p95_ms": 352.07891835
+  },
+  {
+   "scenario": "concurrency",
+   "setup": "plain",
+   "runs": 50,
+   "load1": 0.96630859375,
+   "gap_p50_ms": 64.860298,
+   "gap_p95_ms": 71.63327875,
+   "first_call_p50_ms": 33.7319855,
+   "first_call_p95_ms": 43.71110915,
+   "total_p50_ms": 688.9091685000001,
+   "total_p95_ms": 690.90486835,
+   "tail_p50_ms": 11.618534499999999,
+   "runs_per_s": 70.07588490948011,
+   "model_calls": 11.0,
+   "db_rows": 0.0,
+   "db_data_bytes": 0.0,
+   "db_disk_bytes": 0.0,
+   "request_bytes": 37521.0,
+   "cache_read_bytes": 31051.08,
+   "cache_write_bytes": 4984.92,
+   "uncached_bytes": 0.0,
+   "round": 1,
+   "over_p50_ms": 0.0,
+   "over_p95_ms": 0.0
+  },
+  {
+   "scenario": "concurrency",
+   "setup": "sinuelo-http",
+   "runs": 50,
+   "load1": 0.96630859375,
+   "gap_p50_ms": 121.36610350000001,
+   "gap_p95_ms": 148.3801782,
+   "first_call_p50_ms": 312.6829125,
+   "first_call_p95_ms": 738.653425,
+   "total_p50_ms": 1568.2997504999998,
+   "total_p95_ms": 1746.6260195,
+   "tail_p50_ms": 31.453521000000002,
+   "runs_per_s": 28.39182517879921,
+   "model_calls": 11.0,
+   "db_rows": 88.0,
+   "db_data_bytes": 39061.0,
+   "db_disk_bytes": 101416.96,
+   "request_bytes": 39915.0,
+   "cache_read_bytes": 31231.08,
+   "cache_write_bytes": 5024.92,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "runs": {
+     "rows": 50,
+     "data_bytes": 69000,
+     "disk_bytes": 2138112
+    },
+    "run_events": {
+     "rows": 3300,
+     "data_bytes": 1184142,
+     "disk_bytes": 1646592
+    },
+    "steps": {
+     "rows": 1050,
+     "data_bytes": 699908,
+     "disk_bytes": 1212416
+    },
+    "tasks": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 40960
+    },
+    "approvals": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 32768
+    }
+   },
+   "round": 1,
+   "over_p50_ms": 56.50580550000001,
+   "over_p95_ms": 76.74689944999999
+  },
+  {
+   "scenario": "steps-delay",
+   "setup": "sinuelo-http",
+   "runs": 2,
+   "load1": 1.04931640625,
+   "gap_p50_ms": 13.866991500000001,
+   "gap_p95_ms": 18.71041275,
+   "first_call_p50_ms": 22.235503,
+   "first_call_p95_ms": 25.8441385,
+   "total_p50_ms": 11421.3425455,
+   "total_p95_ms": 12174.20425315,
+   "tail_p50_ms": 7.0538895,
+   "runs_per_s": 0.08755531497839625,
+   "model_calls": 11.0,
+   "db_rows": 88.0,
+   "db_data_bytes": 39740.0,
+   "db_disk_bytes": 331776.0,
+   "request_bytes": 39948.0,
+   "cache_read_bytes": 30903.0,
+   "cache_write_bytes": 5386.0,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "runs": {
+     "rows": 2,
+     "data_bytes": 2766,
+     "disk_bytes": 344064
+    },
+    "run_events": {
+     "rows": 132,
+     "data_bytes": 48254,
+     "disk_bytes": 122880
+    },
+    "steps": {
+     "rows": 42,
+     "data_bytes": 28460,
+     "disk_bytes": 122880
+    },
+    "tasks": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 40960
+    },
+    "approvals": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 32768
+    }
+   },
+   "round": 1,
+   "over_p50_ms": 11.009336000000001,
+   "over_p95_ms": 14.543922499999997
+  },
+  {
+   "scenario": "steps-delay",
+   "setup": "sinuelo-sdk",
+   "runs": 2,
+   "load1": 0.8505859375,
+   "gap_p50_ms": 23.3600675,
+   "gap_p95_ms": 27.4423336,
+   "first_call_p50_ms": 18.128687,
+   "first_call_p95_ms": 20.477213600000002,
+   "total_p50_ms": 11507.472349,
+   "total_p95_ms": 12249.8079649,
+   "tail_p50_ms": 8.0291815,
+   "runs_per_s": 0.08689998220773267,
+   "model_calls": 11.0,
+   "db_rows": 138.0,
+   "db_data_bytes": 47920.0,
+   "db_disk_bytes": 303104.0,
+   "request_bytes": 39948.0,
+   "cache_read_bytes": 30903.0,
+   "cache_write_bytes": 5386.0,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "runs": {
+     "rows": 2,
+     "data_bytes": 2702,
+     "disk_bytes": 163840
+    },
+    "run_events": {
+     "rows": 212,
+     "data_bytes": 57798,
+     "disk_bytes": 163840
+    },
+    "steps": {
+     "rows": 42,
+     "data_bytes": 28460,
+     "disk_bytes": 131072
+    },
+    "tasks": {
+     "rows": 20,
+     "data_bytes": 6880,
+     "disk_bytes": 114688
+    },
+    "approvals": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 32768
+    }
+   },
+   "round": 1,
+   "over_p50_ms": 20.502412,
+   "over_p95_ms": 23.27584335
+  },
+  {
+   "scenario": "steps-delay",
+   "setup": "langgraph-sync",
+   "runs": 2,
+   "load1": 0.64013671875,
+   "gap_p50_ms": 11.4135075,
+   "gap_p95_ms": 12.50227415,
+   "first_call_p50_ms": 8.6493295,
+   "first_call_p95_ms": 8.94444715,
+   "total_p50_ms": 11377.469996,
+   "total_p95_ms": 12115.4487677,
+   "tail_p50_ms": 6.0895785,
+   "runs_per_s": 0.08789294366220361,
+   "model_calls": 11.0,
+   "db_rows": 89.0,
+   "db_data_bytes": 76347.5,
+   "db_disk_bytes": 217088.0,
+   "request_bytes": 38489.0,
+   "cache_read_bytes": 31488.0,
+   "cache_write_bytes": 5516.0,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "checkpoints": {
+     "rows": 46,
+     "data_bytes": 44512,
+     "disk_bytes": 131072
+    },
+    "checkpoint_blobs": {
+     "rows": 46,
+     "data_bytes": 67157,
+     "disk_bytes": 163840
+    },
+    "checkpoint_writes": {
+     "rows": 86,
+     "data_bytes": 41026,
+     "disk_bytes": 139264
+    }
+   },
+   "round": 1,
+   "over_p50_ms": 8.555852,
+   "over_p95_ms": 8.3357839
+  },
+  {
+   "scenario": "steps-delay",
+   "setup": "langgraph-async",
+   "runs": 2,
+   "load1": 0.50146484375,
+   "gap_p50_ms": 8.567449,
+   "gap_p95_ms": 9.9003907,
+   "first_call_p50_ms": 5.2279105,
+   "first_call_p95_ms": 5.43797905,
+   "total_p50_ms": 11348.336394,
+   "total_p95_ms": 12089.9009187,
+   "tail_p50_ms": 6.2572875,
+   "runs_per_s": 0.08811858501583404,
+   "model_calls": 11.0,
+   "db_rows": 89.0,
+   "db_data_bytes": 76384.0,
+   "db_disk_bytes": 225280.0,
+   "request_bytes": 38489.0,
+   "cache_read_bytes": 31488.0,
+   "cache_write_bytes": 5516.0,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "checkpoints": {
+     "rows": 46,
+     "data_bytes": 44532,
+     "disk_bytes": 131072
+    },
+    "checkpoint_blobs": {
+     "rows": 46,
+     "data_bytes": 67210,
+     "disk_bytes": 172032
+    },
+    "checkpoint_writes": {
+     "rows": 86,
+     "data_bytes": 41026,
+     "disk_bytes": 147456
+    }
+   },
+   "round": 1,
+   "over_p50_ms": 5.7097935,
+   "over_p95_ms": 5.733900449999999
+  },
+  {
+   "scenario": "steps-delay",
+   "setup": "plain",
+   "runs": 2,
+   "load1": 0.3583984375,
+   "gap_p50_ms": 2.8576555,
+   "gap_p95_ms": 4.166490250000002,
+   "first_call_p50_ms": 1.253659,
+   "first_call_p95_ms": 1.5302524000000002,
+   "total_p50_ms": 11281.8969545,
+   "total_p95_ms": 12020.24924375,
+   "tail_p50_ms": 1.1551995,
+   "runs_per_s": 0.08863740048615507,
+   "model_calls": 11.0,
+   "db_rows": 0.0,
+   "db_data_bytes": 0.0,
+   "db_disk_bytes": 0.0,
+   "request_bytes": 37554.0,
+   "cache_read_bytes": 30723.0,
+   "cache_write_bytes": 5346.0,
+   "uncached_bytes": 0.0,
+   "round": 1,
+   "over_p50_ms": 0.0,
+   "over_p95_ms": 0.0
+  },
+  {
+   "scenario": "concurrency-delay",
+   "setup": "plain",
+   "runs": 50,
+   "load1": 0.2353515625,
+   "gap_p50_ms": 2.4364945000000002,
+   "gap_p95_ms": 4.2420773,
+   "first_call_p50_ms": 20.0283605,
+   "first_call_p95_ms": 26.00908925,
+   "total_p50_ms": 11113.739982,
+   "total_p95_ms": 11661.915989,
+   "tail_p50_ms": 1.132098,
+   "runs_per_s": 4.166575566922399,
+   "model_calls": 11.0,
+   "db_rows": 0.0,
+   "db_data_bytes": 0.0,
+   "db_disk_bytes": 0.0,
+   "request_bytes": 37554.0,
+   "cache_read_bytes": 31081.08,
+   "cache_write_bytes": 4987.92,
+   "uncached_bytes": 0.0,
+   "round": 1,
+   "over_p50_ms": 0.0,
+   "over_p95_ms": 0.0
+  },
+  {
+   "scenario": "concurrency-delay",
+   "setup": "sinuelo-http",
+   "runs": 50,
+   "load1": 0.1826171875,
+   "gap_p50_ms": 9.8076985,
+   "gap_p95_ms": 14.327038200000002,
+   "first_call_p50_ms": 134.268034,
+   "first_call_p95_ms": 202.12536805,
+   "total_p50_ms": 11308.4547665,
+   "total_p95_ms": 11905.7273235,
+   "tail_p50_ms": 5.522691,
+   "runs_per_s": 4.134278251611786,
+   "model_calls": 11.0,
+   "db_rows": 88.0,
+   "db_data_bytes": 39740.0,
+   "db_disk_bytes": 90275.84,
+   "request_bytes": 39948.0,
+   "cache_read_bytes": 31261.08,
+   "cache_write_bytes": 5027.92,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "runs": {
+     "rows": 50,
+     "data_bytes": 69150,
+     "disk_bytes": 1572864
+    },
+    "run_events": {
+     "rows": 3300,
+     "data_bytes": 1206350,
+     "disk_bytes": 1662976
+    },
+    "steps": {
+     "rows": 1050,
+     "data_bytes": 711500,
+     "disk_bytes": 1204224
+    },
+    "tasks": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 40960
+    },
+    "approvals": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 32768
+    }
+   },
+   "round": 1,
+   "over_p50_ms": 7.3712040000000005,
+   "over_p95_ms": 10.084960900000002
+  },
+  {
+   "scenario": "concurrency-delay",
+   "setup": "sinuelo-sdk",
+   "runs": 50,
+   "load1": 0.154296875,
+   "gap_p50_ms": 19.189066,
+   "gap_p95_ms": 25.979309,
+   "first_call_p50_ms": 124.27319,
+   "first_call_p95_ms": 198.32451385,
+   "total_p50_ms": 11407.130516500001,
+   "total_p95_ms": 11907.1342209,
+   "tail_p50_ms": 6.0856455,
+   "runs_per_s": 4.071379886205236,
+   "model_calls": 11.0,
+   "db_rows": 138.0,
+   "db_data_bytes": 47920.0,
+   "db_disk_bytes": 90603.52,
+   "request_bytes": 39948.0,
+   "cache_read_bytes": 31261.08,
+   "cache_write_bytes": 5027.92,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "runs": {
+     "rows": 50,
+     "data_bytes": 67550,
+     "disk_bytes": 778240
+    },
+    "run_events": {
+     "rows": 5300,
+     "data_bytes": 1444950,
+     "disk_bytes": 2129920
+    },
+    "steps": {
+     "rows": 1050,
+     "data_bytes": 711500,
+     "disk_bytes": 1228800
+    },
+    "tasks": {
+     "rows": 500,
+     "data_bytes": 172000,
+     "disk_bytes": 360448
+    },
+    "approvals": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 32768
+    }
+   },
+   "round": 1,
+   "over_p50_ms": 16.752571500000002,
+   "over_p95_ms": 21.737231700000002
+  },
+  {
+   "scenario": "concurrency-delay",
+   "setup": "langgraph-sync",
+   "runs": 50,
+   "load1": 0.470703125,
+   "gap_p50_ms": 14.002097500000001,
+   "gap_p95_ms": 45.27431435000001,
+   "first_call_p50_ms": 187.6717095,
+   "first_call_p95_ms": 236.7354364,
+   "total_p50_ms": 11460.387827999999,
+   "total_p95_ms": 12015.395687799999,
+   "tail_p50_ms": 5.078856999999999,
+   "runs_per_s": 4.069620372215892,
+   "model_calls": 11.0,
+   "db_rows": 89.0,
+   "db_data_bytes": 76420.36,
+   "db_disk_bytes": 105349.12,
+   "request_bytes": 38489.0,
+   "cache_read_bytes": 31846.08,
+   "cache_write_bytes": 5157.92,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "checkpoints": {
+     "rows": 1150,
+     "data_bytes": 1114480,
+     "disk_bytes": 1499136
+    },
+    "checkpoint_blobs": {
+     "rows": 1150,
+     "data_bytes": 1680888,
+     "disk_bytes": 2195456
+    },
+    "checkpoint_writes": {
+     "rows": 2150,
+     "data_bytes": 1025650,
+     "disk_bytes": 1572864
+    }
+   },
+   "round": 1,
+   "over_p50_ms": 11.565603000000001,
+   "over_p95_ms": 41.03223705000001
+  },
+  {
+   "scenario": "concurrency-delay",
+   "setup": "langgraph-async",
+   "runs": 50,
+   "load1": 0.6435546875,
+   "gap_p50_ms": 11.2471025,
+   "gap_p95_ms": 37.45349960000001,
+   "first_call_p50_ms": 110.013306,
+   "first_call_p95_ms": 158.80686540000002,
+   "total_p50_ms": 11326.912919999999,
+   "total_p95_ms": 11899.9186765,
+   "tail_p50_ms": 6.8146165,
+   "runs_per_s": 4.105263625903433,
+   "model_calls": 11.0,
+   "db_rows": 89.0,
+   "db_data_bytes": 76420.2,
+   "db_disk_bytes": 105349.12,
+   "request_bytes": 38489.0,
+   "cache_read_bytes": 31846.08,
+   "cache_write_bytes": 5157.92,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "checkpoints": {
+     "rows": 1150,
+     "data_bytes": 1114388,
+     "disk_bytes": 1490944
+    },
+    "checkpoint_blobs": {
+     "rows": 1150,
+     "data_bytes": 1680972,
+     "disk_bytes": 2203648
+    },
+    "checkpoint_writes": {
+     "rows": 2150,
+     "data_bytes": 1025650,
+     "disk_bytes": 1572864
+    }
+   },
+   "round": 1,
+   "over_p50_ms": 8.810608,
+   "over_p95_ms": 33.21142230000001
+  },
+  {
+   "scenario": "steps",
+   "setup": "langgraph-sync",
+   "runs": 10,
+   "load1": 0.5,
+   "gap_p50_ms": 9.112236,
+   "gap_p95_ms": 10.4298357,
+   "first_call_p50_ms": 7.160344500000001,
+   "first_call_p95_ms": 10.018612550000002,
+   "total_p50_ms": 106.1053285,
+   "total_p95_ms": 113.0502868,
+   "tail_p50_ms": 4.5475955,
+   "runs_per_s": 9.480731005355194,
+   "model_calls": 11.0,
+   "db_rows": 89.0,
+   "db_data_bytes": 76198.8,
+   "db_disk_bytes": 124518.4,
+   "request_bytes": 38456.0,
+   "cache_read_bytes": 31756.4,
+   "cache_write_bytes": 5214.6,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "checkpoints": {
+     "rows": 230,
+     "data_bytes": 222740,
+     "disk_bytes": 344064
+    },
+    "checkpoint_blobs": {
+     "rows": 230,
+     "data_bytes": 334148,
+     "disk_bytes": 524288
+    },
+    "checkpoint_writes": {
+     "rows": 430,
+     "data_bytes": 205100,
+     "disk_bytes": 376832
+    }
+   },
+   "round": 2,
+   "over_p50_ms": 7.626402499999999,
+   "over_p95_ms": 8.62218495
+  },
+  {
+   "scenario": "steps",
+   "setup": "sinuelo-sdk",
+   "runs": 10,
+   "load1": 0.5,
+   "gap_p50_ms": 22.576155999999997,
+   "gap_p95_ms": 30.9398764,
+   "first_call_p50_ms": 14.0367055,
+   "first_call_p95_ms": 22.799654550000003,
+   "total_p50_ms": 256.504304,
+   "total_p95_ms": 287.32287705000005,
+   "tail_p50_ms": 6.216023,
+   "runs_per_s": 3.9168543384337533,
+   "model_calls": 11.0,
+   "db_rows": 138.0,
+   "db_data_bytes": 47602.2,
+   "db_disk_bytes": 118784.0,
+   "request_bytes": 39915.0,
+   "cache_read_bytes": 31171.4,
+   "cache_write_bytes": 5084.6,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "runs": {
+     "rows": 10,
+     "data_bytes": 13480,
+     "disk_bytes": 221184
+    },
+    "run_events": {
+     "rows": 1060,
+     "data_bytes": 287130,
+     "disk_bytes": 483328
+    },
+    "steps": {
+     "rows": 210,
+     "data_bytes": 141012,
+     "disk_bytes": 294912
+    },
+    "tasks": {
+     "rows": 100,
+     "data_bytes": 34400,
+     "disk_bytes": 155648
+    },
+    "approvals": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 32768
+    }
+   },
+   "round": 2,
+   "over_p50_ms": 21.0903225,
+   "over_p95_ms": 29.13222565
+  },
+  {
+   "scenario": "steps",
+   "setup": "sinuelo-http",
+   "runs": 10,
+   "load1": 0.5400390625,
+   "gap_p50_ms": 12.1026265,
+   "gap_p95_ms": 16.902032749999996,
+   "first_call_p50_ms": 15.787368500000001,
+   "first_call_p95_ms": 21.836144300000004,
+   "total_p50_ms": 150.4313525,
+   "total_p95_ms": 161.77235365,
+   "tail_p50_ms": 6.878444,
+   "runs_per_s": 6.753291629132744,
+   "model_calls": 11.0,
+   "db_rows": 88.0,
+   "db_data_bytes": 39285.0,
+   "db_disk_bytes": 190873.6,
+   "request_bytes": 39915.0,
+   "cache_read_bytes": 31171.4,
+   "cache_write_bytes": 5084.6,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "runs": {
+     "rows": 10,
+     "data_bytes": 13800,
+     "disk_bytes": 1146880
+    },
+    "run_events": {
+     "rows": 660,
+     "data_bytes": 238542,
+     "disk_bytes": 393216
+    },
+    "steps": {
+     "rows": 210,
+     "data_bytes": 140508,
+     "disk_bytes": 294912
+    },
+    "tasks": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 40960
+    },
+    "approvals": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 32768
+    }
+   },
+   "round": 2,
+   "over_p50_ms": 10.616793,
+   "over_p95_ms": 15.094381999999996
+  },
+  {
+   "scenario": "steps",
+   "setup": "plain",
+   "runs": 10,
+   "load1": 0.5771484375,
+   "gap_p50_ms": 1.4858335,
+   "gap_p95_ms": 1.8076507499999999,
+   "first_call_p50_ms": 0.794007,
+   "first_call_p95_ms": 0.9469296500000001,
+   "total_p50_ms": 17.640224,
+   "total_p95_ms": 19.1210716,
+   "tail_p50_ms": 0.48737149999999996,
+   "runs_per_s": 56.31728659168249,
+   "model_calls": 11.0,
+   "db_rows": 0.0,
+   "db_data_bytes": 0.0,
+   "db_disk_bytes": 0.0,
+   "request_bytes": 37521.0,
+   "cache_read_bytes": 30991.4,
+   "cache_write_bytes": 5044.6,
+   "uncached_bytes": 0.0,
+   "round": 2,
+   "over_p50_ms": 0.0,
+   "over_p95_ms": 0.0
+  },
+  {
+   "scenario": "steps",
+   "setup": "langgraph-async",
+   "runs": 10,
+   "load1": 0.5771484375,
+   "gap_p50_ms": 7.1186025,
+   "gap_p95_ms": 8.8324637,
+   "first_call_p50_ms": 3.6986280000000002,
+   "first_call_p95_ms": 5.032692150000001,
+   "total_p50_ms": 83.6024795,
+   "total_p95_ms": 87.2298301,
+   "tail_p50_ms": 5.502833,
+   "runs_per_s": 12.011684240923842,
+   "model_calls": 11.0,
+   "db_rows": 89.0,
+   "db_data_bytes": 76255.2,
+   "db_disk_bytes": 125337.6,
+   "request_bytes": 38456.0,
+   "cache_read_bytes": 31756.4,
+   "cache_write_bytes": 5214.6,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "checkpoints": {
+     "rows": 230,
+     "data_bytes": 223232,
+     "disk_bytes": 360448
+    },
+    "checkpoint_blobs": {
+     "rows": 230,
+     "data_bytes": 334220,
+     "disk_bytes": 516096
+    },
+    "checkpoint_writes": {
+     "rows": 430,
+     "data_bytes": 205100,
+     "disk_bytes": 376832
+    }
+   },
+   "round": 2,
+   "over_p50_ms": 5.632769,
+   "over_p95_ms": 7.02481295
+  },
+  {
+   "scenario": "long",
+   "setup": "sinuelo-sdk",
+   "runs": 1,
+   "load1": 0.5771484375,
+   "gap_p50_ms": 22.3410455,
+   "gap_p95_ms": 27.92606995,
+   "first_call_p50_ms": 20.583335,
+   "first_call_p95_ms": 20.583335,
+   "total_p50_ms": 2342.65917,
+   "total_p95_ms": 2342.65917,
+   "tail_p50_ms": 4.96237,
+   "runs_per_s": 0.4268653386740846,
+   "model_calls": 101.0,
+   "db_rows": 1308.0,
+   "db_data_bytes": 448188.0,
+   "db_disk_bytes": 1155072.0,
+   "request_bytes": 2742131.0,
+   "cache_read_bytes": 2535120.0,
+   "cache_write_bytes": 50397.0,
+   "uncached_bytes": 0.0,
+   "early_gap_p50_ms": 19.317474500000003,
+   "late_gap_p50_ms": 24.0657295,
+   "db_tables": {
+    "runs": {
+     "rows": 1,
+     "data_bytes": 1349,
+     "disk_bytes": 204800
+    },
+    "run_events": {
+     "rows": 1006,
+     "data_bytes": 274786,
+     "disk_bytes": 466944
+    },
+    "steps": {
+     "rows": 201,
+     "data_bytes": 137291,
+     "disk_bytes": 303104
+    },
+    "tasks": {
+     "rows": 100,
+     "data_bytes": 34762,
+     "disk_bytes": 147456
+    },
+    "approvals": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 32768
+    }
+   },
+   "round": 2,
+   "over_p50_ms": 19.6413415,
+   "over_p95_ms": 24.240996499999998
+  },
+  {
+   "scenario": "long",
+   "setup": "sinuelo-http",
+   "runs": 1,
+   "load1": 0.611328125,
+   "gap_p50_ms": 10.43545,
+   "gap_p95_ms": 12.6419959,
+   "first_call_p50_ms": 16.172824,
+   "first_call_p95_ms": 16.172824,
+   "total_p50_ms": 1106.39458,
+   "total_p95_ms": 1106.39458,
+   "tail_p50_ms": 7.094625,
+   "runs_per_s": 0.9038366764233426,
+   "model_calls": 101.0,
+   "db_rows": 808.0,
+   "db_data_bytes": 364582.0,
+   "db_disk_bytes": 1867776.0,
+   "request_bytes": 2742131.0,
+   "cache_read_bytes": 2535120.0,
+   "cache_write_bytes": 50397.0,
+   "uncached_bytes": 0.0,
+   "early_gap_p50_ms": 9.9601875,
+   "late_gap_p50_ms": 10.151968,
+   "db_tables": {
+    "runs": {
+     "rows": 1,
+     "data_bytes": 1381,
+     "disk_bytes": 1122304
+    },
+    "run_events": {
+     "rows": 606,
+     "data_bytes": 226162,
+     "disk_bytes": 376832
+    },
+    "steps": {
+     "rows": 201,
+     "data_bytes": 137039,
+     "disk_bytes": 294912
+    },
+    "tasks": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 40960
+    },
+    "approvals": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 32768
+    }
+   },
+   "round": 2,
+   "over_p50_ms": 7.735745999999999,
+   "over_p95_ms": 8.95692245
+  },
+  {
+   "scenario": "long",
+   "setup": "plain",
+   "runs": 1,
+   "load1": 0.642578125,
+   "gap_p50_ms": 2.699704,
+   "gap_p95_ms": 3.68507345,
+   "first_call_p50_ms": 0.916482,
+   "first_call_p95_ms": 0.916482,
+   "total_p50_ms": 369.970467,
+   "total_p95_ms": 369.970467,
+   "tail_p50_ms": 0.647847,
+   "runs_per_s": 2.7029184467310468,
+   "model_calls": 101.0,
+   "db_rows": 0.0,
+   "db_data_bytes": 0.0,
+   "db_disk_bytes": 0.0,
+   "request_bytes": 2588042.0,
+   "cache_read_bytes": 2515320.0,
+   "cache_write_bytes": 49997.0,
+   "uncached_bytes": 0.0,
+   "early_gap_p50_ms": 1.8781885,
+   "late_gap_p50_ms": 3.5362635,
+   "round": 2,
+   "over_p50_ms": 0.0,
+   "over_p95_ms": 0.0
+  },
+  {
+   "scenario": "long",
+   "setup": "langgraph-async",
+   "runs": 1,
+   "load1": 0.642578125,
+   "gap_p50_ms": 11.385198500000001,
+   "gap_p95_ms": 16.3648128,
+   "first_call_p50_ms": 5.944342,
+   "first_call_p95_ms": 5.944342,
+   "total_p50_ms": 1285.822336,
+   "total_p95_ms": 1285.822336,
+   "tail_p50_ms": 90.27582,
+   "runs_per_s": 0.7777124195173414,
+   "model_calls": 101.0,
+   "db_rows": 809.0,
+   "db_data_bytes": 1682727.0,
+   "db_disk_bytes": 2244608.0,
+   "request_bytes": 2673892.0,
+   "cache_read_bytes": 2599470.0,
+   "cache_write_bytes": 51697.0,
+   "uncached_bytes": 0.0,
+   "early_gap_p50_ms": 8.9477765,
+   "late_gap_p50_ms": 15.305239499999999,
+   "db_tables": {
+    "checkpoints": {
+     "rows": 203,
+     "data_bytes": 203986,
+     "disk_bytes": 327680
+    },
+    "checkpoint_blobs": {
+     "rows": 203,
+     "data_bytes": 1285699,
+     "disk_bytes": 1572864
+    },
+    "checkpoint_writes": {
+     "rows": 403,
+     "data_bytes": 193042,
+     "disk_bytes": 344064
+    }
+   },
+   "round": 2,
+   "over_p50_ms": 8.6854945,
+   "over_p95_ms": 12.679739349999998
+  },
+  {
+   "scenario": "long",
+   "setup": "langgraph-sync",
+   "runs": 1,
+   "load1": 0.67138671875,
+   "gap_p50_ms": 13.2863215,
+   "gap_p95_ms": 17.794458849999998,
+   "first_call_p50_ms": 10.204591,
+   "first_call_p95_ms": 10.204591,
+   "total_p50_ms": 1387.398565,
+   "total_p95_ms": 1387.398565,
+   "tail_p50_ms": 5.742276,
+   "runs_per_s": 0.7207734138026876,
+   "model_calls": 101.0,
+   "db_rows": 809.0,
+   "db_data_bytes": 1683178.0,
+   "db_disk_bytes": 2244608.0,
+   "request_bytes": 2673892.0,
+   "cache_read_bytes": 2599470.0,
+   "cache_write_bytes": 51697.0,
+   "uncached_bytes": 0.0,
+   "early_gap_p50_ms": 9.7409205,
+   "late_gap_p50_ms": 16.974487,
+   "db_tables": {
+    "checkpoints": {
+     "rows": 203,
+     "data_bytes": 204694,
+     "disk_bytes": 327680
+    },
+    "checkpoint_blobs": {
+     "rows": 203,
+     "data_bytes": 1285442,
+     "disk_bytes": 1572864
+    },
+    "checkpoint_writes": {
+     "rows": 403,
+     "data_bytes": 193042,
+     "disk_bytes": 344064
+    }
+   },
+   "round": 2,
+   "over_p50_ms": 10.5866175,
+   "over_p95_ms": 14.109385399999997
+  },
+  {
+   "scenario": "fanout",
+   "setup": "sinuelo-http",
+   "runs": 5,
+   "load1": 0.67138671875,
+   "gap_p50_ms": 520.722895,
+   "gap_p95_ms": 524.8674078,
+   "first_call_p50_ms": 16.989641,
+   "first_call_p95_ms": 20.0537094,
+   "total_p50_ms": 545.197378,
+   "total_p95_ms": 551.2820438,
+   "tail_p50_ms": 6.823936,
+   "runs_per_s": 1.83967566818205,
+   "model_calls": 2.0,
+   "db_rows": 32.0,
+   "db_data_bytes": 14270.2,
+   "db_disk_bytes": 106496.0,
+   "request_bytes": 4344.0,
+   "cache_read_bytes": 1444.8,
+   "cache_write_bytes": 2591.2,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "runs": {
+     "rows": 5,
+     "data_bytes": 6960,
+     "disk_bytes": 221184
+    },
+    "run_events": {
+     "rows": 120,
+     "data_bytes": 37290,
+     "disk_bytes": 114688
+    },
+    "steps": {
+     "rows": 35,
+     "data_bytes": 27101,
+     "disk_bytes": 122880
+    },
+    "tasks": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 40960
+    },
+    "approvals": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 32768
+    }
+   },
+   "round": 2,
+   "over_p50_ms": 16.996117999999967,
+   "over_p95_ms": 21.04987620000003
+  },
+  {
+   "scenario": "fanout",
+   "setup": "plain",
+   "runs": 5,
+   "load1": 0.6171875,
+   "gap_p50_ms": 503.726777,
+   "gap_p95_ms": 503.8175316,
+   "first_call_p50_ms": 1.225566,
+   "first_call_p95_ms": 1.3980312,
+   "total_p50_ms": 506.181122,
+   "total_p95_ms": 506.64392680000003,
+   "tail_p50_ms": 1.080787,
+   "runs_per_s": 1.9752786333472216,
+   "model_calls": 2.0,
+   "db_rows": 0.0,
+   "db_data_bytes": 0.0,
+   "db_disk_bytes": 0.0,
+   "request_bytes": 4084.0,
+   "cache_read_bytes": 1444.8,
+   "cache_write_bytes": 2571.2,
+   "uncached_bytes": 0.0,
+   "round": 2,
+   "over_p50_ms": 0.0,
+   "over_p95_ms": 0.0
+  },
+  {
+   "scenario": "fanout",
+   "setup": "langgraph-async",
+   "runs": 5,
+   "load1": 0.5673828125,
+   "gap_p50_ms": 510.984048,
+   "gap_p95_ms": 511.56554520000003,
+   "first_call_p50_ms": 4.624249,
+   "first_call_p95_ms": 5.876589,
+   "total_p50_ms": 521.292221,
+   "total_p95_ms": 522.4221332,
+   "tail_p50_ms": 4.945757,
+   "runs_per_s": 1.920158714604957,
+   "model_calls": 2.0,
+   "db_rows": 17.0,
+   "db_data_bytes": 13616.0,
+   "db_disk_bytes": 63897.6,
+   "request_bytes": 4169.0,
+   "cache_read_bytes": 1444.8,
+   "cache_write_bytes": 2656.2,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "checkpoints": {
+     "rows": 25,
+     "data_bytes": 20478,
+     "disk_bytes": 106496
+    },
+    "checkpoint_blobs": {
+     "rows": 25,
+     "data_bytes": 27037,
+     "disk_bytes": 114688
+    },
+    "checkpoint_writes": {
+     "rows": 35,
+     "data_bytes": 20565,
+     "disk_bytes": 98304
+    }
+   },
+   "round": 2,
+   "over_p50_ms": 7.257270999999946,
+   "over_p95_ms": 7.748013600000036
+  },
+  {
+   "scenario": "fanout",
+   "setup": "langgraph-sync",
+   "runs": 5,
+   "load1": 0.60205078125,
+   "gap_p50_ms": 512.040656,
+   "gap_p95_ms": 512.3097834,
+   "first_call_p50_ms": 6.033821,
+   "first_call_p95_ms": 7.2645836,
+   "total_p50_ms": 522.576385,
+   "total_p95_ms": 523.491635,
+   "tail_p50_ms": 3.857503,
+   "runs_per_s": 1.9135840733493676,
+   "model_calls": 2.0,
+   "db_rows": 17.0,
+   "db_data_bytes": 13608.6,
+   "db_disk_bytes": 63897.6,
+   "request_bytes": 4169.0,
+   "cache_read_bytes": 1444.8,
+   "cache_write_bytes": 2656.2,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "checkpoints": {
+     "rows": 25,
+     "data_bytes": 20486,
+     "disk_bytes": 106496
+    },
+    "checkpoint_blobs": {
+     "rows": 25,
+     "data_bytes": 27002,
+     "disk_bytes": 106496
+    },
+    "checkpoint_writes": {
+     "rows": 35,
+     "data_bytes": 20555,
+     "disk_bytes": 106496
+    }
+   },
+   "round": 2,
+   "over_p50_ms": 8.313878999999986,
+   "over_p95_ms": 8.49225180000002
+  },
+  {
+   "scenario": "fanout",
+   "setup": "sinuelo-sdk",
+   "runs": 5,
+   "load1": 0.5537109375,
+   "gap_p50_ms": 540.615617,
+   "gap_p95_ms": 552.6812386,
+   "first_call_p50_ms": 12.123768,
+   "first_call_p95_ms": 19.6892826,
+   "total_p50_ms": 558.557147,
+   "total_p95_ms": 578.2745754,
+   "tail_p50_ms": 4.783458,
+   "runs_per_s": 1.7774076200805489,
+   "model_calls": 2.0,
+   "db_rows": 45.0,
+   "db_data_bytes": 16978.2,
+   "db_disk_bytes": 119603.2,
+   "request_bytes": 4344.0,
+   "cache_read_bytes": 1444.8,
+   "cache_write_bytes": 2591.2,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "runs": {
+     "rows": 5,
+     "data_bytes": 6800,
+     "disk_bytes": 172032
+    },
+    "run_events": {
+     "rows": 160,
+     "data_bytes": 41805,
+     "disk_bytes": 147456
+    },
+    "steps": {
+     "rows": 35,
+     "data_bytes": 26961,
+     "disk_bytes": 122880
+    },
+    "tasks": {
+     "rows": 25,
+     "data_bytes": 9325,
+     "disk_bytes": 122880
+    },
+    "approvals": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 32768
+    }
+   },
+   "round": 2,
+   "over_p50_ms": 36.888840000000016,
+   "over_p95_ms": 48.86370700000003
+  },
+  {
+   "scenario": "concurrency",
+   "setup": "plain",
+   "runs": 50,
+   "load1": 0.50927734375,
+   "gap_p50_ms": 65.182128,
+   "gap_p95_ms": 71.32097105,
+   "first_call_p50_ms": 35.3631525,
+   "first_call_p95_ms": 47.203684849999995,
+   "total_p50_ms": 688.9219915,
+   "total_p95_ms": 692.4200394,
+   "tail_p50_ms": 12.464063,
+   "runs_per_s": 69.69321602457845,
+   "model_calls": 11.0,
+   "db_rows": 0.0,
+   "db_data_bytes": 0.0,
+   "db_disk_bytes": 0.0,
+   "request_bytes": 37521.0,
+   "cache_read_bytes": 31051.08,
+   "cache_write_bytes": 4984.92,
+   "uncached_bytes": 0.0,
+   "round": 2,
+   "over_p50_ms": 0.0,
+   "over_p95_ms": 0.0
+  },
+  {
+   "scenario": "concurrency",
+   "setup": "langgraph-async",
+   "runs": 50,
+   "load1": 0.548828125,
+   "gap_p50_ms": 264.77527399999997,
+   "gap_p95_ms": 415.35515955,
+   "first_call_p50_ms": 96.4202175,
+   "first_call_p95_ms": 221.34944784999993,
+   "total_p50_ms": 4019.3069020000003,
+   "total_p95_ms": 4036.9598128999996,
+   "tail_p50_ms": 1135.5492884999999,
+   "runs_per_s": 12.3546391060636,
+   "model_calls": 11.0,
+   "db_rows": 89.0,
+   "db_data_bytes": 76335.86,
+   "db_disk_bytes": 104857.6,
+   "request_bytes": 38456.0,
+   "cache_read_bytes": 31816.08,
+   "cache_write_bytes": 5154.92,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "checkpoints": {
+     "rows": 1150,
+     "data_bytes": 1114180,
+     "disk_bytes": 1490944
+    },
+    "checkpoint_blobs": {
+     "rows": 1150,
+     "data_bytes": 1677113,
+     "disk_bytes": 2195456
+    },
+    "checkpoint_writes": {
+     "rows": 2150,
+     "data_bytes": 1025500,
+     "disk_bytes": 1556480
+    }
+   },
+   "round": 2,
+   "over_p50_ms": 199.59314599999996,
+   "over_p95_ms": 344.0341885
+  },
+  {
+   "scenario": "concurrency",
+   "setup": "langgraph-sync",
+   "runs": 50,
+   "load1": 0.7451171875,
+   "gap_p50_ms": 396.093039,
+   "gap_p95_ms": 439.00508455,
+   "first_call_p50_ms": 187.017496,
+   "first_call_p95_ms": 269.67481439999995,
+   "total_p50_ms": 4263.2776565,
+   "total_p95_ms": 4286.53586635,
+   "tail_p50_ms": 181.32018599999998,
+   "runs_per_s": 11.642244671807392,
+   "model_calls": 11.0,
+   "db_rows": 89.0,
+   "db_data_bytes": 76364.12,
+   "db_disk_bytes": 103546.88,
+   "request_bytes": 38456.0,
+   "cache_read_bytes": 31816.08,
+   "cache_write_bytes": 5154.92,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "checkpoints": {
+     "rows": 1150,
+     "data_bytes": 1113848,
+     "disk_bytes": 1474560
+    },
+    "checkpoint_blobs": {
+     "rows": 1150,
+     "data_bytes": 1678858,
+     "disk_bytes": 2170880
+    },
+    "checkpoint_writes": {
+     "rows": 2150,
+     "data_bytes": 1025500,
+     "disk_bytes": 1531904
+    }
+   },
+   "round": 2,
+   "over_p50_ms": 330.91091099999994,
+   "over_p95_ms": 367.68411349999997
+  },
+  {
+   "scenario": "concurrency",
+   "setup": "sinuelo-sdk",
+   "runs": 50,
+   "load1": 0.765625,
+   "gap_p50_ms": 50.5785945,
+   "gap_p95_ms": 91.18614415000002,
+   "first_call_p50_ms": 1142.4093305000001,
+   "first_call_p95_ms": 2014.1281396,
+   "total_p50_ms": 1708.24,
+   "total_p95_ms": 2774.4818272999996,
+   "tail_p50_ms": 11.0369855,
+   "runs_per_s": 17.79832713459188,
+   "model_calls": 11.0,
+   "db_rows": 138.0,
+   "db_data_bytes": 47601.64,
+   "db_disk_bytes": 89128.96,
+   "request_bytes": 39915.0,
+   "cache_read_bytes": 31231.08,
+   "cache_write_bytes": 5024.92,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "runs": {
+     "rows": 50,
+     "data_bytes": 67400,
+     "disk_bytes": 696320
+    },
+    "run_events": {
+     "rows": 5300,
+     "data_bytes": 1435006,
+     "disk_bytes": 2105344
+    },
+    "steps": {
+     "rows": 1050,
+     "data_bytes": 705676,
+     "disk_bytes": 1253376
+    },
+    "tasks": {
+     "rows": 500,
+     "data_bytes": 172000,
+     "disk_bytes": 368640
+    },
+    "approvals": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 32768
+    }
+   },
+   "round": 2,
+   "over_p50_ms": -14.603533500000005,
+   "over_p95_ms": 19.86517310000002
+  },
+  {
+   "scenario": "concurrency",
+   "setup": "sinuelo-http",
+   "runs": 50,
+   "load1": 1.66552734375,
+   "gap_p50_ms": 131.0065695,
+   "gap_p95_ms": 161.3569076,
+   "first_call_p50_ms": 327.539905,
+   "first_call_p95_ms": 807.0755507999999,
+   "total_p50_ms": 1629.3288,
+   "total_p95_ms": 1796.83223395,
+   "tail_p50_ms": 27.985028,
+   "runs_per_s": 27.60573401240899,
+   "model_calls": 11.0,
+   "db_rows": 88.0,
+   "db_data_bytes": 39057.08,
+   "db_disk_bytes": 102727.68,
+   "request_bytes": 39915.0,
+   "cache_read_bytes": 31231.08,
+   "cache_write_bytes": 5024.92,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "runs": {
+     "rows": 50,
+     "data_bytes": 69000,
+     "disk_bytes": 2162688
+    },
+    "run_events": {
+     "rows": 3300,
+     "data_bytes": 1184058,
+     "disk_bytes": 1646592
+    },
+    "steps": {
+     "rows": 1050,
+     "data_bytes": 699796,
+     "disk_bytes": 1253376
+    },
+    "tasks": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 40960
+    },
+    "approvals": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 32768
+    }
+   },
+   "round": 2,
+   "over_p50_ms": 65.8244415,
+   "over_p95_ms": 90.03593655
+  },
+  {
+   "scenario": "steps-delay",
+   "setup": "langgraph-async",
+   "runs": 2,
+   "load1": 1.61181640625,
+   "gap_p50_ms": 8.896643000000001,
+   "gap_p95_ms": 10.0624405,
+   "first_call_p50_ms": 6.2733095,
+   "first_call_p95_ms": 7.01562995,
+   "total_p50_ms": 10768.036193,
+   "total_p95_ms": 10889.7558011,
+   "tail_p50_ms": 6.259959,
+   "runs_per_s": 0.09286738659621137,
+   "model_calls": 11.0,
+   "db_rows": 89.0,
+   "db_data_bytes": 76428.0,
+   "db_disk_bytes": 225280.0,
+   "request_bytes": 38489.0,
+   "cache_read_bytes": 31488.0,
+   "cache_write_bytes": 5516.0,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "checkpoints": {
+     "rows": 46,
+     "data_bytes": 44584,
+     "disk_bytes": 131072
+    },
+    "checkpoint_blobs": {
+     "rows": 46,
+     "data_bytes": 67246,
+     "disk_bytes": 163840
+    },
+    "checkpoint_writes": {
+     "rows": 86,
+     "data_bytes": 41026,
+     "disk_bytes": 155648
+    }
+   },
+   "round": 2,
+   "over_p50_ms": 5.968668000000001,
+   "over_p95_ms": 6.165256499999999
+  },
+  {
+   "scenario": "steps-delay",
+   "setup": "langgraph-sync",
+   "runs": 2,
+   "load1": 1.1533203125,
+   "gap_p50_ms": 12.48581,
+   "gap_p95_ms": 14.1648327,
+   "first_call_p50_ms": 9.6624315,
+   "first_call_p95_ms": 10.78151085,
+   "total_p50_ms": 10807.265266999999,
+   "total_p95_ms": 10923.1237943,
+   "tail_p50_ms": 6.5121389999999995,
+   "runs_per_s": 0.09253028713954337,
+   "model_calls": 11.0,
+   "db_rows": 89.0,
+   "db_data_bytes": 76395.0,
+   "db_disk_bytes": 233472.0,
+   "request_bytes": 38489.0,
+   "cache_read_bytes": 31488.0,
+   "cache_write_bytes": 5516.0,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "checkpoints": {
+     "rows": 46,
+     "data_bytes": 44584,
+     "disk_bytes": 131072
+    },
+    "checkpoint_blobs": {
+     "rows": 46,
+     "data_bytes": 67180,
+     "disk_bytes": 155648
+    },
+    "checkpoint_writes": {
+     "rows": 86,
+     "data_bytes": 41026,
+     "disk_bytes": 180224
+    }
+   },
+   "round": 2,
+   "over_p50_ms": 9.557835,
+   "over_p95_ms": 10.267648699999999
+  },
+  {
+   "scenario": "steps-delay",
+   "setup": "sinuelo-sdk",
+   "runs": 2,
+   "load1": 0.83935546875,
+   "gap_p50_ms": 25.058657500000002,
+   "gap_p95_ms": 34.0755004,
+   "first_call_p50_ms": 16.5584465,
+   "first_call_p95_ms": 19.93620815,
+   "total_p50_ms": 10945.450741,
+   "total_p95_ms": 11031.5120818,
+   "tail_p50_ms": 7.228918999999999,
+   "runs_per_s": 0.09136209110445083,
+   "model_calls": 11.0,
+   "db_rows": 138.0,
+   "db_data_bytes": 47920.0,
+   "db_disk_bytes": 290816.0,
+   "request_bytes": 39948.0,
+   "cache_read_bytes": 30903.0,
+   "cache_write_bytes": 5386.0,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "runs": {
+     "rows": 2,
+     "data_bytes": 2702,
+     "disk_bytes": 163840
+    },
+    "run_events": {
+     "rows": 212,
+     "data_bytes": 57798,
+     "disk_bytes": 147456
+    },
+    "steps": {
+     "rows": 42,
+     "data_bytes": 28460,
+     "disk_bytes": 122880
+    },
+    "tasks": {
+     "rows": 20,
+     "data_bytes": 6880,
+     "disk_bytes": 114688
+    },
+    "approvals": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 32768
+    }
+   },
+   "round": 2,
+   "over_p50_ms": 22.130682500000002,
+   "over_p95_ms": 30.178316400000003
+  },
+  {
+   "scenario": "steps-delay",
+   "setup": "sinuelo-http",
+   "runs": 2,
+   "load1": 0.60009765625,
+   "gap_p50_ms": 12.9918945,
+   "gap_p95_ms": 16.254282600000003,
+   "first_call_p50_ms": 15.4479535,
+   "first_call_p95_ms": 16.36029385,
+   "total_p50_ms": 10820.92644,
+   "total_p95_ms": 10934.6665104,
+   "tail_p50_ms": 7.3090785,
+   "runs_per_s": 0.0924134577727402,
+   "model_calls": 11.0,
+   "db_rows": 88.0,
+   "db_data_bytes": 39740.0,
+   "db_disk_bytes": 323584.0,
+   "request_bytes": 39948.0,
+   "cache_read_bytes": 30903.0,
+   "cache_write_bytes": 5386.0,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "runs": {
+     "rows": 2,
+     "data_bytes": 2766,
+     "disk_bytes": 327680
+    },
+    "run_events": {
+     "rows": 132,
+     "data_bytes": 48254,
+     "disk_bytes": 122880
+    },
+    "steps": {
+     "rows": 42,
+     "data_bytes": 28460,
+     "disk_bytes": 122880
+    },
+    "tasks": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 40960
+    },
+    "approvals": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 32768
+    }
+   },
+   "round": 2,
+   "over_p50_ms": 10.0639195,
+   "over_p95_ms": 12.357098600000004
+  },
+  {
+   "scenario": "steps-delay",
+   "setup": "plain",
+   "runs": 2,
+   "load1": 0.39404296875,
+   "gap_p50_ms": 2.927975,
+   "gap_p95_ms": 3.897184,
+   "first_call_p50_ms": 1.1778149999999998,
+   "first_call_p95_ms": 1.2292707,
+   "total_p50_ms": 10699.9382975,
+   "total_p95_ms": 10818.06652535,
+   "tail_p50_ms": 1.422625,
+   "runs_per_s": 0.09345831407256391,
+   "model_calls": 11.0,
+   "db_rows": 0.0,
+   "db_data_bytes": 0.0,
+   "db_disk_bytes": 0.0,
+   "request_bytes": 37554.0,
+   "cache_read_bytes": 30723.0,
+   "cache_write_bytes": 5346.0,
+   "uncached_bytes": 0.0,
+   "round": 2,
+   "over_p50_ms": 0.0,
+   "over_p95_ms": 0.0
+  },
+  {
+   "scenario": "concurrency-delay",
+   "setup": "langgraph-sync",
+   "runs": 50,
+   "load1": 0.3388671875,
+   "gap_p50_ms": 16.567513499999997,
+   "gap_p95_ms": 57.1808001,
+   "first_call_p50_ms": 180.67913,
+   "first_call_p95_ms": 226.3813331,
+   "total_p50_ms": 11378.198005999999,
+   "total_p95_ms": 12015.4529664,
+   "tail_p50_ms": 6.0921015,
+   "runs_per_s": 4.1322962263429615,
+   "model_calls": 11.0,
+   "db_rows": 89.0,
+   "db_data_bytes": 76393.34,
+   "db_disk_bytes": 104693.76,
+   "request_bytes": 38489.0,
+   "cache_read_bytes": 31846.08,
+   "cache_write_bytes": 5157.92,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "checkpoints": {
+     "rows": 1150,
+     "data_bytes": 1114532,
+     "disk_bytes": 1466368
+    },
+    "checkpoint_blobs": {
+     "rows": 1150,
+     "data_bytes": 1679485,
+     "disk_bytes": 2203648
+    },
+    "checkpoint_writes": {
+     "rows": 2150,
+     "data_bytes": 1025650,
+     "disk_bytes": 1564672
+    }
+   },
+   "round": 2,
+   "over_p50_ms": 13.838994499999997,
+   "over_p95_ms": 52.339337799999996
+  },
+  {
+   "scenario": "concurrency-delay",
+   "setup": "sinuelo-sdk",
+   "runs": 50,
+   "load1": 0.2861328125,
+   "gap_p50_ms": 22.5123465,
+   "gap_p95_ms": 30.2736802,
+   "first_call_p50_ms": 154.5015305,
+   "first_call_p95_ms": 225.3283301,
+   "total_p50_ms": 11328.9372445,
+   "total_p95_ms": 11979.2745628,
+   "tail_p50_ms": 5.6928075,
+   "runs_per_s": 4.125284207814934,
+   "model_calls": 11.0,
+   "db_rows": 138.0,
+   "db_data_bytes": 47920.0,
+   "db_disk_bytes": 87490.56,
+   "request_bytes": 39948.0,
+   "cache_read_bytes": 31261.08,
+   "cache_write_bytes": 5027.92,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "runs": {
+     "rows": 50,
+     "data_bytes": 67550,
+     "disk_bytes": 622592
+    },
+    "run_events": {
+     "rows": 5300,
+     "data_bytes": 1444950,
+     "disk_bytes": 2138112
+    },
+    "steps": {
+     "rows": 1050,
+     "data_bytes": 711500,
+     "disk_bytes": 1212416
+    },
+    "tasks": {
+     "rows": 500,
+     "data_bytes": 172000,
+     "disk_bytes": 368640
+    },
+    "approvals": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 32768
+    }
+   },
+   "round": 2,
+   "over_p50_ms": 19.7838275,
+   "over_p95_ms": 25.4322179
+  },
+  {
+   "scenario": "concurrency-delay",
+   "setup": "sinuelo-http",
+   "runs": 50,
+   "load1": 0.302734375,
+   "gap_p50_ms": 11.484781,
+   "gap_p95_ms": 16.1635902,
+   "first_call_p50_ms": 144.94916849999998,
+   "first_call_p95_ms": 203.26891575,
+   "total_p50_ms": 11227.292605999999,
+   "total_p95_ms": 11924.178280650001,
+   "tail_p50_ms": 6.64375,
+   "runs_per_s": 4.145316767781214,
+   "model_calls": 11.0,
+   "db_rows": 88.0,
+   "db_data_bytes": 39740.0,
+   "db_disk_bytes": 100925.44,
+   "request_bytes": 39948.0,
+   "cache_read_bytes": 31261.08,
+   "cache_write_bytes": 5027.92,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "runs": {
+     "rows": 50,
+     "data_bytes": 69150,
+     "disk_bytes": 2113536
+    },
+    "run_events": {
+     "rows": 3300,
+     "data_bytes": 1206350,
+     "disk_bytes": 1671168
+    },
+    "steps": {
+     "rows": 1050,
+     "data_bytes": 711500,
+     "disk_bytes": 1187840
+    },
+    "tasks": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 40960
+    },
+    "approvals": {
+     "rows": 0,
+     "data_bytes": 0,
+     "disk_bytes": 32768
+    }
+   },
+   "round": 2,
+   "over_p50_ms": 8.756262,
+   "over_p95_ms": 11.322127900000002
+  },
+  {
+   "scenario": "concurrency-delay",
+   "setup": "plain",
+   "runs": 50,
+   "load1": 0.3896484375,
+   "gap_p50_ms": 2.728519,
+   "gap_p95_ms": 4.8414623,
+   "first_call_p50_ms": 22.99071,
+   "first_call_p95_ms": 31.19952575,
+   "total_p50_ms": 11008.7515815,
+   "total_p95_ms": 11695.564345699999,
+   "tail_p50_ms": 1.2136765,
+   "runs_per_s": 4.2289308403965,
+   "model_calls": 11.0,
+   "db_rows": 0.0,
+   "db_data_bytes": 0.0,
+   "db_disk_bytes": 0.0,
+   "request_bytes": 37554.0,
+   "cache_read_bytes": 31081.08,
+   "cache_write_bytes": 4987.92,
+   "uncached_bytes": 0.0,
+   "round": 2,
+   "over_p50_ms": 0.0,
+   "over_p95_ms": 0.0
+  },
+  {
+   "scenario": "concurrency-delay",
+   "setup": "langgraph-async",
+   "runs": 50,
+   "load1": 0.38330078125,
+   "gap_p50_ms": 13.713589500000001,
+   "gap_p95_ms": 62.998371500000005,
+   "first_call_p50_ms": 121.30476949999999,
+   "first_call_p95_ms": 175.47325834999998,
+   "total_p50_ms": 11277.5562475,
+   "total_p95_ms": 11918.35106075,
+   "tail_p50_ms": 5.949705,
+   "runs_per_s": 4.178714879134266,
+   "model_calls": 11.0,
+   "db_rows": 89.0,
+   "db_data_bytes": 76409.0,
+   "db_disk_bytes": 105512.96,
+   "request_bytes": 38489.0,
+   "cache_read_bytes": 31846.08,
+   "cache_write_bytes": 5157.92,
+   "uncached_bytes": 0.0,
+   "db_tables": {
+    "checkpoints": {
+     "rows": 1150,
+     "data_bytes": 1114252,
+     "disk_bytes": 1507328
+    },
+    "checkpoint_blobs": {
+     "rows": 1150,
+     "data_bytes": 1680548,
+     "disk_bytes": 2203648
+    },
+    "checkpoint_writes": {
+     "rows": 2150,
+     "data_bytes": 1025650,
+     "disk_bytes": 1564672
+    }
+   },
+   "round": 2,
+   "over_p50_ms": 10.9850705,
+   "over_p95_ms": 58.1569092
+  }
+ ]
+}

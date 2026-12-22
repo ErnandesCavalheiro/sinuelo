@@ -135,6 +135,7 @@ h2+.lead{margin-top:20px}
 .prose :not(pre)>code,.wrap p>code,td code{background:#dcdccf;padding:.1em .35em}
 .table{overflow-x:auto;margin-block:24px}
 table{border-collapse:collapse;width:100%;font-size:16px;line-height:1.5}
+@media (max-width:640px){.table td{min-width:8.5em}}
 th,td{text-align:left;padding:12px 24px 12px 0;border-bottom:1px solid var(--line);vertical-align:top;font-variant-numeric:tabular-nums}
 th{font-weight:600;border-color:var(--ink);white-space:nowrap}
 

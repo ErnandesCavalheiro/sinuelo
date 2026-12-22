@@ -15,6 +15,7 @@ In southern Brazil, a *sinuelo* is the tame animal that guides the herd. The log
 
 - Site: [sinuelo.dev](https://sinuelo.dev)
 - Architecture decisions: [docs/decisions.md](docs/decisions.md)
+- Performance against a plain loop and LangGraph: [docs/comparison.md](docs/comparison.md)
 
 **What's in it:**
 - An append-only event journal and a run/step state machine.

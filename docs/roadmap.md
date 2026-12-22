@@ -5,7 +5,7 @@ Ordered by dependency: each phase uses what the previous one delivered. Every it
 | Phase | Items | Why this order |
 |---|---|---|
 | 0. Baseline | Throughput and latency benchmark | Measure before changing the queue, the journal or the scheduler. |
-| 1. Performance | Overhead budget and comparison · Flat cost per step · Prompt caching of the history · Parallel tool calls · Token streaming | Moving an agent to Sinuelo must not make it slower or more expensive. Changes the engine and the event flow, so it comes before features built on them. |
+| 1. Performance | Overhead budget and comparison · Closing the gaps the comparison found · Flat cost per step · Prompt caching of the history · Parallel tool calls · Token streaming | Moving an agent to Sinuelo must not make it slower or more expensive. Changes the engine and the event flow, so it comes before features built on them. |
 | 2. Operations | Retention and compaction · Approval timeout · Webhooks | What someone needs before running it in production. Webhooks reuse the approval timeout's events. |
 | 3. Orchestration | Schedules · Sub-runs | Both create runs from the runtime itself; schedules are the simpler case and come first. |
 | 4. Adoption | Adapters | Wrap a stable API: done last so they do not chase changes. |
@@ -41,23 +41,40 @@ The goal: **an agent moved to Sinuelo is not slower, and does not cost more in t
 
 ### Overhead budget and comparison
 
-Today's benchmark measures the runtime's throughput with 5-step runs. It does not say what an adopter gains or loses.
+**Status (2026-12-22): first measurement done** against a plain loop and LangGraph ([`comparison.md`](comparison.md)). Still open: DBOS and Temporal, `ttft`, and the CI check of the budget.
 
-- **Budget** (initial targets, to confirm with the first measurement):
+- **Budget** (measured on one 4-CPU machine):
 
-  | What | Target |
-  |---|---|
-  | Overhead per step at low load, p95 | ≤ 50 ms (5% of a 1 s model call) |
-  | Step 1000 against step 10 of the same run, p50 | ≤ 1.5× |
-  | Time to first token added over calling the provider directly, p95 | ≤ 100 ms |
-  | N parallel tool calls | the slowest call plus the overhead, not the sum |
-  | Input tokens billed at full price | no more than a direct loop with prompt caching |
+  | What | Target | Measured |
+  |---|---|---|
+  | Overhead per step at low load, p95 | ≤ 50 ms (5% of a 1 s model call) | met: 7 ms (HTTP tools), 18 ms (Python worker) |
+  | Step 1000 against step 10 of the same run, p50 | ≤ 1.5× | Runtime alone: met at the median ([`benchmark.md`](benchmark.md#long-runs)). Seen from the model, one run: 3× with HTTP tools, most of it the growing request; **not met** with a Python worker, 6.4× |
+  | Time to first token added over calling the provider directly, p95 | ≤ 100 ms | **not met**: no streaming yet |
+  | N parallel tool calls | the slowest call plus the overhead, not the sum | met: 5 × 500 ms in 516 ms (HTTP), 538 ms (worker) |
+  | Input tokens billed at full price | no more than a direct loop with prompt caching | met in a simulation of the cache, not checked with a provider |
 
 - **New bench scenarios:** `long` (one run of 1000 steps, with small and with 4 KB outputs), `fanout` (a reply with 5 slow tool calls), `ttft` (once streaming exists).
 - **Comparison:** the same agent, fake model and fake tools on a plain loop calling the provider, LangGraph with its Postgres checkpointer, DBOS and Temporal. Same machine and Postgres; code in the repo so anyone can rerun it. Publish the cases Sinuelo loses too, and say which guarantees each setup gives.
 - **CI:** compare each PR with its base on the same runner, interleaved. The `steps` case varies ≈20% between rounds, so the threshold must sit above the measured noise.
 
-**Done when:** `docs/benchmark.md` has the comparison and the budget, and CI fails a PR that breaks the budget.
+**Done when:** `docs/comparison.md` covers DBOS and Temporal too, and CI fails a PR that breaks the budget.
+
+### Closing the gaps the comparison found
+
+**Status (2026-12-22): in progress.** The first two rows come first, the other two after token streaming.
+
+LangGraph is ahead of Sinuelo in four places in [`comparison.md`](comparison.md). The causes were read from the code and from the times in the journal of each run.
+
+| Where we lose | Why | What we are changing | State |
+|---|---|---|---|
+| Many runs on a slow model | A worker takes 10 runs at a time, and a run keeps its place while the model answers | A higher default, chosen after measuring memory and the load on Postgres | In progress |
+| Short runs | The SDK asks whether the run has ended, and learns it late | The server holds the request and answers the moment the run ends | In progress |
+| Every step | Up to six commits between a model's reply and the next model call | Write what happens together in one commit. A step is still saved as started before it runs | Planned |
+| Tools in a Python or TypeScript worker, above all in long runs | Each call parks the run, queues it again and reads its whole history twice | Read only the new events, and hand the run over less often | Planned |
+
+One cost stays: starting a run takes an HTTP call and a queue, a few milliseconds more than a library inside the application.
+
+**Done when:** the comparison is run again on the same setups after each change, and [`comparison.md`](comparison.md) shows the new numbers, better or not.
 
 ### Flat cost per step
 

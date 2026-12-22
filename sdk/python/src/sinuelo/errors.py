@@ -28,6 +28,14 @@ class ConnectionFailed(SinueloError):
         self.hint = "is it running? start it locally with `sinuelo dev`; `sinuelo doctor` checks the setup"
 
 
+class McpError(SinueloError):
+    """An MCP server could not be listed (see ``mcp_tools``)."""
+
+    def __init__(self, message: str, hint: str | None = None):
+        super().__init__(message)
+        self.hint = hint
+
+
 class ApiError(SinueloError):
     """The server answered with an error. ``code`` is stable; match on it."""
 

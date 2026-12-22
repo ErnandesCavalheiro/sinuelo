@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from sinuelo import Agent, PermanentToolError, Sinuelo, ToolContext, tool
+from sinuelo import Agent, PermanentToolError, Sinuelo, ToolContext, mcp_tools, tool
 
 pytestmark = pytest.mark.skipif(os.environ.get("SINUELO_E2E") != "1", reason="set SINUELO_E2E=1")
 
@@ -210,3 +210,46 @@ def test_run_sync(server):
     s = Sinuelo(api_key=server, url=f"http://127.0.0.1:{PORT}")
     res = s.run_sync(a, "take a nap", timeout=30)
     assert res.status == "COMPLETED" and "slept_until" in json.dumps(res.output)
+
+
+class FakeMCP(BaseHTTPRequestHandler):
+    """An MCP server without the handshake, with one tool."""
+
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        status, result = 200, None
+        if req["method"] == "initialize":
+            status = 400
+        elif req["method"] == "tools/list":
+            result = {"tools": [{"name": "crm.get", "inputSchema": {"type": "object"}}]}
+        else:
+            key = req["params"]["_meta"]["sinuelo/idempotencyKey"]
+            who = req["params"]["arguments"]["customer_id"]
+            result = {"content": [{"type": "text", "text": f"{self.headers['Authorization']} {who} {key}"}]}
+        body = json.dumps({"jsonrpc": "2.0", "id": req["id"], "result": result}).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+async def test_mcp_tool(server):
+    mcp = ThreadingHTTPServer(("127.0.0.1", 0), FakeMCP)
+    threading.Thread(target=mcp.serve_forever, daemon=True).start()
+    try:
+        tools = await mcp_tools(f"http://127.0.0.1:{mcp.server_port}/mcp", public_headers={"Authorization": "public"})
+        a = agent("mcp", tools[0])
+
+        async with Sinuelo(api_key=server, url=f"http://127.0.0.1:{PORT}") as s:  # no tool worker
+            run = await s.run(a, "who is customer 42?")
+            res = await run.wait(poll_interval=0.2, timeout=30)
+            assert res.status == "COMPLETED", res.raw
+            step = [st for st in await run.steps() if st["type"] == "TOOL_CALL"][0]["step_key"]
+            assert f"public 42 {run.id}:{step}" in res.output["text"], res.output
+    finally:
+        mcp.shutdown()
+        mcp.server_close()

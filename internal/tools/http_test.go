@@ -269,3 +269,24 @@ func TestResponseClassification(t *testing.T) {
 		wantKind(t, err, kind)
 	}
 }
+
+// net/http resends a request with an Idempotency-Key header by itself when a
+// reused connection closes; a tool call must reach the tool once.
+func TestDroppedConnectionIsNotResent(t *testing.T) {
+	var drop atomic.Bool
+	e := newEndpoint(t, func(w http.ResponseWriter, _ *http.Request) {
+		if drop.Load() {
+			c, _, _ := w.(http.Hijacker).Hijack()
+			c.Close()
+		}
+	})
+	if _, err := call(nil, e.URL, nil); err != nil {
+		t.Fatal(err)
+	}
+	drop.Store(true)
+	_, err := call(nil, e.URL, nil)
+	wantKind(t, err, Ambiguous)
+	if n := e.hits.Load(); n != 2 {
+		t.Fatalf("hits = %d, want 2", n)
+	}
+}

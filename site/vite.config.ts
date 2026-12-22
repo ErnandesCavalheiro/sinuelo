@@ -16,9 +16,8 @@ function pages(): Plugin {
           try {
             const url = req.originalUrl ?? "/";
             const { render } = await server.ssrLoadModule("/src/render.tsx");
-            const path = "/" + url.split(/[?#]/)[0]!.slice(siteUrl.pathname.length);
-            const { html, status } = render(path, {
-              head: `<script type="module" src="${siteUrl.pathname}src/client.tsx"></script>`,
+            const { html, status } = render(url.split(/[?#]/)[0]!, {
+              head: `<script type="module" src="/src/client.tsx"></script>`,
             });
             res.statusCode = status;
             res.setHeader("content-type", "text/html");
@@ -32,8 +31,9 @@ function pages(): Plugin {
   };
 }
 
-export default defineConfig(({ isSsrBuild, isPreview }) => ({
-  base: siteUrl.pathname,
+export default defineConfig(({ command, isSsrBuild, isPreview }) => ({
+  // Dev serves at the root: Vite would add the base to the rendered pages again.
+  base: command === "serve" && !isPreview ? "/" : siteUrl.pathname,
   appType: isPreview ? "mpa" : "custom",
   plugins: [react(), pages()],
   define: { __SITE_URL__: JSON.stringify(siteUrl.href) },

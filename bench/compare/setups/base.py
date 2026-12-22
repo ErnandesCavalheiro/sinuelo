@@ -10,6 +10,8 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
+SDK = HERE.parents[1] / "sdk" / "python" / "src"
+sys.path.insert(0, str(SDK))  # the orchestrator builds Sinuelo's agent definition
 
 
 class Setup:
@@ -36,7 +38,7 @@ class Setup:
         env.update(BENCH_DSN=dsn, BENCH_MODEL_URL=self.ctx.model_url, ANTHROPIC_API_KEY="fake-key",
                    ANTHROPIC_BASE_URL=self.ctx.model_url, LANGSMITH_TRACING="false",
                    # The SDK of this checkout, not a copy installed in the virtualenv.
-                   PYTHONPATH=os.pathsep.join([str(HERE), str(HERE.parents[1] / "sdk" / "python" / "src")]))
+                   PYTHONPATH=os.pathsep.join([str(HERE), str(SDK)]))
         return env
 
     def spawn(self, name: str, argv: list[str], env: dict[str, str], **kw) -> subprocess.Popen:

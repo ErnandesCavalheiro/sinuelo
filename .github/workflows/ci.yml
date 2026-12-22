@@ -8,9 +8,34 @@ on:
 permissions:
   contents: read
 
+# Jobs run only when the change can affect them (scripts/ci-changes.sh); pushes
+# to main run all of them. Branch protection should require `ci-ok` and no other
+# job: it reports on every PR, while a filtered job may be skipped.
 jobs:
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.filter.outputs.go }}
+      python: ${{ steps.filter.outputs.python }}
+      typescript: ${{ steps.filter.outputs.typescript }}
+      ui: ${{ steps.filter.outputs.ui }}
+      e2e: ${{ steps.filter.outputs.e2e }}
+      chaos: ${{ steps.filter.outputs.chaos }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The PR's merge commit and its first parent, the base.
+          fetch-depth: 2
+      - run: scripts/test-ci-changes.sh
+      - id: filter
+        shell: bash
+        run: scripts/ci-changes.sh "$GITHUB_EVENT_NAME" | tee -a "$GITHUB_OUTPUT"
+
   go:
     name: Go (unit + integration)
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -44,6 +69,8 @@ jobs:
 
   lint:
     name: golangci-lint
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -57,6 +84,8 @@ jobs:
 
   python-sdk:
     name: Python SDK
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -73,6 +102,8 @@ jobs:
 
   typescript-sdk:
     name: TypeScript SDK
+    needs: changes
+    if: needs.changes.outputs.typescript == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -99,6 +130,8 @@ jobs:
 
   ui:
     name: Web UI (embedded build is current)
+    needs: changes
+    if: needs.changes.outputs.ui == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -117,6 +150,8 @@ jobs:
 
   sdk-e2e:
     name: SDK end to end
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-latest
     env:
       SINUELO_E2E: "1"
@@ -168,6 +203,8 @@ jobs:
 
   chaos:
     name: Chaos (60s)
+    needs: changes
+    if: needs.changes.outputs.chaos == 'true'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -197,3 +234,16 @@ jobs:
         with:
           name: chaos-logs
           path: bin/chaos-logs/
+
+  # The one check to require. A new job must be added to `needs` here and to the
+  # table in scripts/ci-ok.sh.
+  ci-ok:
+    name: ci-ok
+    needs: [changes, go, lint, python-sdk, typescript-sdk, ui, sdk-e2e, chaos]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: scripts/ci-ok.sh

@@ -61,7 +61,7 @@ The goal: **an agent moved to Sinuelo is not slower, and does not cost more in t
 
 ### Closing the gaps the comparison found
 
-**Status (2026-12-22): in progress.** The first two are done and [measured again](comparison.md#what-changed-since-the-first-comparison). The other two are next.
+**Status (2026-12-22): in progress.** The first two are done and [measured again](comparison.md#what-changed-since-the-first-comparison). The last one is done and waits for that run. The third is next.
 
 The first [comparison](comparison.md) found LangGraph ahead of Sinuelo in four places. The causes were read from the code and from the times in the journal of each run.
 
@@ -70,7 +70,7 @@ The first [comparison](comparison.md) found LangGraph ahead of Sinuelo in four p
 | Many runs on a slow model | A worker took 10 runs at a time, and a run keeps its place while the model answers | A higher default, chosen after measuring memory and the load on Postgres | Done: 100. 50 runs at once went from 0.86 to 4.13 runs/s; LangGraph does 4.12 |
 | Short runs | The SDK asked whether the run had ended, and learned it late | The server holds the request and answers the moment the run ends | Done. The result arrives 6 ms after the last reply instead of 34, as with LangGraph. A 10-step run is still slower: 113 ms against 91 |
 | Every step | Up to six commits between a model's reply and the next model call | Write what happens together in one commit. A step is still saved as started before it runs | Planned |
-| Tools in a Python or TypeScript worker, above all in long runs | Each call parks the run, queues it again and reads its whole history twice | Read only the new events, and hand the run over less often | Planned |
+| Tools in a Python or TypeScript worker, above all in long runs | Each call parks the run, queues it again and reads its whole history twice | Read only the new events, and hand the run over less often | Done for the reading ([`decisions.md`](decisions.md#kept-states)). In a 1000-step run the last 20 steps went from 122 to 29 ms p50 and the run from 77 to 28 s (one round each); step 1000 against the first ones is still 1.7×, above the 1.5× target. 10-step runs: 15.4 to 14.7 ms per step (median of 12 rounds). Not done: a lone call still parks the run and queues it again |
 
 One cost stays: starting a run takes an HTTP call and a queue, a few milliseconds more than a library inside the application.
 
@@ -78,7 +78,7 @@ One cost stays: starting a run takes an HTTP call and a queue, a few millisecond
 
 ### Flat cost per step
 
-**Status (2026-12-22): done for the worker's appends; the 1.5× target is met at the median, not in every round.** Last 50 steps of a 1000-step run against steps 2–50: ×1.26 tiny outputs, ×0.93 4 KB, ×1.21 HTTP tool (medians of 6 rounds; 2 of the 18 measurements were above 1.5, at ×1.73 and ×1.75, and one more at ×1.95). Before: ×8.8, ×12.5, ×13.3. Still open: tool workers, approvals and messages replay the whole journal (≈25 ms for a 1000-step run). Numbers in [`benchmark.md`](benchmark.md#long-runs).
+**Status (2026-12-22): done for the worker's appends; the 1.5× target is met at the median, not in every round.** Last 50 steps of a 1000-step run against steps 2–50: ×1.26 tiny outputs, ×0.93 4 KB, ×1.21 HTTP tool (medians of 6 rounds; 2 of the 18 measurements were above 1.5, at ×1.73 and ×1.75, and one more at ×1.95). Before: ×8.8, ×12.5, ×13.3. Tool results and claims read only new events too since then; messages still replay the whole journal (≈25 ms for a 1000-step run). Numbers in [`benchmark.md`](benchmark.md#long-runs).
 
 The problem, as measured before: `appendTx` reads and reduces the run's whole journal on every append, inside the transaction that holds the run's row lock. A step does three appends, so total work grows with the square of the run's length. One run, one worker, instant model and tools (2026-12-22, Linux, 4 CPUs, local Postgres 16; one round, so read the trend and not the exact values):
 
@@ -109,7 +109,7 @@ The Anthropic adapter puts a cache breakpoint only on the system prompt, so the 
 
 ### Parallel tool calls
 
-**Status (2026-12-22): done.** Five 2 s calls take 2.07 s over HTTP (10.07 s before) and 2.25 s with tool workers (11.08 s before); numbers in [`benchmark.md`](benchmark.md#parallel-tool-calls), design in [`decisions.md`](decisions.md#parallel-tool-calls). Still open: tool workers, approvals and messages replay the whole journal on each write, so a wide reply late in a very long run pays that once per result; no measurement above 5 calls.
+**Status (2026-12-22): done.** Five 2 s calls take 2.07 s over HTTP (10.07 s before) and 2.25 s with tool workers (11.08 s before); numbers in [`benchmark.md`](benchmark.md#parallel-tool-calls), design in [`decisions.md`](decisions.md#parallel-tool-calls). No measurement above 5 calls.
 
 The problem: tool calls in one model reply ran one after the other: five 2 s calls took 10 s, where a framework that runs them in parallel takes 2 s.
 

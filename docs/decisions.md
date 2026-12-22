@@ -300,7 +300,22 @@ Agent configurations come from API clients, while HTTP tools are called by the G
 - **The lease holder keeps the run's state.** Each of its appends locks the run row, checks the fencing token, reads only the events after the state's last sequence and applies them to a clone (`store.AppendEventsFrom`). The clone replaces the worker's state only after the commit, so a rollback, or a commit whose outcome is unknown, leaves a state that is still a prefix of the journal. A state that is ahead of the journal is ignored and the journal is replayed.
 - **Clones share steps and copy them on write** (`events.RunState.Clone`), so cloning does not cost a replay again.
 - **State is built from what Postgres stored** (`INSERT ... RETURNING`), not from what was sent: `jsonb` rewrites key order and spacing. A kept state is then byte for byte what a replay gives, and the model conversation, which the provider's prompt cache is keyed on, does not depend on who rebuilt it.
-- **Other writers still replay the whole journal** (tool results, approvals, messages, cancel, claims, the reaper). A snapshot is left for long-run compaction.
+- **Other writers start from a kept state** (next section). Messages, resumes, reconciliations and parking after a worker error still replay the whole journal: none happens on every step. A snapshot is left for long-run compaction.
+
+## Kept states
+
+A tool call that runs in a tool worker passes the run from one writer to another: the worker parks it, the server records the result, a worker claims it. Each of those replayed the whole journal under the run's row lock.
+
+- **Each process keeps the states it may need again** (`store.stateCache`, one per `Store`): after a commit that leaves a run parked, queued, or running with calls out at tool workers. The next append reads only the events after it, as the lease holder does. A result, a claim, an approval, a cancel and the reaper all go through this. A run with HTTP tools only that never parks is never copied.
+- **No coordination between processes.** A server or worker that is behind reads more events; one that never saw the run replays the journal. Both give the same state.
+- **Added only after the commit,** so a kept state is a committed prefix of the journal and a rollback adds nothing.
+- **Checked against the journal before use:** the read starts at the last event the state has, which must still be there with the same id. A failover or a restore can lose committed events and write others at the same sequences. It does not notice a change to an earlier event alone, which the journal's append-only trigger refuses.
+- **Bounded:** 64 MiB per process by default (`SINUELO_STATE_CACHE_MB`; 0 keeps none), least recently used first out. The size is estimated from the inputs, outputs and messages. A finished run is dropped by the process that finished it, and ages out of the others.
+- **Limit:** when the runs that are active at once do not fit, they evict each other and replay as before, plus the cost of copying the state in and out.
+
+Alternatives: a snapshot table, which is a migration and a second thing that must agree with the journal; keeping the wake decision in columns or SQL, a second implementation of `Resting` next to the reducer, which would still leave the claim replaying; and a cache in the worker alone, which leaves the server's replay on every result.
+
+**Not done: fewer hand-overs.** A lone worker call still parks the run and queues it again. Keeping the lease while the tool runs would save two commits and a claim, but the worker has to learn of the result: a new notification, or polling, which is slower than the claim it replaces. It also keeps a run's place in the worker while a slow tool runs.
 
 ## Waiting out the provider
 

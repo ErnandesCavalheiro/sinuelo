@@ -32,6 +32,7 @@ The runtime and each SDK are versioned and released separately; see [docs/releas
 - **Breaking:** with `SINUELO_METRICS_ADDR` set, `/metrics` is served only there and no longer on the API port.
 - **Breaking:** a run with `max_cost` on an Anthropic or OpenAI model that has no known price and no `pricing` is refused (422 `unpriced_model`). The limit used to be ignored.
 - A worker's appends read only the events it has not seen instead of the run's whole journal, so a step no longer gets much slower as a run grows.
+- Recording a tool worker's result and claiming a run also read only new events. Each server and worker keeps recent run states in memory, up to 64 MiB (`SINUELO_STATE_CACHE_MB`).
 - **Behavior change:** the tool calls of one model reply run at the same time instead of one after the other, and the model is called again when all have ended. If your tools depend on the order of the calls, set `max_parallel_tools` to 1. Runs created before the upgrade keep running their calls one at a time.
 - **Breaking (upgrade):** the journal has a new event, `STEP_DISPATCHED`, that older servers and workers cannot read. Upgrade the server and all workers together.
 - A call that needs approval or becomes `UNKNOWN` no longer stops the other calls of the same reply. An approved call starts without waiting for the other decisions. A run waiting for several tool workers has reason `tools`.

@@ -318,7 +318,10 @@ func (s *RunState) Apply(e Event) error {
 		}
 		if p.Reason == "user_resumed" {
 			for _, st := range s.Steps {
-				st.Throttled, st.ThrottledSince = 0, nil
+				if st.ThrottledSince != nil {
+					st = s.mutable(st)
+					st.Throttled, st.ThrottledSince = 0, nil
+				}
 			}
 		}
 

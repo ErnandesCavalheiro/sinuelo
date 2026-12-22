@@ -3,9 +3,9 @@
 Results and their reading: [`docs/comparison.md`](../../docs/comparison.md).
 
 ```sh
-./bench/compare/run.sh --quick   # one round, small sizes: 1 to 2 minutes
+./bench/compare/run.sh --quick   # one round, small sizes: about a minute
 ./bench/compare/run.sh           # 3 rounds of the full matrix: about 20 minutes
-./bench/compare/run.sh crash     # what each setup does after kill -9: about 6 minutes
+./bench/compare/run.sh crash     # what each setup does after kill -9: about 7 minutes
 ```
 
 Needs Go, Python 3.11+ and a Postgres whose user may create databases

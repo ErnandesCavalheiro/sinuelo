@@ -11,6 +11,8 @@ venv=${BENCH_VENV:-$here/.venv}
 [ -x "$venv/bin/python" ] || python3 -m venv "$venv"
 "$venv/bin/pip" install -q --disable-pip-version-check -r "$here/requirements.txt"
 (cd "$root" && go build -o bin/sinuelo ./cmd/sinuelo)
+[ -d "$root/sdk/typescript/node_modules" ] || (cd "$root/sdk/typescript" && npm ci --silent --ignore-scripts)
+(cd "$root/sdk/typescript" && npm run --silent build)
 cd "$here"
 if [ "${1:-}" = crash ]; then
   shift

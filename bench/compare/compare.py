@@ -31,6 +31,7 @@ SETUPS = {
     "langgraph-sync": lambda ctx: LangGraph(ctx, "sync"),
     "sinuelo-sdk": lambda ctx: Sinuelo(ctx, "sdk"),
     "sinuelo-http": lambda ctx: Sinuelo(ctx, "http"),
+    "sinuelo-ts": lambda ctx: Sinuelo(ctx, "ts"),
 }
 
 
@@ -202,7 +203,7 @@ def environment(ctx: Context) -> dict:
     return {
         "date": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime()),
         "os": platform.platform(), "cpus": os.cpu_count(), "cpu": cpu, "python": platform.python_version(),
-        "go": cmd("go", "env", "GOVERSION"), "commit": cmd("git", "rev-parse", "--short", "HEAD"),
+        "go": cmd("go", "env", "GOVERSION"), "node": cmd("node", "--version"), "commit": cmd("git", "rev-parse", "--short", "HEAD"),
         "runtime_changed": bool(cmd("git", "status", "--porcelain", "--", "cmd", "internal", "sdk", "migrations")),
         "postgres": pg, "packages": {p: version(p) for p in packages},
     }

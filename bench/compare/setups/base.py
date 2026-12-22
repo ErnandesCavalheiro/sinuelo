@@ -49,8 +49,8 @@ class Setup:
         self.procs.append(p)
         return p
 
-    def start_runner(self, spec: str, env: dict[str, str]) -> None:
-        self.runner = self.spawn("runner", [sys.executable, "runner.py", spec], env,
+    def start_runner(self, spec: str, env: dict[str, str], argv: list[str] | None = None) -> None:
+        self.runner = self.spawn("runner", argv or [sys.executable, "runner.py", spec], env,
                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         if self.runner.stdout.readline().strip() != "ready":
             raise RuntimeError(f"{self.name}: runner did not start; see {self.ctx.logs}")

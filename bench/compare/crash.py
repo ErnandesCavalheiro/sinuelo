@@ -129,7 +129,8 @@ def main() -> None:
     p.add_argument("--db", default=os.environ.get("BENCH_DATABASE_URL",
                    "postgres://sinuelo:sinuelo@localhost:5432/postgres?sslmode=disable"))
     p.add_argument("--bin", type=Path, default=ROOT / "bin" / "sinuelo")
-    p.add_argument("--setups", default=",".join(SETUPS))
+    # The TypeScript tools do not write the ledger of effects this check reads.
+    p.add_argument("--setups", default=",".join(n for n in SETUPS if n != "sinuelo-ts"))
     p.add_argument("--out", type=Path, default=HERE / "results" / "crash.json")
     a = p.parse_args()
     a.logs = HERE / "results" / "logs"

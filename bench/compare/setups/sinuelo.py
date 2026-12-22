@@ -1,5 +1,6 @@
 """Sinuelo with default settings: `sinuelo server`, one `sinuelo worker`, and
-the tools either in a Python SDK worker ("sdk") or behind HTTP ("http")."""
+the tools in a Python SDK worker ("sdk"), in a TypeScript one ("ts", which also
+starts the runs) or behind HTTP ("http")."""
 from __future__ import annotations
 
 import asyncio
@@ -70,6 +71,10 @@ class Sinuelo(Setup):
         self.spawn("server", [sinuelo, "server"], env)
         self.spawn("worker", [sinuelo, "worker"], env)
         self._wait(lambda: urllib.request.urlopen(url + "/health", timeout=1).status == 200, "server")
+        if self.variant == "ts":  # its worker and runner register the agent themselves
+            self.spawn("toolworker", ["node", "setups/sinuelo_ts.mjs", "worker"], env)
+            self.start_runner("", env, ["node", "setups/sinuelo_ts.mjs", "runner"])
+            return
         self._register(agent_config(env, self.variant))
         if self.variant == "sdk":
             self.spawn("toolworker", [sys.executable, "-m", "setups.sinuelo"], env)

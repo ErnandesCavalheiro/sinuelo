@@ -1,0 +1,47 @@
+name: Release Python SDK
+
+on:
+  push:
+    tags: ["sdk-python-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Verify and build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Check tag matches package version
+        shell: bash
+        run: |
+          version=$(python -c 'import tomllib; print(tomllib.load(open("sdk/python/pyproject.toml", "rb"))["project"]["version"])')
+          test "$GITHUB_REF_NAME" = "sdk-python-v$version"
+      - run: pip install -e "sdk/python[dev]" build twine
+      - run: pytest
+        working-directory: sdk/python
+      - run: scripts/check-python-package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: sdk/python/dist/
+          if-no-files-found: error
+
+  publish:
+    name: Publish to PyPI
+    needs: build
+    runs-on: ubuntu-latest
+    # Named in PyPI's trusted publisher; protect it to require an approval.
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: dist
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@release/v1

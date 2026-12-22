@@ -39,7 +39,8 @@ func (c Config) WithDefaults() Config {
 		}
 	}
 	if c.Concurrency <= 0 {
-		c.Concurrency = 10
+		// A run mostly waits for the model and costs little meanwhile.
+		c.Concurrency = 100
 	}
 	def(&c.PollInterval, 500*time.Millisecond)
 	def(&c.MaxPollInterval, 5*time.Second)

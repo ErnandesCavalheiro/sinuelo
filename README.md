@@ -187,14 +187,44 @@ The worker reads `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`, and optionally `*_BASE_
 - Redirects are not followed; use the tool's final URL. A `301`, `302` or `303` counts as an unknown outcome, because it can be the answer to a call that was handled. A `307` or `308` counts as a definite error.
 - The cost of each call comes from the price table in `internal/llm`, or from `"pricing": {"input_per_mtok", "output_per_mtok"}` in the configuration (optionally `"cache_write_per_mtok"` and `"cache_read_per_mtok"`). A run with `max_cost` whose Anthropic or OpenAI model has neither is refused.
 
+### MCP tools
+
+The tools of an [MCP](https://modelcontextprotocol.io) server can be an agent's tools. The SDKs list them when the agent is defined, so names and schemas are part of the agent's version; the worker calls them during runs.
+
+```python
+tools = await mcp_tools("https://mcp.example.com/mcp",
+                        headers={"Authorization": "env:CRM_TOKEN"},
+                        only=["orders.get", "orders.refund"],
+                        idempotent=["orders.get"], requires_approval=["orders.refund"],
+                        prefix="crm_")
+agent = Agent(name="support", model="anthropic:claude-opus-5-5", tools=tools)
+```
+
+TypeScript: `await mcpTools(url, { headers, only, idempotent, requiresApproval, prefix })`. Each tool is registered as
+
+```json
+{"name": "crm_orders_get", "description": "Look up an order", "input_schema": {"type": "object"},
+ "executor": {"type": "mcp", "url": "https://mcp.example.com/mcp", "tool": "orders.get",
+              "headers": {"Authorization": "env:CRM_TOKEN"}, "timeout_ms": 5000},
+ "idempotent": true}
+```
+
+- **Transport:** Streamable HTTP only, from both the handshake revisions of the protocol (up to 2025-11-25) and 2026-07-28. There is no stdio: it would let an agent's configuration start processes on the server. To use a stdio server, run it behind an HTTP bridge you control.
+- **Guarantees** are those of any tool. A tool is not idempotent unless you list it, whatever the server's annotations say. If the outcome is unknown (timeout or dropped connection after the call was sent, `5xx`, an internal error), a non-idempotent tool goes to reconciliation. A result with `isError` goes back to the model.
+- **Idempotency key:** sent in the `Idempotency-Key` header and in `_meta["sinuelo/idempotencyKey"]`. MCP does not define one, so only a server written to use it makes a call safe to repeat.
+- **Secrets:** `headers` take only `env:NAME`. To list the tools, your process reads the same variable, or takes `discovery_headers`, which are not registered. The URL is stored in the clear, so the helpers refuse credentials in it.
+- **Results:** structured content is the step's output; otherwise the text is. Images, audio and binary resources are replaced by a line with their type and size: the model does not see them and they are not stored.
+- The [HTTP tool limits](#http-tool-limits) below apply to MCP servers too.
+- **Not supported:** OAuth, stdio, the old HTTP+SSE transport, resources, prompts, sampling, elicitation, MCP tasks and resuming a broken response stream.
+
 ### HTTP tool limits
 
-Agents are defined by API clients, but HTTP tools are called by the worker. What the worker may read and reach is set by the operator, on the worker, and checked every time a tool runs.
+Agents are defined by API clients, but HTTP and MCP tools are called by the worker. What the worker may read and reach is set by the operator, on the worker, and checked every time a tool runs.
 
 ```sh
 # Which variables tool headers may read, and where each may be sent.
 SINUELO_TOOL_ENV="CRM_TOKEN=crm.internal,STRIPE_KEY=api.stripe.com:443"
-# Optional: the only hosts HTTP tools may call.
+# Optional: the only hosts HTTP and MCP tools may call.
 SINUELO_TOOL_ALLOWED_HOSTS="crm.internal,api.stripe.com"
 ```
 
@@ -375,7 +405,7 @@ Report from the last run: [`docs/chaos-report.md`](docs/chaos-report.md). The sa
 | `internal/store` | Postgres: transactional append + projections, fencing |
 | `internal/agent` | the agent interface, the LLM agent (model → tools loop) and the `fake` agent |
 | `internal/llm` | Anthropic (official SDK), OpenAI and scripted adapters, error classification, prices |
-| `internal/tools` | HTTP tool executor and failure classification (permanent / not processed / unknown) |
+| `internal/tools` | HTTP and MCP tool executors and failure classification (permanent / not processed / unknown) |
 | `internal/retry` | exponential backoff with jitter and `Retry-After` |
 | `internal/engine` | runs a leased run: step recovery, the decision loop |
 | `internal/worker` | pool, claim, heartbeat, reaper, LISTEN/NOTIFY, shutdown |

@@ -202,6 +202,8 @@ Closes the open question in `decisions.md`.
 Thin layers over the SDKs and the HTTP API, each in its own package with an example and a test against `sinuelo dev`.
 
 - **MCP:** tools exposed by an MCP server become Sinuelo tools (`executor: {type: "mcp", ...}`), keeping `idempotent` and `requires_approval` per tool. Also the reverse: an MCP server that lets an assistant start runs and decide approvals.
+
+  **Status (2026-12-22): the first half is done** (design in [`decisions.md`](decisions.md#mcp-tools), example in `examples/mcp-tools`). Checked by hand against local servers built with the TypeScript and Python SDKs, not against a hosted one. Still open: the reverse server, OAuth, and resuming a broken response stream.
 - **Vercel AI SDK (TypeScript):** use existing AI SDK `tool()` definitions as Sinuelo tools, and stream a run into `useChat` (depends on token streaming).
 - **LangChain / LangGraph (Python):** wrap LangChain tools as Sinuelo tools; document how to move an existing agent loop into a run.
 - **OpenAI-compatible model endpoints:** any server speaking the OpenAI API (vLLM, Ollama, gateways) through `openai:` with `*_BASE_URL`, documented and tested.

@@ -20,4 +20,15 @@ agent = Agent(name="support", model="anthropic:claude-opus-5-5", tools=[get_cust
 Sinuelo().serve(agent)
 ```
 
+Tools of an MCP server, called by the Go worker (Streamable HTTP):
+
+```python
+from sinuelo import mcp_tools
+
+tools = await mcp_tools("https://mcp.example.com/mcp", headers={"Authorization": "env:CRM_TOKEN"},
+                        idempotent=["orders.get"], requires_approval=["orders.refund"])
+```
+
+`headers` take only `env:NAME`, so no secret is registered. See [MCP tools](https://github.com/ErnandesCavalheiro/sinuelo#mcp-tools).
+
 See the main README for runs, approvals, reconciliation and streaming.

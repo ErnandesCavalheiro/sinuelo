@@ -242,6 +242,33 @@ Agent configurations come from API clients, while HTTP tools are called by the G
 - **Link-local and metadata addresses are always refused,** in the dialer, after name resolution, so a name cannot change its answer between check and connect. Behind an HTTP proxy the dialer only sees the proxy; the worker then checks what it can resolve, and the proxy has to enforce the rest.
 - **Private networks and localhost stay reachable,** because self-hosted tools live there. `SINUELO_TOOL_ALLOWED_HOSTS` is the strict allowlist for deployments with untrusted tenants.
 
+## MCP tools
+
+`executor: {"type": "mcp", "url", "tool", "headers", "timeout_ms"}` calls one tool of an MCP server over Streamable HTTP, from the Go worker. Protocol facts below are from the specification's revisions 2025-11-25 and 2026-07-28.
+
+- **No stdio.** A stdio server is a command line, and the agent's configuration comes from API clients: the worker would start arbitrary processes on the server.
+- **Discovery happens in the SDK, not in a run.** A run replays against its agent version, so names, descriptions and schemas are fixed at registration (`mcp_tools`, `mcpTools`). A server that changes a tool does not change registered agents.
+- **A small client of our own** (`internal/tools/mcp.go`). A call needs `initialize`, `tools/call` and the SSE framing of one response; the official SDKs bring a protocol engine, a server and more dependencies, and the guarded HTTP client, the failure classes and the journal rules would still be ours.
+- **The same client and policy as HTTP tools:** allowed hosts, refused addresses, no redirects, `env:NAME` bound to a host, 8 MiB per response. `timeout_ms` (default 60 s) covers the whole exchange.
+- **Both kinds of server.** The worker sends `initialize`. A server without the handshake (2026-07-28) rejects it with a 400, a 404 or "method not found", and is then called directly, with the version in `_meta` and in headers.
+- **A session per call.** Initialize, call, and end the session in the background. It costs two extra requests and shares nothing between runs, tenants or credentials. A `404` for a session means the request was not handled: the worker starts another session once.
+- **Failures** follow D5:
+
+  | What happened | Class |
+  |---|---|
+  | Refused by the policy; `4xx`; `307`/`308` | permanent |
+  | Any failure before `tools/call` was sent (connection, timeout, `5xx` on `initialize`) | not processed (`4xx` and redirects: permanent) |
+  | `429`, `503`, connection refused, session lost twice | not processed |
+  | `isError: true` | permanent: it is the tool's answer, and the model gets its text |
+  | JSON-RPC parse error, invalid request, method not found, invalid params, and the 2026-07-28 header, capability and version errors | permanent: rejected before the tool ran |
+  | Any other JSON-RPC error, internal error included | uncertain |
+  | After sending: timeout, dropped connection, stream without a response, unreadable or too large response, `408`, other `5xx`, `301`/`302`/`303` | uncertain |
+
+  "Uncertain" is retried for an idempotent tool and is `UNKNOWN` otherwise. On a timeout the worker also sends `notifications/cancelled`; that does not change the outcome.
+- **Annotations are ignored.** `readOnlyHint` and `idempotentHint` come from the server, so they never loosen a guarantee. `idempotent` and `requires_approval` are set by the agent's author, per tool.
+- **Idempotency key:** the `Idempotency-Key` header, as for HTTP tools, and `_meta["sinuelo/idempotencyKey"]` on `tools/call`, which server frameworks expose to the tool's code.
+- **Results** become JSON the model reads as text. `structuredContent` alone when the rest is text (the specification says that text repeats it); otherwise the text, with a line in place of each image, audio or binary resource, and the links and text of resources. Base64 data would fill the journal and the context for something the model cannot read as text.
+
 ## Distribution
 
 - **Three artifacts, three tag prefixes,** so each is released on its own: the runtime on `vX.Y.Z` (which is also the Go module version), the TypeScript SDK on `sdk-typescript-vX.Y.Z`, the Python SDK on `sdk-python-vX.Y.Z`. Steps are in [releasing.md](releasing.md).

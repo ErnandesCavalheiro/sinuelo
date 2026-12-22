@@ -46,7 +46,7 @@ export default function Benchmarks() {
         <Table head={["What", "Target", "Today"]} rows={[
           ["Step 1000 against step 10, p50", "at most ×1.5", `Met at the median: ×${longRuns.map((v) => v.after.ratio).join(", ×")}`],
           ["Overhead per step at low load, p95", "at most 50 ms", "Not measured yet"],
-          ["Several tool calls in one reply", "as long as the slowest call", "Not met: they run one after the other"],
+          ["Several tool calls in one reply", "as long as the slowest call", "Met: five 2 s calls take 2.07 s over HTTP, 2.25 s with tool workers"],
           ["Time to first token", "at most 100 ms more than the provider", "No token streaming yet"],
           ["Tokens billed at full price", "no more than a direct loop with caching", "Caching is in; not yet confirmed on a real bill"],
         ]} />

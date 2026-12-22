@@ -29,7 +29,6 @@ export default function Compare() {
         </div>
         <ul className="ticks">
           <li>Token streaming</li>
-          <li>Tool calls that run in parallel</li>
           <li>Schedules and agents that start other agents</li>
           <li>Automatic deletion of old runs</li>
           <li>API keys with limited permissions</li>

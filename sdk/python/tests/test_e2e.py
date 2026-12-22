@@ -253,3 +253,25 @@ async def test_mcp_tool(server):
     finally:
         mcp.shutdown()
         mcp.server_close()
+
+
+async def test_reply_stream(server):
+    story = "one two three four five six seven eight nine ten"
+    a = Agent(name=f"stream-{uuid.uuid4().hex[:6]}", model="script:stream", conversation=True,
+              extra={"script": [{"text": story, "delay_ms": 200, "chunk_delay_ms": 80},
+                                {"text": "bye now", "delay_ms": 100, "chunk_delay_ms": 80}]})
+
+    async def read(run):
+        text, chunks = "", 0
+        async for chunk in run.reply_stream():
+            text = chunk.text if chunk.reset else text + chunk.text
+            chunks += 1
+        return text, chunks
+
+    async with Sinuelo(api_key=server, url=f"http://127.0.0.1:{PORT}") as s:
+        run = await s.run(a, "hi")
+        text, chunks = await read(run)
+        assert text == story and chunks > 1 and run.awaiting_message
+        await run.send("more")
+        assert (await read(run))[0] == "bye now"
+        await run.end()

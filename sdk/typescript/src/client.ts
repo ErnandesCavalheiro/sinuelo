@@ -31,6 +31,13 @@ export interface RunData {
   [key: string]: unknown;
 }
 
+/** A piece of a reply being written, from `replyStream()`. */
+export interface ReplyChunk {
+  text: string;
+  /** Throw away what you have shown so far, then add `text`. */
+  reset: boolean;
+}
+
 /** A journal event. `sequence` is gapless per run. */
 export interface RunEvent {
   sequence: number;
@@ -150,32 +157,106 @@ export class Run {
     }
   }
 
-  /** Journal events as they happen (SSE), until the run ends. Reconnects on drops. */
-  async *stream(opts: { after?: number; signal?: AbortSignal } = {}): AsyncGenerator<RunEvent> {
-    let last = opts.after ?? 0;
+  /**
+   * Journal events as they happen (SSE), until the run ends. Reconnects on drops.
+   *
+   * With `deltas: true`, also the reply as it is written: `step.delta` frames
+   * (`payload.text`; replace the text when `payload.first`, otherwise append)
+   * and `step.reset` frames (discard it). They are not journal events, so
+   * their `sequence` is 0. A dropped connection also gives a reset.
+   */
+  async *stream(opts: { after?: number; deltas?: boolean; signal?: AbortSignal } = {}): AsyncGenerator<RunEvent> {
+    const query = opts.deltas ? "?deltas=true" : "";
+    for await (const { event } of this.frames(query, opts.after ?? 0, opts.signal)) yield event;
+  }
+
+  /**
+   * The reply to the latest message as it is written, until it is complete (or
+   * the run ends).
+   *
+   * Apply each chunk with `text = chunk.reset ? chunk.text : text + chunk.text`:
+   * afterwards `text` is what `reply()` returns. A reset happens when a model
+   * call is retried or its worker dies, when the model starts another call
+   * (after using a tool), or when the connection drops. Text that could not be
+   * streamed arrives whole at the end.
+   */
+  async *replyStream(opts: { signal?: AbortSignal } = {}): AsyncGenerator<ReplyChunk> {
+    let shown = "";
+    let final: string | undefined;
+    reading: for await (const { event, streamed } of this.frames("?deltas=true&from=turn", 0, opts.signal)) {
+      if (!streamed) break; // a server that does not stream replies
+      const p = event.payload as { text?: string; first?: boolean; output?: { text?: unknown } };
+      switch (event.type) {
+        case "step.delta": {
+          const reset = Boolean(p.first) && shown !== "";
+          shown = p.first ? p.text! : shown + p.text!;
+          yield { text: p.text!, reset };
+          break;
+        }
+        case "step.reset":
+          if (shown) {
+            shown = "";
+            yield { text: "", reset: true };
+          }
+          break;
+        case "AGENT_REPLIED":
+          final = p.text ?? "";
+          break reading;
+        case "RUN_COMPLETED":
+          if (typeof p.output?.text === "string") final = p.output.text;
+          break reading;
+        case "RUN_FAILED":
+        case "RUN_CANCELLED":
+          await this.refresh();
+          return; // no reply to this message
+      }
+    }
+    if (opts.signal?.aborted) return;
+    if (final === undefined) final = await this.reply({ signal: opts.signal }); // no reply, or no streaming
+    else await this.refresh();
+    // The journal has the last word on what the reply is.
+    if (final !== undefined && final !== shown) {
+      const more = final.startsWith(shown);
+      yield { text: more ? final.slice(shown.length) : final, reset: !more };
+    }
+  }
+
+  private async *frames(query: string, after: number, signal?: AbortSignal): AsyncGenerator<{ event: RunEvent; streamed: boolean }> {
+    let last = after;
+    let step: unknown;
     for (;;) {
       let resp: Response;
       try {
-        resp = await this.client.fetch(`/v1/runs/${this.id}/events`, {
-          headers: { Accept: "text/event-stream", "Last-Event-ID": String(last) },
-          signal: opts.signal,
-        });
+        const headers: Record<string, string> = { Accept: "text/event-stream" };
+        if (last) headers["Last-Event-ID"] = String(last);
+        resp = await this.client.fetch(`/v1/runs/${this.id}/events${query}`, { headers, signal });
       } catch (e) {
-        if (opts.signal?.aborted) return;
+        if (signal?.aborted) return;
         if (!(e instanceof ConnectionFailed)) throw e;
-        await sleep(1000, opts.signal);
+        await sleep(1000, signal);
         continue;
       }
       if (!resp.ok) throw await this.client.errorFrom(resp);
+      const streamed = resp.headers.has("Sinuelo-Deltas");
       try {
         for await (const ev of parseSSE(resp.body!)) {
-          last = ev.sequence;
-          yield ev;
+          if (ev.sequence) last = ev.sequence;
+          else {
+            ev.sequence = 0;
+            step = ev.payload.step_key;
+          }
+          yield { event: ev, streamed };
         }
         return; // the server closes the stream once the run has ended
       } catch (e) {
-        if (opts.signal?.aborted) return;
-        await sleep(1000, opts.signal); // dropped mid-stream: resume after `last`
+        if (signal?.aborted) return;
+        // Partial text is only good on the connection that sent it.
+        if (step !== undefined) {
+          const reset = { type: "step.reset", payload: { step_key: step }, sequence: 0, created_at: "" };
+          yield { event: reset, streamed };
+          step = undefined;
+        }
+        await sleep(1000, signal); // dropped mid-stream: resume after `last`
       }
     }
   }

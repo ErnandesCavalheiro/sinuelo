@@ -240,3 +240,72 @@ describe("parseSSE", () => {
     expect(got).toEqual(["RUN_CREATED", "RUN_STARTED"]);
   });
 });
+
+describe("replyStream", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+  const delta = (text: string, first?: boolean) => ({ type: "step.delta", payload: { step_key: "llm:1", text, first } });
+  const event = (sequence: number, type: string, payload: object = {}) => ({ sequence, type, payload });
+  const reply = { id: "r", status: "WAITING", suspend_reason: "message", output: { text: "Hello there" } };
+
+  /** replyStream() against canned SSE connections; `drop` breaks one off. */
+  async function chunks(connections: { frames: object[]; drop?: boolean }[], headers: Record<string, string> = { "Sinuelo-Deltas": "true" }) {
+    const asked: [string, string | null][] = [];
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      const h = new Headers(init?.headers);
+      if (h.get("Accept") !== "text/event-stream") return new Response(JSON.stringify(reply));
+      asked.push([new URL(url).search, h.get("Last-Event-ID")]);
+      const { frames, drop } = connections.shift()!;
+      const pending = frames.map((f) => new TextEncoder().encode(`data: ${JSON.stringify(f)}\n\n`));
+      const body = new ReadableStream<Uint8Array>({
+        pull(c) {
+          const next = pending.shift();
+          if (next) c.enqueue(next);
+          else if (drop) c.error(new Error("dropped"));
+          else c.close();
+        },
+      });
+      return new Response(body, { headers });
+    });
+    const client = new Sinuelo({ apiKey: "sk", url: "http://sinuelo.test" });
+    const run = await client.runs.get("0".repeat(32));
+    const got: [string, boolean][] = [];
+    const reading = (async () => {
+      for await (const c of run.replyStream()) got.push([c.text, c.reset]);
+    })();
+    await vi.advanceTimersByTimeAsync(5000);
+    await reading;
+    return { got, asked };
+  }
+
+  it("resets on a retry and completes the text from the journal", async () => {
+    const { got, asked } = await chunks([{ frames: [
+      event(1, "RUN_CREATED"), delta("Hal", true), { type: "step.reset", payload: { step_key: "llm:1" } },
+      delta("Hello", true), event(2, "AGENT_REPLIED", { text: "Hello there" }),
+    ] }]);
+    expect(got).toEqual([["Hal", false], ["", true], ["Hello", false], [" there", false]]);
+    expect(asked).toEqual([["?deltas=true&from=turn", null]]);
+  });
+
+  it("drops partial text when the connection drops", async () => {
+    const { got, asked } = await chunks([
+      { frames: [event(4, "STEP_STARTED"), delta("Hel", true)], drop: true },
+      { frames: [delta("Hello th", true), event(5, "AGENT_REPLIED", { text: "Hello there" })] },
+    ]);
+    expect(got).toEqual([["Hel", false], ["", true], ["Hello th", false], ["ere", false]]);
+    expect(asked[1]![1]).toBe("4");
+  });
+
+  it("replaces text that differs from the journal", async () => {
+    const { got } = await chunks([{ frames: [delta("Let me look.", true), event(9, "AGENT_REPLIED", { text: "Found it" })] }]);
+    expect(got).toEqual([["Let me look.", false], ["Found it", true]]);
+  });
+
+  it("gives the whole reply when the server does not stream", async () => {
+    const { got } = await chunks([{ frames: [event(1, "AGENT_REPLIED", { text: "an older turn" })] }], {});
+    expect(got).toEqual([["Hello there", false]]);
+  });
+});

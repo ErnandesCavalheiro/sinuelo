@@ -148,3 +148,72 @@ def test_wait_does_not_ask_to_be_held_past_its_timeout(no_sleep):
     c = Scripted("COMPLETED")
     asyncio.run(sinuelo.client.Run(c, {"id": "r"}).wait(timeout=3))
     assert 2.9 < c.waits[0] <= 3
+
+
+def _reply_chunks(connections, headers={"Sinuelo-Deltas": "true"}, run=None):
+    """reply_stream() against canned SSE connections; a connection may end in
+    an error (True as its second item)."""
+    seen = []
+
+    class Body(httpx.AsyncByteStream):
+        def __init__(self, frames, drop):
+            self.frames, self.drop = frames, drop
+
+        async def __aiter__(self):
+            for f in self.frames:
+                yield f"data: {json.dumps(f)}\n\n".encode()
+            if self.drop:
+                raise httpx.RemoteProtocolError("dropped")
+
+    def handler(request):
+        if request.headers.get("Accept") != "text/event-stream":
+            return httpx.Response(200, json=run or {"id": "r", "status": "WAITING", "suspend_reason": "message",
+                                                    "output": {"text": "Hello there"}})
+        seen.append((dict(request.url.params), request.headers.get("Last-Event-ID")))
+        return httpx.Response(200, headers=headers, stream=Body(*connections.pop(0)))
+
+    async def go():
+        c = sinuelo.Sinuelo(api_key="sk", url="http://sinuelo.test")
+        c._http = httpx.AsyncClient(base_url=c.url, transport=httpx.MockTransport(handler))
+        async with c:
+            run = sinuelo.Run(c, {"id": "r", "status": "RUNNING"})
+            return [(ch.text, ch.reset) async for ch in run.reply_stream()]
+
+    return asyncio.run(go()), seen
+
+
+def _delta(text, first=False):
+    return {"type": "step.delta", "payload": {"step_key": "llm:1", "text": text, **({"first": True} if first else {})}}
+
+
+def _event(seq, kind, **payload):
+    return {"sequence": seq, "type": kind, "payload": payload}
+
+
+def test_reply_stream_resets_on_retry_and_completes_the_text():
+    chunks, seen = _reply_chunks([([
+        _event(1, "RUN_CREATED"), _delta("Hal", first=True),
+        {"type": "step.reset", "payload": {"step_key": "llm:1"}},
+        _delta("Hello", first=True), _event(2, "AGENT_REPLIED", text="Hello there"),
+    ], False)])
+    assert chunks == [("Hal", False), ("", True), ("Hello", False), (" there", False)]
+    assert seen == [({"deltas": "true", "from": "turn"}, None)]
+
+
+def test_reply_stream_drops_partial_text_when_the_connection_drops():
+    chunks, seen = _reply_chunks([
+        ([_event(4, "STEP_STARTED"), _delta("Hel", first=True)], True),
+        ([_delta("Hello th", first=True), _event(5, "AGENT_REPLIED", text="Hello there")], False),
+    ])
+    assert chunks == [("Hel", False), ("", True), ("Hello th", False), ("ere", False)]
+    assert seen[1][1] == "4"
+
+
+def test_reply_stream_replaces_text_that_differs_from_the_journal():
+    chunks, _ = _reply_chunks([([_delta("Let me look.", first=True), _event(9, "AGENT_REPLIED", text="Found it")], False)])
+    assert chunks == [("Let me look.", False), ("Found it", True)]
+
+
+def test_reply_stream_without_server_support_gives_the_whole_reply():
+    chunks, _ = _reply_chunks([([_event(1, "AGENT_REPLIED", text="an older turn")], False)], headers={})
+    assert chunks == [("Hello there", False)]

@@ -409,3 +409,35 @@ func TestMCPErrorsCarryNoSecret(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// A server that answers our answer to its ping with another ping must not keep
+// the worker busy until the timeout.
+func TestMCPPingInAnswerToAPing(t *testing.T) {
+	f := &fakeMCP{sse: true}
+	pings := 0
+	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var req mcpRequest
+		_ = json.Unmarshal(body, &req)
+		if req.Method == "" && req.ID != nil {
+			f.mu.Lock()
+			pings++
+			f.mu.Unlock()
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, "data: {\"jsonrpc\":\"2.0\",\"id\":\"again\",\"method\":\"ping\"}\n\n")
+			return
+		}
+		r.Body = io.NopCloser(strings.NewReader(string(body)))
+		f.serve(w, r)
+	}))
+	t.Cleanup(f.Close)
+	out, err := mcp(nil, f.URL, nil)
+	if err != nil || out != `"done"` {
+		t.Fatalf("%s %v", out, err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if pings != 2 { // one in initialize, one in tools/call
+		t.Fatalf("answered %d pings, want 2", pings)
+	}
+}

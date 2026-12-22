@@ -291,8 +291,9 @@ func (m *mcpConn) exchange(ctx context.Context, msg rpcMessage, extra http.Heade
 	defer res.Body.Close()
 	ok := res.StatusCode >= 200 && res.StatusCode < 300
 	body := &io.LimitedReader{R: res.Body, N: maxResponse + 1}
+	request := msg.Method != "" && msg.ID != nil // not a notification or an answer
 
-	if ct, _, _ := mime.ParseMediaType(res.Header.Get("Content-Type")); ok && msg.ID != nil && ct == "text/event-stream" {
+	if ct, _, _ := mime.ParseMediaType(res.Header.Get("Content-Type")); ok && request && ct == "text/event-stream" {
 		reply, err := m.readStream(ctx, body, msg.ID)
 		if err != nil {
 			why := "mcp stream ended without a response: " + err.Error()
@@ -315,7 +316,7 @@ func (m *mcpConn) exchange(ctx context.Context, msg rpcMessage, extra http.Heade
 		return nil, nil, nil, &Error{Kind: Ambiguous, Status: res.StatusCode, Message: "mcp response is larger than 8 MiB"}
 	}
 	var reply rpcMessage
-	if msg.ID == nil || json.Unmarshal(raw, &reply) != nil || (reply.Result == nil && reply.Error == nil) {
+	if !request || json.Unmarshal(raw, &reply) != nil || (reply.Result == nil && reply.Error == nil) {
 		return res, nil, raw, nil
 	}
 	return res, &reply, raw, nil

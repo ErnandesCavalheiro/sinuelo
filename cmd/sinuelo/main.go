@@ -11,8 +11,6 @@ import (
 	"strings"
 )
 
-var version = "0.1.0-dev" // set with -ldflags "-X main.version=..."
-
 type command struct {
 	name, group, args, summary, help string
 	run                              func(args []string) error
@@ -34,7 +32,7 @@ func find(name string) *command {
 var groups = []string{"Run Sinuelo", "Operate", "Admin"}
 
 // order is how commands are listed in help, most used first.
-var order = []string{"dev", "server", "worker", "doctor", "runs", "approvals", "reconcile", "agents", "workers", "migrate", "tenant"}
+var order = []string{"dev", "server", "worker", "doctor", "runs", "approvals", "reconcile", "agents", "workers", "migrate", "tenant", "key"}
 
 func usage(u *ui) {
 	u.printf("%s %s\n\n", u.bold("sinuelo"), u.dim("— durable runtime for AI agents · "+version))
@@ -63,6 +61,10 @@ Runtime (dev, server, worker)
   SINUELO_LOG_LEVEL           debug | info | warn | error (default info)
   NO_COLOR                    disable colors
   SINUELO_METRICS             off disables /metrics (default on)
+  SINUELO_METRICS_ADDR        serve /metrics only on this address, not on the API port
+                              (workers without an API need it to be scraped)
+  SINUELO_METRICS_TOKEN       require "Authorization: Bearer <token>" on /metrics
+                              (default: none, anyone who reaches the port can read it)
   OTEL_EXPORTER_OTLP_ENDPOINT send traces over OTLP/HTTP (e.g. http://localhost:4318)
 
 Worker
@@ -75,6 +77,20 @@ Worker
   SINUELO_POLL_INTERVAL                   idle polling, besides LISTEN/NOTIFY (500ms)
   SINUELO_SHUTDOWN_GRACE                  time to finish steps on Ctrl+C before handing runs back (20s)
   SINUELO_TASK_LEASE                      tool worker lease between heartbeats (30s)
+
+HTTP tools (dev, worker)
+  SINUELO_TOOL_ENV            variables that "env:NAME" tool headers may read, each bound to
+                              the hosts it may be sent to: NAME=host or NAME=host:port,
+                              comma-separated; repeat NAME for more hosts. No wildcards.
+                              Every tenant's agents may use a listed variable with its hosts.
+                              default: empty, no variable can be read
+                              e.g. CRM_TOKEN=crm.internal,STRIPE_KEY=api.stripe.com:443
+  SINUELO_TOOL_ALLOWED_HOSTS  the only hosts HTTP tools may call: host or host:port,
+                              comma-separated (default: any). Set it if tenants are untrusted:
+                              private networks and localhost are otherwise reachable.
+  Link-local and cloud metadata addresses are always refused, and redirects are not
+  followed. With HTTP_PROXY/HTTPS_PROXY set, the proxy resolves names itself, so it
+  must enforce the address rules too.
 
 Operator commands (runs, approvals, reconcile, agents, workers)
   SINUELO_URL                 API address (default from .sinuelo/dev.json, else http://localhost:8090)

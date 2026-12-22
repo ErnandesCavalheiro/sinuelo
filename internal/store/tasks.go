@@ -13,6 +13,7 @@ import (
 
 	"github.com/ErnandesCavalheiro/sinuelo/internal/domain"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/events"
+	"github.com/ErnandesCavalheiro/sinuelo/internal/llm"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/retry"
 )
 
@@ -28,12 +29,13 @@ type NewTask struct {
 }
 
 // AppendWithTask appends evs and inserts the task in one transaction, so a
-// dispatched tool call is never lost or duplicated.
-func (s *Store) AppendWithTask(ctx context.Context, tenantID, runID uuid.UUID, fencingToken *int64, evs []events.Event, t NewTask) (*events.RunState, error) {
+// dispatched tool call is never lost or duplicated. known is as in
+// AppendEventsFrom.
+func (s *Store) AppendWithTask(ctx context.Context, tenantID, runID uuid.UUID, fencingToken *int64, known *events.RunState, evs []events.Event, t NewTask) (*events.RunState, error) {
 	var state *events.RunState
 	err := s.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
-		if state, err = appendTx(ctx, tx, tenantID, runID, fencingToken, evs); err != nil {
+		if state, err = appendTx(ctx, tx, tenantID, runID, fencingToken, known, evs); err != nil {
 			return err
 		}
 		policy, _ := json.Marshal(t.Retry)
@@ -44,7 +46,10 @@ func (s *Store) AppendWithTask(ctx context.Context, tenantID, runID uuid.UUID, f
 			newID(), tenantID, runID, t.StepKey, t.Queue, t.Tool, t.Input, t.IdempotencyKey, t.Idempotent, policy)
 		return err
 	})
-	return state, err
+	if err != nil {
+		return nil, err
+	}
+	return state, nil
 }
 
 // Task is what a tool worker receives.
@@ -127,7 +132,7 @@ func (s *Store) ClaimTasks(ctx context.Context, tenantID uuid.UUID, workerID str
 			}
 			if needsStart[i] { // a retry: journal the new attempt
 				ev := events.MustNew(events.StepStarted, events.StepRefPayload{StepKey: t.StepKey})
-				if _, err := appendTx(ctx, tx, tenantID, t.RunID, nil, []events.Event{ev}); err != nil {
+				if _, err := appendTx(ctx, tx, tenantID, t.RunID, nil, nil, []events.Event{ev}); err != nil {
 					return err
 				}
 			}
@@ -205,7 +210,7 @@ func (s *Store) CompleteTask(ctx context.Context, tenantID, taskID uuid.UUID, to
 		if _, err := tx.Exec(ctx, `UPDATE tasks SET status = 'COMPLETED', lease_owner = NULL, updated_at = NOW() WHERE id = $1`, t.ID); err != nil {
 			return err
 		}
-		_, err = appendTx(ctx, tx, tenantID, t.RunID, nil, []events.Event{
+		_, err = appendTx(ctx, tx, tenantID, t.RunID, nil, nil, []events.Event{
 			events.MustNew(events.StepCompleted, events.StepCompletedPayload{StepKey: t.StepKey, Output: output}),
 			events.MustNew(events.RunResumed, events.ReasonPayload{Reason: "tool_completed"}),
 		})
@@ -275,7 +280,7 @@ func failTaskTx(ctx context.Context, tx pgx.Tx, t taskRow, kind TaskFailure, inf
 			return err
 		}
 	}
-	_, err := appendTx(ctx, tx, t.TenantID, t.RunID, nil, evs)
+	_, err := appendTx(ctx, tx, t.TenantID, t.RunID, nil, nil, evs)
 	return err
 }
 
@@ -366,7 +371,7 @@ func (s *Store) DecideApproval(ctx context.Context, tenantID, runID, approvalID 
 		if approve {
 			decision = events.ApprovalApproved
 		}
-		_, err = appendTx(ctx, tx, tenantID, runID, nil, []events.Event{
+		_, err = appendTx(ctx, tx, tenantID, runID, nil, nil, []events.Event{
 			events.MustNew(events.ApprovalDecided, events.ApprovalDecidedPayload{
 				ApprovalID: approvalID, StepKey: stepKey, Decision: decision, Comment: comment, DecidedBy: by}),
 			events.MustNew(events.RunResumed, events.ReasonPayload{Reason: "approval_" + strings.ToLower(decision)}),
@@ -427,7 +432,7 @@ func (s *Store) Reconcile(ctx context.Context, tenantID, runID uuid.UUID, stepKe
 		if others == 0 && cur.Status == domain.RunSuspended {
 			evs = append(evs, events.MustNew(events.RunResumed, events.ReasonPayload{Reason: "reconciled"}))
 		}
-		state, err = appendTx(ctx, tx, tenantID, runID, nil, evs)
+		state, err = appendTx(ctx, tx, tenantID, runID, nil, cur, evs)
 		return err
 	})
 	return state, err
@@ -452,6 +457,15 @@ func (s *Store) Resume(ctx context.Context, tenantID, runID uuid.UUID, limits *e
 			return fmt.Errorf("%w: run has steps in UNKNOWN; reconcile them instead", ErrConflict)
 		}
 		var evs []events.Event
+		if limits != nil && limits.MaxCost != nil {
+			var snapshot json.RawMessage
+			if err := tx.QueryRow(ctx, `SELECT agent_snapshot FROM runs WHERE id = $1`, runID).Scan(&snapshot); err != nil {
+				return err
+			}
+			if err := llm.CheckCostLimit(snapshot); err != nil {
+				return err
+			}
+		}
 		if limits != nil {
 			merged := cur.Limits
 			if limits.MaxSteps != nil {
@@ -466,7 +480,7 @@ func (s *Store) Resume(ctx context.Context, tenantID, runID uuid.UUID, limits *e
 			evs = append(evs, events.MustNew(events.RunLimitsUpdated, events.RunLimitsUpdatedPayload{Limits: merged}))
 		}
 		evs = append(evs, events.MustNew(events.RunResumed, events.ReasonPayload{Reason: "user_resumed"}))
-		state, err = appendTx(ctx, tx, tenantID, runID, nil, evs)
+		state, err = appendTx(ctx, tx, tenantID, runID, nil, cur, evs)
 		return err
 	})
 	return state, err
@@ -507,7 +521,7 @@ func (s *Store) SendMessage(ctx context.Context, tenantID, runID uuid.UUID, text
 		case cur.Status != domain.RunWaiting || cur.SuspendReason != events.WaitingForMessage:
 			return fmt.Errorf("%w: the agent is not waiting for a message (run is %s); send it after the agent replies (AGENT_REPLIED), and only to agents with \"conversation\": true", ErrConflict, cur.Status)
 		}
-		_, err = appendTx(ctx, tx, tenantID, runID, nil, []events.Event{
+		_, err = appendTx(ctx, tx, tenantID, runID, nil, cur, []events.Event{
 			events.MustNew(events.MessageReceived, events.MessageReceivedPayload{Text: text, From: from}),
 			events.MustNew(events.RunResumed, events.ReasonPayload{Reason: "message"}),
 		})
@@ -533,7 +547,7 @@ func (s *Store) EndConversation(ctx context.Context, tenantID, runID uuid.UUID) 
 		if cur.Status == domain.RunWaiting && cur.SuspendReason == events.WaitingForMessage {
 			evs = append(evs, events.MustNew(events.RunResumed, events.ReasonPayload{Reason: "conversation_ended"}))
 		}
-		_, err = appendTx(ctx, tx, tenantID, runID, nil, evs)
+		_, err = appendTx(ctx, tx, tenantID, runID, nil, cur, evs)
 		return err
 	})
 }

@@ -116,7 +116,9 @@ export class InvalidToolInput extends Error {
 /**
  * A tool the Go worker calls over HTTP; no TypeScript process is involved.
  * Header values like "env:CRM_TOKEN" are read from the Go worker's
- * environment, so secrets never travel through runs.
+ * environment, so secrets never travel through runs. The worker must bind each
+ * variable to the host of the tool in SINUELO_TOOL_ENV
+ * ("NAME=host[:port],..."); by default no variable is readable.
  */
 export function httpTool(opts: {
   name: string;

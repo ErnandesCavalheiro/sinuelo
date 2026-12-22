@@ -128,7 +128,9 @@ def http_tool(
     """A tool the Go worker calls directly over HTTP (no Python worker needed).
 
     Header values like "env:CRM_TOKEN" are read from the Go worker's environment,
-    so secrets never travel through runs.
+    so secrets never travel through runs. The worker must bind each variable to
+    the host of the tool in SINUELO_TOOL_ENV ("NAME=host[:port],..."); by
+    default no variable is readable.
     """
     executor: dict[str, Any] = {"type": "http", "url": url}
     if headers:

@@ -73,6 +73,9 @@ func (a *Anthropic) Complete(ctx context.Context, req Request) (*Response, error
 			params.Messages = append(params.Messages, anthropic.NewUserMessage(blocks...))
 		}
 	}
+	if !req.SingleCall {
+		cacheHistory(params.Messages)
+	}
 
 	start := time.Now()
 	msg, err := a.client.Messages.New(ctx, params)
@@ -96,8 +99,14 @@ func (a *Anthropic) Complete(ctx context.Context, req Request) (*Response, error
 			resp.ToolCalls = append(resp.ToolCalls, ToolCall{ID: b.ID, Name: b.Name, Input: b.Input})
 		}
 	}
-	in := int(msg.Usage.InputTokens + msg.Usage.CacheCreationInputTokens + msg.Usage.CacheReadInputTokens)
-	resp.Usage = usage("anthropic", req.Model, in, int(msg.Usage.OutputTokens), time.Since(start), msg.ID)
+	// input_tokens is only the uncached remainder of the prompt.
+	write, read := int(msg.Usage.CacheCreationInputTokens), int(msg.Usage.CacheReadInputTokens)
+	resp.Usage = usage(events.Usage{
+		Provider: "anthropic", Model: req.Model,
+		InputTokens: int(msg.Usage.InputTokens) + write + read, OutputTokens: int(msg.Usage.OutputTokens),
+		CacheWriteTokens: write, CacheReadTokens: read,
+		LatencyMS: time.Since(start).Milliseconds(), ProviderRequestID: msg.ID,
+	})
 	return resp, nil
 }
 
@@ -120,9 +129,35 @@ func classifyAnthropic(err error) error {
 	return &Error{Provider: "anthropic", Code: "network_error", Message: err.Error(), Retryable: true}
 }
 
-func usage(provider, model string, in, out int, latency time.Duration, reqID string) events.Usage {
-	return events.Usage{
-		Provider: provider, Model: model, InputTokens: in, OutputTokens: out,
-		CostUSD: Prices[model].Cost(in, out), LatencyMS: latency.Milliseconds(), ProviderRequestID: reqID,
+// cacheHistory puts a cache breakpoint on the last block of the latest user
+// turn and of the one before it. The first caches the conversation so far; the
+// second is where the previous request wrote, so it is read even when the
+// turns in between are longer than the API's 20-block lookback. With the
+// system prompt's that is three of the four breakpoints a request may have.
+// Assistant turns are sent as journaled and are never marked.
+func cacheHistory(messages []anthropic.MessageParam) {
+	left := 2
+	for i := len(messages) - 1; i >= 0 && left > 0; i-- {
+		user := messages[i].OfUser // nil for a replayed assistant turn
+		if user == nil || len(user.Content) == 0 {
+			continue
+		}
+		last := user.Content[len(user.Content)-1]
+		if last.OfText != nil && last.OfText.Text == "" {
+			continue // the API rejects a breakpoint on empty text
+		}
+		if cc := last.GetCacheControl(); cc != nil {
+			*cc = anthropic.NewCacheControlEphemeralParam()
+			left--
+		}
 	}
+}
+
+// usage prices a call from the list prices; an unknown model costs nothing
+// here (see CheckCostLimit).
+func usage(u events.Usage) events.Usage {
+	if p, ok := PriceOf(u.Model); ok {
+		u.CostUSD = p.Cost(u)
+	}
+	return u
 }

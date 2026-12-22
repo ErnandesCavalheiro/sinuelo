@@ -82,6 +82,7 @@ Cooperative. `POST /cancel` writes `cancel_requested_at`. The worker checks it o
 
 - `tenant_id UUID NOT NULL` on every table from migration 001. Every query filters by tenant.
 - API key auth: an `Authorization: Bearer sk_...` header, stored as a SHA-256 hash in `api_keys` (with a visible prefix).
+- Keys are created, listed and revoked by the operator with `sinuelo key`, against the database. The HTTP API has no key management, so a leaked key cannot mint or revoke keys. A key is revoked by setting `revoked_at`, which authentication reads on every request; an event stream already open is not cut. Keys have no scopes yet.
 - Tool workers use the tenant's API key.
 - LLM provider secrets live in the runtime's environment variables in the MVP and never go into payloads. A per-tenant secret store is left for the hardening phase.
 
@@ -180,6 +181,7 @@ The spec's endpoints, plus these:
   - Counters are per process: each process counts what it wrote, so the sum across processes counts each event once.
   - Queue gauges are read from Postgres at scrape time.
   - Labels never use a run id.
+- **Who can read metrics:** they span tenants, so API keys do not apply. `SINUELO_METRICS_ADDR` moves them off the API port (serving them on both would leave the public one open), and `SINUELO_METRICS_TOKEN` requires a bearer token on whichever serves them. With neither set, `/metrics` stays open on the API port, as before.
 - **Trace id = run id:** spans are built after the fact from the journal's timestamps, with ids derived from the run and the step. Different processes contribute to the same trace without propagating context. An attempt cut short by a crash becomes a sibling span of the one that completed. The run's span is exported only when the run ends.
 - **Tasks routed by agent and tool** (migration 4): the task stores the name of the run's agent, and the tool worker declares what it serves as `serves: {"<agent>": ["<tool>", ...]}`.
   - Before this, routing used only the tool name, so a worker for another agent with a tool of the same name could receive the call and run the wrong code.
@@ -225,11 +227,36 @@ The spec's endpoints, plus these:
 
 - **Ship `sdk/typescript` as the `sinuelo` npm package with semver versions.** The package includes built ESM JavaScript, declarations, and its README; Zod is the only runtime dependency. It targets Node.js 20+ because the client and tool worker use Node APIs. Cloudflare Workers and other edge runtimes are outside this SDK's runtime contract.
 - **Build and verify an npm tarball before release.** CI packs the SDK, installs it with Zod into an isolated consumer, and imports its public entry point. A `sdk-typescript-v<version>` tag runs checks and publishes with npm provenance through GitHub Actions trusted publishing.
-- **No public release is part of this change.** The registry currently returns 404 for `sinuelo`; the npm name must be available/reserved by the maintainer, and the repository must be configured as a trusted publisher. The current package version is `0.1.0`; no version tag exists yet.
+- **0.1.0 is published.** `sinuelo@0.1.0` has been on npm since 2026-12-19. Later versions are released by tag, which needs this repository configured as the package's trusted publisher.
 - **Run outputs stay untrusted JSON.** `RunResult.output` remains `unknown` and consumers validate it against their own schema, because the result shape is defined by each agent and its tools.
+
+## HTTP tool limits
+
+Agent configurations come from API clients, while HTTP tools are called by the Go worker, with the worker's environment and network. So the operator grants access on the worker; the configuration cannot.
+
+- **Environment variables are bound to hosts** by `SINUELO_TOOL_ENV` (`NAME=host[:port]`, comma-separated). Empty by default. This breaks `env:NAME` headers that relied on reading any variable. Binding the variable to hosts, and not only listing its name, matters because the agent also chooses the URL. A binding applies to every tenant; per-tenant secrets are still left for later (D10).
+- **Checked at execution**, so runs whose agent snapshot predates a policy are covered too.
+- **A refused call is permanent.** Nothing was sent (D5), and only a change of configuration would change the result, so retrying does not help. The model receives the error, which names the variable and the setting.
+- **Redirects are not followed,** because custom headers would travel to a host that was never checked. `307`/`308` ask for the request to be sent elsewhere, so it was not handled: permanent. `301`/`302`/`303` (and other 3xx) are also used to answer a handled POST, so the outcome is ambiguous: an idempotent tool is retried and a non-idempotent one goes to reconciliation.
+- **Link-local and metadata addresses are always refused,** in the dialer, after name resolution, so a name cannot change its answer between check and connect. Behind an HTTP proxy the dialer only sees the proxy; the worker then checks what it can resolve, and the proxy has to enforce the rest.
+- **Private networks and localhost stay reachable,** because self-hosted tools live there. `SINUELO_TOOL_ALLOWED_HOSTS` is the strict allowlist for deployments with untrusted tenants.
+
+## Distribution
+
+- **Three artifacts, three tag prefixes,** so each is released on its own: the runtime on `vX.Y.Z` (which is also the Go module version), the TypeScript SDK on `sdk-typescript-vX.Y.Z`, the Python SDK on `sdk-python-vX.Y.Z`. Steps are in [releasing.md](releasing.md).
+- **Plain workflow steps, no GoReleaser.** A shell script builds the archives and one Dockerfile serves both users and releases; GoReleaser would have needed a second Dockerfile.
+- **The image is Alpine,** not distroless, so the compose file has a health check to wait on. It runs as a non-root user and its final stage executes nothing, so arm64 needs no emulation.
+- **The quickstart does not loosen dev sign-in.** A containerised `sinuelo dev` sees the host as a remote address, so the UI asks for the key, and the SDK gets it by copying `dev.json` out of the container.
 
 ## Open questions (to decide during testing)
 
 - The default policy for an uncertain LLM call (repeat vs. suspend).
 - Whether to stream LLM tokens over SSE in the MVP.
 - Retention and compaction of `run_events`.
+
+## Implementation notes (incremental append)
+
+- **The lease holder keeps the run's state.** Each of its appends locks the run row, checks the fencing token, reads only the events after the state's last sequence and applies them to a clone (`store.AppendEventsFrom`). The clone replaces the worker's state only after the commit, so a rollback, or a commit whose outcome is unknown, leaves a state that is still a prefix of the journal. A state that is ahead of the journal is ignored and the journal is replayed.
+- **Clones share steps and copy them on write** (`events.RunState.Clone`), so cloning does not cost a replay again.
+- **State is built from what Postgres stored** (`INSERT ... RETURNING`), not from what was sent: `jsonb` rewrites key order and spacing. A kept state is then byte for byte what a replay gives, and the model conversation, which the provider's prompt cache is keyed on, does not depend on who rebuilt it.
+- **Other writers still replay the whole journal** (tool results, approvals, messages, cancel, claims, the reaper). A snapshot is left for long-run compaction.

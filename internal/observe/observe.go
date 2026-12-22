@@ -266,7 +266,8 @@ func describe(st *events.RunState, e events.Event) (line, bool) {
 		if u := p.Usage; u != nil {
 			l.msg = "replied"
 			parts = append(parts, fmt.Sprintf("%s→%s tok", tokens(u.InputTokens), tokens(u.OutputTokens)), money(u.CostUSD))
-			l.fields = append(l.fields, "model", u.Model, "input_tokens", u.InputTokens, "output_tokens", u.OutputTokens, "cost_usd", u.CostUSD)
+			l.fields = append(l.fields, "model", u.Model, "input_tokens", u.InputTokens, "output_tokens", u.OutputTokens,
+				"cache_read_tokens", u.CacheReadTokens, "cache_write_tokens", u.CacheWriteTokens, "cost_usd", u.CostUSD)
 		}
 		if l.step.Attempt > 1 {
 			parts = append(parts, fmt.Sprintf("attempt %d", l.step.Attempt))

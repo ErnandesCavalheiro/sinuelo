@@ -4,6 +4,7 @@ What the runtime itself costs: the API server and Go workers run as separate pro
 
 ```sh
 make bench          # full matrix (≈10 min); JSON in bin/benchmark.json
+go run ./cmd/bench -bin bin/sinuelo -scenarios long   # not in the default matrix; see "Long runs"
 make bench-quick    # steps, 4 workers, 200 runs; fails on a >35% drop in steps/s against docs/benchmark.json (the case varies ≈20% between rounds)
 go run ./cmd/bench -h
 ```
@@ -70,7 +71,7 @@ Times in ms. *queue*: created → started. *step gap*: a step's end → the next
 
 - **The ceiling is about 200–260 steps/s (40–52 runs/s of 5 steps).** Going from 4 to 16 workers adds little: a no-op step takes ≈100 ms instead of 25 ms, and lock waits rise. The limit is write contention in one Postgres (each step is a transaction: journal append and projection), not worker count. Postgres here runs in Docker on Windows with default settings, so treat the absolute numbers as a floor.
 - **With no load, overhead is small:** a run is picked up 22 ms after creation (p50) and a one-step run finishes in 77 ms. `LISTEN/NOTIFY` wakes workers; polling is only a fallback.
-- **Journal cost:** 18 events and ≈4.5 KB per 5-step run; ≈0.9 KB per step. At 100 runs/s of this shape that is ≈1.5 GB a day, which makes retention (roadmap, Phase 1) a real need.
+- **Journal cost:** 18 events and ≈4.5 KB per 5-step run; ≈0.9 KB per step. At 100 runs/s of this shape that is ≈1.5 GB a day, which makes retention (roadmap, Phase 2) a real need.
 
 ## Findings
 
@@ -113,6 +114,23 @@ Times in ms. *queue*: created → started. *step gap*: a step's end → the next
    Throughput (steps/s) does not change: the runtime was not the limit, the delivery of tasks was. A poll with a task takes longer (≈200–600 ms instead of 40–50 ms) because it claims many tasks in one transaction. Task wait compares this process's clock with Postgres's (in Docker); the offset is estimated from round trips and is off by up to ≈100 ms, which is why some medians come out slightly negative. Read the small values as "about zero".
 
    The step's clock still includes the wait for a tool worker; splitting "waiting for a tool worker" from "running" would make saturation visible on the run page and in `step_duration`.
+
+## Long runs
+
+`-scenarios long` runs one run of 1000 steps (`-long-steps`) on one worker and reports how long a step takes early and late, as the time between consecutive steps finishing. Variants (`-long-variants`): `tiny` and `4kb` (fake model, output size), `agent` (scripted model calling an HTTP tool that returns 4 KB) and `worker` (the same with an SDK-style tool worker).
+
+2026-12-22 · Linux, 4 CPUs shared with other work · Go 1.27.5 · Postgres 16.16. Before is commit 5bd0353, where every append replayed the journal; the two builds were run interleaved. Medians (before: 4 rounds; after: 6; worker: 1 each), per step p50 in ms:
+
+| Variant | Before: steps 2–50 → last 50 | ratio | After: steps 2–50 → last 50 | ratio (range) |
+|---|---|---|---|---|
+| tiny | 4.7 → 38 | ×8.8 | 2.8 → 3.4 | ×1.26 (0.78–1.73) |
+| 4kb | 6.3 → 82 | ×12.5 | 3.6 → 2.9 | ×0.93 (0.54–1.11) |
+| agent | 4.9 → 63 | ×13.3 | 3.1 → 3.9 | ×1.21 (1.03–1.95) |
+| worker | 182 → 104 | ×0.57 | 186 → 162 | ×0.87 |
+
+A 1000-step run went from 21–73 s to 3–5 s (tiny, 4kb, agent). At a few milliseconds a step, one round moves by a factor of two, so compare medians.
+
+`worker` shows nothing either way: a step there is dominated by the wait for the tool worker, and its two "before" rounds gave ×0.57 (above) and ×1.14. Tool results, approvals and messages are written by others than the lease holder and still replay the whole journal, ≈20–30 ms for a 1000-step run.
 
 ## Method notes
 

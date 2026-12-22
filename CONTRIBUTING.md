@@ -1,6 +1,6 @@
 # Contributing to Sinuelo
 
-Thanks for your interest! Bug reports, docs fixes and code are all welcome.
+Thanks for your interest! Bug reports, docs fixes and code are all welcome. Participation follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Before you start
 
@@ -32,7 +32,7 @@ cd sdk/python && pip install -e ".[dev]" && pytest
 cd sdk/typescript && npm ci && npm test
 ```
 
-Set `SINUELO_E2E=1` to also run the SDK end-to-end tests against a real server.
+Set `SINUELO_E2E=1` to also run the SDK end-to-end tests against a real server. CI runs them on every PR, with a 60-second chaos run. Releases are described in [docs/releasing.md](docs/releasing.md).
 
 The web UI is built into `internal/ui/dist` and committed, so if you change `ui/`, run `make ui` and commit the result.
 

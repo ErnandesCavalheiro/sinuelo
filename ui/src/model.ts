@@ -101,6 +101,8 @@ const waitReason = (reason: string, until?: string, names?: Map<string, StepRef>
   if (reason === "tools") return "for tool workers to finish the calls";
   if (reason.startsWith("tool:")) return `for a tool worker to run ${names?.get(reason.slice(5))?.name ?? "a tool"}`;
   if (reason.startsWith("retry:")) return `to retry ${names?.get(reason.slice(6))?.name ?? "a step"}` + (until ? ` at ${timeOf(ms(until))}` : "");
+  if (reason === "worker_error" || reason === "database_unavailable")
+    return `to try again${until ? ` at ${timeOf(ms(until))}` : ""}: ${reason === "worker_error" ? "the worker hit an error" : "the worker lost the database"}`;
   if (reason.startsWith("sleep")) return "sleeping" + (until ? ` until ${timeOf(ms(until))}` : "");
   return (reason || "") + (until ? ` until ${timeOf(ms(until))}` : "");
 };
@@ -121,9 +123,9 @@ export function summarize(e: RunEvent, names: Map<string, StepRef>, startAttempt
       return "Completes after the current reply";
     case "RUN_WAITING":
       if (p.reason === "message") return "Waiting for the next message";
-      return "Waiting " + waitReason(p.reason ?? "", p.until, names);
+      return "Waiting " + waitReason(p.reason ?? "", p.until, names) + (p.error ? ` (${brief(p.error.message, 160)})` : "");
     case "RUN_SUSPENDED":
-      return SUSPEND[p.reason] ? capital(SUSPEND[p.reason]!) : p.reason ?? "";
+      return (SUSPEND[p.reason] ? capital(SUSPEND[p.reason]!) : p.reason ?? "") + (p.error ? `: ${brief(p.error.message, 160)}` : "");
     case "RUN_RESUMED":
       return ({ tool_completed: "A tool finished", timer_due: "Timer fired", message: "A message arrived", conversation_ended: "Conversation ended", approval_decided: "Approval decided", reconciled: "Someone reconciled a step", limits_raised: "Limits raised" } as Record<string, string>)[p.reason] ?? p.reason ?? "";
     case "RUN_RECOVERED":
@@ -270,8 +272,9 @@ export function buildLanes(events: RunEvent[], names: Map<string, StepRef>, end:
         close(run, t);
         const r: string = p.reason ?? "";
         const tool = r.startsWith("tool:") || r === "tools";
-        const kind: SegKind = tool ? "waiting" : r.startsWith("retry:") ? "backoff" : "sleep";
-        start(run, { kind, from: t, label: tool ? "Waiting for a tool" : r.startsWith("retry:") ? "Waiting to retry" : "Sleeping", detail: summarize(e, names) });
+        const retry = r.startsWith("retry:") || r === "worker_error" || r === "database_unavailable";
+        const kind: SegKind = tool ? "waiting" : retry ? "backoff" : "sleep";
+        start(run, { kind, from: t, label: tool ? "Waiting for a tool" : retry ? "Waiting to retry" : "Sleeping", detail: summarize(e, names) });
         break;
       }
       case "RUN_SUSPENDED":

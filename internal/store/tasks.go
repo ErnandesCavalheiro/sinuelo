@@ -327,6 +327,9 @@ func wake(reason string) func(*events.RunState) []events.Event {
 		if s.Status != domain.RunWaiting && s.Status != domain.RunSuspended {
 			return nil
 		}
+		if s.ParkedByWorker() {
+			return nil // the backoff or a person resumes it, not a call that ended
+		}
 		rest := s.Resting()
 		switch {
 		case rest == nil:
@@ -342,13 +345,13 @@ func wake(reason string) func(*events.RunState) []events.Event {
 }
 
 // reapTasks treats tasks whose worker stopped heartbeating as ambiguous failures.
-func reapTasks(ctx context.Context, tx pgx.Tx, batch int) (int, error) {
+func reapTasks(ctx context.Context, tx pgx.Tx, batch int, stats *RecoverStats) error {
 	rows, err := tx.Query(ctx, `
 		SELECT id, run_id FROM tasks
 		WHERE status = 'RUNNING' AND lease_expires_at < NOW()
 		ORDER BY lease_expires_at LIMIT $1`, batch)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	candidates, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) ([2]uuid.UUID, error) {
 		var p [2]uuid.UUID
@@ -356,9 +359,8 @@ func reapTasks(ctx context.Context, tx pgx.Tx, batch int) (int, error) {
 		return p, err
 	})
 	if err != nil {
-		return 0, err
+		return err
 	}
-	expired := 0
 	for _, c := range candidates {
 		// Run first, then task, and neither waited for: a busy one is left
 		// for the next pass.
@@ -368,7 +370,7 @@ func reapTasks(ctx context.Context, tx pgx.Tx, batch int) (int, error) {
 			continue
 		}
 		if err != nil {
-			return 0, err
+			return err
 		}
 		var t taskRow
 		var policy json.RawMessage
@@ -380,16 +382,21 @@ func reapTasks(ctx context.Context, tx pgx.Tx, batch int) (int, error) {
 			continue
 		}
 		if err != nil {
-			return 0, err
+			return err
 		}
 		_ = json.Unmarshal(policy, &t.Retry)
 		info := events.ErrorInfo{Code: "tool_worker_lost", Message: "tool worker stopped responding during the call"}
-		if err := failTaskTx(ctx, tx, t, TaskAmbiguous, info, 0); err != nil {
-			return 0, err
+		ok, err := stats.tryRun(ctx, tx, t.RunID, t.ID,
+			`UPDATE tasks SET lease_expires_at = NOW() + $2 * INTERVAL '1 millisecond' WHERE id = $1`,
+			func(tx pgx.Tx) error { return failTaskTx(ctx, tx, t, TaskAmbiguous, info, 0) })
+		if err != nil {
+			return err
 		}
-		expired++
+		if ok {
+			stats.TasksExpired++
+		}
 	}
-	return expired, nil
+	return nil
 }
 
 // ---- Approvals ----
@@ -509,7 +516,8 @@ func (s *Store) Reconcile(ctx context.Context, tenantID, runID uuid.UUID, stepKe
 	return state, err
 }
 
-// Resume continues a run suspended by a limit, optionally with new limits.
+// Resume continues a run suspended by a limit, optionally with new limits, or
+// by repeated worker errors.
 func (s *Store) Resume(ctx context.Context, tenantID, runID uuid.UUID, limits *events.Limits) (*events.RunState, error) {
 	var state *events.RunState
 	err := s.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {

@@ -38,11 +38,13 @@ The runtime and each SDK are versioned and released separately; see [docs/releas
 - **Behavior change:** a worker takes up to 100 runs at a time by default instead of 10, so many runs on a slow model no longer queue. It can make as many model calls at once: set `SINUELO_WORKER_CONCURRENCY` to protect a rate limit or a small machine.
 - `GET /v1/runs/{id}` accepts `wait_seconds` and `until` (`end` or `reply`): the server holds the request and answers as soon as the run gets there. The SDKs' `wait()` and `reply()` use it. With an older server they check from 50 ms on, less and less often, up to the poll interval.
 - `sinuelo version` reports the release version, or the module version Go built the binary from.
+- A run whose execution keeps ending in an unexpected worker error is retried with exponential backoff and, after 10 errors in a row, suspended with the reason `worker_error`. Continue it with `sinuelo runs resume` or from the web UI, which shows the error.
 
 ### Fixed
 
 - CI runs the integration tests; it was skipping them and reporting success.
 - An HTTP tool call could be sent twice without a journal record when a reused connection closed before the response, even for a non-idempotent tool. It is now an unknown outcome.
+- A run that always fails with a worker error, or whose journal cannot be read, no longer holds back newer runs.
 - TypeScript SDK: aborting the `signal` of `wait()` or `reply()` rejects with the abort reason. It used to send requests without pause until the run ended.
 
 ## TypeScript SDK 0.1.0 - 2026-12-19

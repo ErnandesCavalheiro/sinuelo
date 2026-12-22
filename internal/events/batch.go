@@ -111,6 +111,13 @@ func (s *RunState) Resting() *Rest {
 	return nil
 }
 
+// ParkedByWorker reports whether the run is parked because a worker failed to
+// execute it, whatever its calls are doing. Resting does not apply then.
+func (s *RunState) ParkedByWorker() bool {
+	return (s.Status == domain.RunWaiting || s.Status == domain.RunSuspended) &&
+		(s.SuspendReason == WorkerError || s.SuspendReason == DatabaseUnavailable)
+}
+
 // dispatchedByReason marks the step a journal from before STEP_DISPATCHED
 // handed to tool workers: it was said only in the run's waiting reason.
 func (s *RunState) dispatchedByReason(reason string) {

@@ -94,9 +94,14 @@ func anthropicError(status int, typ string, headers ...string) func(w http.Respo
 
 func startLLMWorker(t *testing.T, anthropicURL, openaiURL string) {
 	t.Helper()
+	startLLMWorkerWith(t, fastConfig("llm-"+uuid.NewString()[:6], 4), anthropicURL, openaiURL)
+}
+
+func startLLMWorkerWith(t *testing.T, cfg worker.Config, anthropicURL, openaiURL string) {
+	t.Helper()
 	reg := agent.NewRegistry(llm.NewAnthropic("test-key", anthropicURL), llm.NewOpenAI("test-key", openaiURL))
 	eng := &engine.Engine{Store: st, Agents: reg, Logger: quiet}
-	w := worker.New(fastConfig("llm-"+uuid.NewString()[:6], 4), st, eng, quiet)
+	w := worker.New(cfg, st, eng, quiet)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { defer close(done); _ = w.Run(ctx) }()

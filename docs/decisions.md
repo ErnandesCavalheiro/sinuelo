@@ -413,6 +413,7 @@ A client sees a reply as the model writes it. The journal does not change: it ke
 - **Only watched runs are published.** A server with a subscriber announces the run on `sinuelo_watch`, again every 2 s; a worker forgets it 6 s after the last one. With nobody listening there is no notification.
 - **Batches.** One goroutine per worker sends what all its calls have gathered, in one statement, at most every 40 ms. The first delta after a quiet spell goes at once. A notification carries at most 1200 bytes of text, which stays under 8000 when escaped.
 - **The provider is always streamed from** by the worker, listening or not: someone may subscribe halfway through a reply. The worker builds the same response as before from the stream, and a stream that does not end with the provider's final event is an error.
+- **`SINUELO_STREAMING=off` turns that off for a worker,** which then asks for whole replies as before. It is for OpenAI-compatible servers that refuse `stream` or `stream_options`, or that stream without reporting token usage, which cost limits need. Clients of `?deltas=true` and `reply_stream()` get the reply whole, at the end.
 
 **Never wrong text.** An attempt at a model call is identified by the sequence of its `STEP_STARTED`, and each delta says at which byte its text starts.
 

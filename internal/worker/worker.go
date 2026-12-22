@@ -31,6 +31,9 @@ type Config struct {
 	// ErrorRetry spaces out the executions of a run that keeps ending in an
 	// unexpected error, and limits them. Zero MaxAttempts means the default.
 	ErrorRetry retry.Policy
+	// NoStreaming asks the model provider for whole replies, for servers that
+	// cannot stream. Clients then see each reply at once, when it is complete.
+	NoStreaming bool
 }
 
 // defaultErrorRetry gives up after about 4 minutes. That is longer than a
@@ -94,7 +97,9 @@ func New(cfg Config, st *store.Store, eng *engine.Engine, log *slog.Logger) *Wor
 	// engine so that each worker has its own.
 	pub := deltas.NewPublisher(st.Pool, log)
 	own := *eng
-	own.Deltas = pub
+	if !cfg.NoStreaming {
+		own.Deltas = pub
+	}
 	return &Worker{
 		deltas: pub,
 		cfg:    cfg, store: st, engine: &own, log: log.With("worker_id", cfg.ID),

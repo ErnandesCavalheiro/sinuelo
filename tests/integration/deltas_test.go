@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
@@ -322,6 +323,54 @@ func TestProviderErrorMidStream(t *testing.T) {
 	}
 	if body := model.body(0); !strings.Contains(body, `"stream":true`) {
 		t.Fatalf("request %s", body)
+	}
+}
+
+// A model server that refuses to stream works with NoStreaming, and only so:
+// the reply arrives whole and its token usage is recorded.
+func TestStreamingTurnedOff(t *testing.T) {
+	for _, off := range []bool{true, false} {
+		t.Run(fmt.Sprintf("off=%t", off), func(t *testing.T) {
+			drainQueue(t)
+			e := newEnv(t)
+			model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body map[string]any
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				w.Header().Set("Content-Type", "application/json")
+				if body["stream"] != nil || body["stream_options"] != nil {
+					w.WriteHeader(http.StatusBadRequest)
+					fmt.Fprint(w, `{"error":{"message":"streaming is not supported"}}`)
+					return
+				}
+				fmt.Fprint(w, `{"id":"1","choices":[{"message":{"role":"assistant","content":"The whole answer."},"finish_reason":"stop"}],
+					"usage":{"prompt_tokens":10,"completion_tokens":5}}`)
+			}))
+			t.Cleanup(model.Close)
+			cfg := fastConfig("whole-"+uuid.NewString()[:6], 4)
+			cfg.NoStreaming = off
+			startLLMWorkerWith(t, cfg, "", model.URL)
+			listening()
+			runID := e.startRun(e.llmAgent(map[string]any{"model": "openai:gpt-4.1"}))
+			s := e.follow(runID, "?deltas=true", 0)
+			if !off {
+				s.until("the failure", is("RUN_FAILED"))
+				return
+			}
+			s.until("the end", is("RUN_COMPLETED"))
+			if s.count("step.delta") != 0 {
+				t.Fatalf("frames %s", s.kinds())
+			}
+			evs := e.journal(runID)
+			if got := replies(t, evs); len(got) != 1 || got[0] != "The whole answer." {
+				t.Fatalf("replies %q", got)
+			}
+			for _, ev := range evs {
+				if ev.Type == events.StepCompleted && !strings.Contains(string(ev.Payload), `"input_tokens":10`) &&
+					!strings.Contains(string(ev.Payload), `"input_tokens": 10`) {
+					t.Fatalf("no usage in %s", ev.Payload)
+				}
+			}
+		})
 	}
 }
 

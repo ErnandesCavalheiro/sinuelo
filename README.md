@@ -311,6 +311,8 @@ async for chunk in run.reply_stream():
 
 At the end `text` is what `reply()` returns. A reset tells you to replace what you showed: a model call was retried or its worker died, the model started again after using a tool, or the connection dropped. Over HTTP, `?deltas=true` adds `step.delta` and `step.reset` frames to the event stream, without an `id`, and `&from=turn` starts at the latest message. The partial text is never saved: the journal keeps only the complete reply.
 
+Workers ask the model provider for streamed replies. If yours cannot stream, or reports no token usage when it does, set `SINUELO_STREAMING=off` on the worker: replies then arrive whole.
+
 Over HTTP: `POST /v1/runs/{id}/messages {"message": "..."}` (409 unless the agent is waiting for one) and `POST /v1/runs/{id}/end`. The journal records `AGENT_REPLIED`, `MESSAGE_RECEIVED` and `CONVERSATION_ENDED`; the model gets the whole conversation rebuilt from it.
 
 Runs can be created by `agent_name`. Registering an agent with the same configuration does not create a new version.

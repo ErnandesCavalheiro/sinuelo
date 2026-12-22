@@ -15,7 +15,7 @@ The runtime and each SDK are versioned and released separately; see [docs/releas
 - `sinuelo key create`, `key list` and `key revoke`, to manage a tenant's API keys.
 - `SINUELO_TOOL_ALLOWED_HOSTS`, the only hosts HTTP tools may call; `SINUELO_METRICS_TOKEN`, a Bearer token for `/metrics`.
 - Prompt caching of the conversation history on Anthropic models. Cached tokens are recorded, priced and shown in the metrics and on the run page.
-- Token streaming. `GET /v1/runs/{id}/events?deltas=true` also sends `step.delta` and `step.reset` frames with the reply as the model writes it; `reply_stream()` in the Python SDK and `replyStream()` in TypeScript iterate it. The run page shows it. The journal is unchanged. Upgrade the server and the workers to get it; older clients are not affected.
+- Token streaming. `GET /v1/runs/{id}/events?deltas=true` also sends `step.delta` and `step.reset` frames with the reply as the model writes it; `reply_stream()` in the Python SDK and `replyStream()` in TypeScript iterate it. The run page shows it. The journal is unchanged. Upgrade the server and the workers to get it; older clients are not affected. Workers now ask the model provider for a streamed reply; set `SINUELO_STREAMING=off` on a worker if yours cannot stream or reports no token usage when it does.
 - `chunk_delay_ms` in a `script:` reply, to imitate a model that writes slowly.
 - A `ttft` benchmark scenario: the time to first token Sinuelo adds over the model.
 - A `long` benchmark scenario: what a step costs early and late in a 1000-step run.

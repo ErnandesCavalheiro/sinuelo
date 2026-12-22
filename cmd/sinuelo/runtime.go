@@ -202,7 +202,7 @@ func workerConfig(mode string) worker.Config {
 
 func serve(ctx context.Context, logger *slog.Logger, st *store.Store, addr string, tel *telemetry, devKey string) error {
 	mux := http.NewServeMux()
-	apiSrv := &api.Server{Store: st, Logger: logger, TaskLease: envDuration("SINUELO_TASK_LEASE", 0)}
+	apiSrv := &api.Server{Store: st, Logger: logger, TaskLease: envDuration("SINUELO_TASK_LEASE", 0), Stopping: ctx.Done()}
 	mux.Handle("/", apiSrv.Handler())
 	if uiEnabled() {
 		mux.Handle("GET /ui/", webui.Handler(devKey))

@@ -35,7 +35,8 @@ The runtime and each SDK are versioned and released separately; see [docs/releas
 - **Behavior change:** a rate limited or overloaded model provider (429, 529) no longer fails the run after 5 attempts. It is retried for up to 1 hour, parked between attempts, within `max_duration`. Agents with an explicit `retry` behave as before.
 - Tool workers are woken by Postgres `NOTIFY` when a task is ready instead of checking every 200 ms. A task retried after a backoff is picked up by polling, within 1 second. Adds migration 6, and one connection per API process beyond `SINUELO_DB_MAX_CONNS`.
 - OpenAI's `insufficient_quota` fails the run at once instead of being retried.
-- SDKs: `wait()` and `reply()` check often at first (from 50 ms) and then less and less, up to the poll interval, instead of always waiting the whole interval. A run of a few milliseconds no longer takes a second to return.
+- **Behavior change:** a worker takes up to 100 runs at a time by default instead of 10, so many runs on a slow model no longer queue. It can make as many model calls at once: set `SINUELO_WORKER_CONCURRENCY` to protect a rate limit or a small machine.
+- `GET /v1/runs/{id}` accepts `wait_seconds` and `until` (`end` or `reply`): the server holds the request and answers as soon as the run gets there. The SDKs' `wait()` and `reply()` use it. With an older server they check from 50 ms on, less and less often, up to the poll interval.
 - `sinuelo version` reports the release version, or the module version Go built the binary from.
 
 ### Fixed

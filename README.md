@@ -288,6 +288,7 @@ How tool failures are handled:
 - `POST /v1/tasks/poll|{id}/heartbeat|{id}/complete|{id}/fail`: the tool-worker protocol. The poll declares `serves: {"<agent>": ["<tool>"]}`, because tasks are routed by agent and tool. With `max_tasks: N` (a worker's free slots) one poll returns up to N tasks as `{"tasks": [...]}`; each lease starts at once, so ask only for what can start now. Both SDKs do this.
 - `GET /v1/approvals` and `POST /v1/runs/{id}/approvals/{aid}`.
 - `POST /v1/runs/{id}/steps/{key}/reconcile` and `POST /v1/runs/{id}/resume`.
+- `GET /v1/runs/{id}?wait_seconds=20` holds the request until the run ends, up to 30 seconds; with `until=reply`, also until the agent waits for a message.
 - `GET /v1/runs/{id}/events` with `Accept: text/event-stream`.
 
 **Conversations:** with `conversation=True` (`"conversation": true` in the configuration), one run is a whole conversation. After each reply the run is `WAITING` with reason `message`, holding no worker, for as long as it takes:

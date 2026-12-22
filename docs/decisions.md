@@ -328,3 +328,11 @@ Locks are taken run first, then task. Claiming a task locks the task first, so i
 - **Lease lost:** the first append fails; the engine cancels the calls in progress and writes nothing.
 - **Graceful shutdown:** calls that finish within the grace are recorded; on cancel, results that already arrived are still recorded before the run is released.
 - **Old journals:** a `RUN_WAITING tool:<key>` marks that step dispatched, so a run that was waiting for a worker during the upgrade resumes as before.
+
+## Text that Postgres cannot store
+
+`jsonb` refuses some text that is valid JSON for Go: the NUL character (`\u0000`), half of a surrogate pair (`\ud83d` alone) and bytes that are not UTF-8. A tool that returned one had already run, but its result could not be recorded: a non-idempotent call became `UNKNOWN`, and a run with an idempotent one did not complete.
+
+- **It is replaced by U+FFFD,** the character for unreadable text, not refused. The call happened, and its result matters more than one unreadable character.
+- **On the way into the journal** (`events.Storable` in `appendTx`), so it covers tool results, errors and model replies, whoever appends them. The state is built from the stored payload, so the model reads what the journal has.
+- **And in API request bodies,** because parts of them (a run's input, an agent's configuration) are also stored in other columns. Refusing them would make a chat fail on a message pasted with a stray character.

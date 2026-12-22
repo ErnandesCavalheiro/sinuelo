@@ -40,6 +40,7 @@ The runtime and each SDK are versioned and released separately; see [docs/releas
 ### Fixed
 
 - CI runs the integration tests; it was skipping them and reporting success.
+- A tool result with a NUL character, half of a surrogate pair or invalid UTF-8 is stored, with U+FFFD in its place. Postgres refused it, so a call that worked ended as unknown, or its run never completed. Requests to the API get the same treatment.
 - TypeScript SDK: aborting the `signal` of `wait()` or `reply()` rejects with the abort reason. It used to send requests without pause until the run ended.
 
 ## TypeScript SDK 0.1.0 - 2026-12-19

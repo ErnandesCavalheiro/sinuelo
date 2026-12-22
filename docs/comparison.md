@@ -28,6 +28,8 @@ Short version, current build, tools behind HTTP unless said otherwise. Sinuelo, 
 | 5 tool calls of 500 ms in one reply, step p50 | 516 ms (worker: 538) | 511 / 512 ms | Each call is its own journaled step |
 | Bytes sent to the model | 6% above the plain loop | 2.5% above | Mostly JSON wrapping. A string result is also sent JSON-encoded, with quotes and escapes ([`llm.go:374`](../internal/agent/llm.go)): text with many newlines or quotes costs more input tokens than in the other setups |
 
+What we are changing about each of these is on the [roadmap](roadmap.md#closing-the-gaps-the-comparison-found).
+
 **Where Sinuelo does better**
 
 | Case | Sinuelo | LangGraph (async / sync) |

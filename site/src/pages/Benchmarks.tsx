@@ -1,7 +1,8 @@
-import { Html, Island, PageHead, Table } from "../components";
+import { A, Html, Island, PageHead, Table } from "../components";
 import { LongRuns } from "../figures";
 import { compared, environment as env, idlePickup, longRuns, peak, throughput } from "../lib/bench";
-import { codeBlock } from "../lib/markdown";
+import { codeBlock, inline } from "../lib/markdown";
+import { gaps } from "../lib/roadmap";
 import { blob } from "../lib/site";
 import { formatDate } from "../lib/releases";
 
@@ -65,6 +66,12 @@ export default function Benchmarks() {
         <Table head={["What", "Plain loop", "LangGraph", "Sinuelo, HTTP tools", "Sinuelo, Python tool worker"]} rows={versus} />
         <p className="fine">2026-12-22, Linux, 4 CPUs, Postgres 16.16. Medians of 3 rounds. LangGraph 1.3.5 with its Postgres checkpointer and default durability. A worker runs 10 runs at a time by default and a run keeps its place while the model answers, so with a slow model raise <code>SINUELO_WORKER_CONCURRENCY</code>. The plain loop and LangGraph ran in one Python process.</p>
         <p>After <code>kill -9</code>, Sinuelo picked the run up by itself in about 35 seconds. LangGraph continued from its checkpoint once the application called it again. The plain loop started over. The <a href={blob("docs/comparison.md")}>full comparison</a> has the method, every number and the cases we lose.</p>
+      </section>
+
+      <section className="wrap band">
+        <h2 id="gaps">Where we lose, <em>and what we are changing</em></h2>
+        <p className="lead">LangGraph is ahead of us in four places. Each has a known cause and a change on the <A to="/roadmap/">roadmap</A>. We will run the same comparison again after each one and publish the result, better or not.</p>
+        <Table head={gaps.head} rows={gaps.rows.map((r) => r.map((c) => <Html html={inline(c, "docs/")} />))} />
       </section>
 
       <section className="wrap band">

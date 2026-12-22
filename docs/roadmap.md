@@ -5,7 +5,7 @@ Ordered by dependency: each phase uses what the previous one delivered. Every it
 | Phase | Items | Why this order |
 |---|---|---|
 | 0. Baseline | Throughput and latency benchmark | Measure before changing the queue, the journal or the scheduler. |
-| 1. Performance | Overhead budget and comparison · Flat cost per step · Prompt caching of the history · Parallel tool calls · Token streaming | Moving an agent to Sinuelo must not make it slower or more expensive. Changes the engine and the event flow, so it comes before features built on them. |
+| 1. Performance | Overhead budget and comparison · Closing the gaps the comparison found · Flat cost per step · Prompt caching of the history · Parallel tool calls · Token streaming | Moving an agent to Sinuelo must not make it slower or more expensive. Changes the engine and the event flow, so it comes before features built on them. |
 | 2. Operations | Retention and compaction · Approval timeout · Webhooks | What someone needs before running it in production. Webhooks reuse the approval timeout's events. |
 | 3. Orchestration | Schedules · Sub-runs | Both create runs from the runtime itself; schedules are the simpler case and come first. |
 | 4. Adoption | Adapters | Wrap a stable API: done last so they do not chase changes. |
@@ -58,6 +58,23 @@ The goal: **an agent moved to Sinuelo is not slower, and does not cost more in t
 - **CI:** compare each PR with its base on the same runner, interleaved. The `steps` case varies ≈20% between rounds, so the threshold must sit above the measured noise.
 
 **Done when:** `docs/comparison.md` covers DBOS and Temporal too, and CI fails a PR that breaks the budget.
+
+### Closing the gaps the comparison found
+
+**Status (2026-12-22): in progress.** The first two rows come first, the other two after token streaming.
+
+LangGraph is ahead of Sinuelo in four places in [`comparison.md`](comparison.md). The causes were read from the code and from the times in the journal of each run.
+
+| Where we lose | Why | What we are changing | State |
+|---|---|---|---|
+| Many runs on a slow model | A worker takes 10 runs at a time, and a run keeps its place while the model answers | A higher default, chosen after measuring memory and the load on Postgres | In progress |
+| Short runs | The SDK asks whether the run has ended, and learns it late | The server holds the request and answers the moment the run ends | In progress |
+| Every step | Up to six commits between a model's reply and the next model call | Write what happens together in one commit. A step is still saved as started before it runs | Planned |
+| Tools in a Python or TypeScript worker, above all in long runs | Each call parks the run, queues it again and reads its whole history twice | Read only the new events, and hand the run over less often | Planned |
+
+One cost stays: starting a run takes an HTTP call and a queue, a few milliseconds more than a library inside the application.
+
+**Done when:** the comparison is run again on the same setups after each change, and [`comparison.md`](comparison.md) shows the new numbers, better or not.
 
 ### Flat cost per step
 

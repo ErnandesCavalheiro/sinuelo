@@ -251,7 +251,7 @@ The times above do not buy the same things.
 | Target | Result | |
 |---|---|---|
 | Overhead per step at low load, p95 ≤ 50 ms | 7.2 ms (HTTP tools), 17.7 ms (Python worker) over the plain loop | **met** |
-| Step 1000 against step 10, p50 ≤ 1.5× | HTTP tools: 8.4 → 25 ms (3×), but the plain loop goes 2 → 43 ms on building the growing request, so the runtime adds nothing visible. Python worker: 20 → 127 ms (6.4×) | **met for HTTP tools, not for worker tools** (one run) |
+| Step 1000 against step 10, p50 ≤ 1.5× | HTTP tools: 8.4 → 25 ms (3×). These times include building and sending a request that grows with the run, which takes the plain loop from 2 to 43 ms. The runtime alone met the target at the median in [`benchmark.md`](benchmark.md#long-runs). Python worker: 20 → 127 ms (6.4×) | **not met for worker tools; not settled here for HTTP tools** (one run) |
 | Time to first token added, p95 ≤ 100 ms | there is no token streaming: the caller gets nothing until the run or the reply ends | **not met** |
 | N parallel tool calls: the slowest plus the overhead | 5 × 500 ms take 516 ms (HTTP), 538 ms (worker) | **met** up to `max_parallel_tools` (10) |
 | Input tokens at full price no more than a direct loop with caching | none outside a cache breakpoint; cache writes within 1% of the plain loop in the simulation | **met in simulation**; not checked with a provider, and string results cost a little more (above) |

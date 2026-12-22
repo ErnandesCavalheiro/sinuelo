@@ -1,9 +1,28 @@
-import { A, Html, Island, PageHead, Table } from "../components";
+import { Html, Island, PageHead, Table } from "../components";
 import { LongRuns } from "../figures";
-import { environment as env, idlePickup, longRuns, peak, throughput } from "../lib/bench";
+import { compared, environment as env, idlePickup, longRuns, peak, throughput } from "../lib/bench";
 import { codeBlock } from "../lib/markdown";
 import { blob } from "../lib/site";
 import { formatDate } from "../lib/releases";
+
+const now = "Current build";
+const slow = "50 runs at once with a 1 s model";
+const step = compared(now, "steps", "step p95 ms");
+const over = compared(now, "steps", "over plain p95");
+const fanout = compared(now, "fanout", "step p50 ms");
+const cells = (v: ReturnType<typeof compared>, unit = "", scale = 1, digits = 0) =>
+  [v.plain, v.langgraph, v.http, v.worker].map((n) =>
+    n === undefined ? "not run" : (n / scale).toLocaleString("en-US", { maximumFractionDigits: digits }) + unit);
+const versus: string[][] = [
+  ["One step, p95", ...cells(step, " ms", 1, 1)],
+  ["A 10-step run, start to result", ...cells(compared(now, "steps", "run total p50 ms"), " ms")],
+  ["A 100-step run, start to result", ...cells(compared(now, "long", "run total p50 ms"), " ms")],
+  ["Five 500 ms tool calls in one reply", ...cells(fanout, " ms")],
+  ["50 runs at once, instant model", ...cells(compared(now, "concurrency", "runs/s"), " runs/s", 1, 1)],
+  ["50 runs at once, 1 s model, default settings", ...cells(compared(slow, "10 runs per worker (the default)", "runs/s"), " runs/s", 1, 1)],
+  ["The same with 100 runs per worker", ...cells(compared(slow, "100 runs per worker", "runs/s"), " runs/s", 1, 1)],
+  ["Data stored by a 100-step run", ...cells(compared(now, "long", "DB data B/run"), " KB", 1000)],
+];
 
 export default function Benchmarks() {
   return (
@@ -41,16 +60,23 @@ export default function Benchmarks() {
       </section>
 
       <section className="wrap band">
+        <h2 id="comparison">Next to a plain loop <em>and LangGraph</em></h2>
+        <p className="lead">The same agent, the same tools and the same fake model. A plain loop saves nothing and is the fastest at one run at a time. LangGraph saves to Postgres too, and starts and steps short runs faster than Sinuelo. Sinuelo stores less and holds up better with many runs at once, as long as a worker has room for them.</p>
+        <Table head={["What", "Plain loop", "LangGraph", "Sinuelo, HTTP tools", "Sinuelo, Python tool worker"]} rows={versus} />
+        <p className="fine">2026-12-22, Linux, 4 CPUs, Postgres 16.16. Medians of 3 rounds. LangGraph 1.3.5 with its Postgres checkpointer and default durability. A worker runs 10 runs at a time by default and a run keeps its place while the model answers, so with a slow model raise <code>SINUELO_WORKER_CONCURRENCY</code>. The plain loop and LangGraph ran in one Python process.</p>
+        <p>After <code>kill -9</code>, Sinuelo picked the run up by itself in about 35 seconds. LangGraph continued from its checkpoint once the application called it again. The plain loop started over. The <a href={blob("docs/comparison.md")}>full comparison</a> has the method, every number and the cases we lose.</p>
+      </section>
+
+      <section className="wrap band">
         <h2 id="budget">The budget we <em>hold ourselves to</em></h2>
         <p className="lead">Moving an agent to Sinuelo should not make it slower or more expensive. These are the targets, and where each one stands.</p>
         <Table head={["What", "Target", "Today"]} rows={[
-          ["Step 1000 against step 10, p50", "at most ×1.5", `Met at the median: ×${longRuns.map((v) => v.after.ratio).join(", ×")}`],
-          ["Overhead per step at low load, p95", "at most 50 ms", "Not measured yet"],
+          ["Step 1000 against step 10, p50", "at most ×1.5", `Met at the median without a tool worker: ×${longRuns.map((v) => v.after.ratio).join(", ×")}. Not met with one: ×6.4 in one run`],
+          ["Overhead per step at low load, p95", "at most 50 ms", `Met: ${over.http} ms with HTTP tools, ${over.worker} ms with a tool worker`],
           ["Several tool calls in one reply", "as long as the slowest call", "Met: five 2 s calls take 2.07 s over HTTP, 2.25 s with tool workers"],
           ["Time to first token", "at most 100 ms more than the provider", "No token streaming yet"],
-          ["Tokens billed at full price", "no more than a direct loop with caching", "Caching is in; not yet confirmed on a real bill"],
+          ["Tokens billed at full price", "no more than a direct loop with caching", "Met in a simulation of the cache; not yet confirmed on a real bill"],
         ]} />
-        <p>A comparison with a plain loop and with other frameworks, on the same machine and with the code published, is on the <A to="/roadmap/">roadmap</A>. Until it exists, we make no claim about being faster than anyone.</p>
       </section>
 
       <section className="wrap band">

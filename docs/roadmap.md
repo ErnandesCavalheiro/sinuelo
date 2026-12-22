@@ -48,7 +48,7 @@ The goal: **an agent moved to Sinuelo is not slower, and does not cost more in t
   | What | Target | Measured |
   |---|---|---|
   | Overhead per step at low load, p95 | ≤ 50 ms (5% of a 1 s model call) | met: 7 ms (HTTP tools), 18 ms (Python worker) |
-  | Step 1000 against step 10 of the same run, p50 | ≤ 1.5× | HTTP tools: met (nothing beyond what a direct loop slows down by). Python worker: **not met**, 6.4× |
+  | Step 1000 against step 10 of the same run, p50 | ≤ 1.5× | Runtime alone: met at the median ([`benchmark.md`](benchmark.md#long-runs)). Seen from the model, one run: 3× with HTTP tools, most of it the growing request; **not met** with a Python worker, 6.4× |
   | Time to first token added over calling the provider directly, p95 | ≤ 100 ms | **not met**: no streaming yet |
   | N parallel tool calls | the slowest call plus the overhead, not the sum | met: 5 × 500 ms in 516 ms (HTTP), 538 ms (worker) |
   | Input tokens billed at full price | no more than a direct loop with prompt caching | met in a simulation of the cache, not checked with a provider |
@@ -57,7 +57,7 @@ The goal: **an agent moved to Sinuelo is not slower, and does not cost more in t
 - **Comparison:** the same agent, fake model and fake tools on a plain loop calling the provider, LangGraph with its Postgres checkpointer, DBOS and Temporal. Same machine and Postgres; code in the repo so anyone can rerun it. Publish the cases Sinuelo loses too, and say which guarantees each setup gives.
 - **CI:** compare each PR with its base on the same runner, interleaved. The `steps` case varies ≈20% between rounds, so the threshold must sit above the measured noise.
 
-**Done when:** `docs/benchmark.md` has the comparison and the budget, and CI fails a PR that breaks the budget.
+**Done when:** `docs/comparison.md` covers DBOS and Temporal too, and CI fails a PR that breaks the budget.
 
 ### Flat cost per step
 

@@ -11,8 +11,6 @@ import (
 	"strings"
 )
 
-var version = "0.1.0-dev" // set with -ldflags "-X main.version=..."
-
 type command struct {
 	name, group, args, summary, help string
 	run                              func(args []string) error

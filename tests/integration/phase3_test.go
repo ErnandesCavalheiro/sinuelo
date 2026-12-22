@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -179,7 +180,8 @@ func TestAnthropicAgentCallsToolAndAnswers(t *testing.T) {
 		steps["tool:1:toolu_1"].Status != domain.StepCompleted || steps["llm:2"].Status != domain.StepCompleted {
 		t.Fatalf("steps = %+v", steps)
 	}
-	want := llm.Prices["claude-opus-5-5"].Cost(100, 20) + llm.Prices["claude-opus-5-5"].Cost(150, 30)
+	want := llm.Prices["claude-opus-5-5"].Cost(events.Usage{InputTokens: 100, OutputTokens: 20}) +
+		llm.Prices["claude-opus-5-5"].Cost(events.Usage{InputTokens: 150, OutputTokens: 30})
 	if d := r.CostUSD - want; d > 1e-6 || d < -1e-6 {
 		t.Fatalf("cost = %v, want %v", r.CostUSD, want)
 	}
@@ -205,6 +207,70 @@ func TestAnthropicAgentCallsToolAndAnswers(t *testing.T) {
 		if !strings.Contains(second, s) {
 			t.Fatalf("second request missing %s: %s", s, second)
 		}
+	}
+	// It also starts with the first request's messages, so the provider's
+	// cache of them is reused.
+	messages := func(body string) []any {
+		var req struct{ Messages []map[string]any }
+		if err := json.Unmarshal([]byte(body), &req); err != nil {
+			t.Fatal(err)
+		}
+		var out []any
+		for _, m := range req.Messages {
+			for _, b := range m["content"].([]any) {
+				delete(b.(map[string]any), "cache_control")
+			}
+			out = append(out, m)
+		}
+		return out
+	}
+	if a, b := messages(first), messages(second); len(b) != 3 || !reflect.DeepEqual(a, b[:len(a)]) {
+		t.Fatalf("history changed between requests:\n%s\n%s", first, second)
+	}
+}
+
+// A cost limit that could never be reached is refused, when the run is created
+// and when it is resumed with one.
+func TestMaxCostNeedsAKnownPrice(t *testing.T) {
+	drainQueue(t)
+	e := newEnv(t)
+	tool := newScripted(t, jsonReply(200, `{}`))
+	model := newScripted(t, anthropicToolUse("toolu_1", "get_customer", `{}`), anthropicText("done"))
+	startLLMWorker(t, model.URL, "")
+	agentID := e.llmAgent(map[string]any{"model": "anthropic:claude-next", "tools": []any{customerTool(tool.URL, true)}})
+	create := func(agent uuid.UUID, limits map[string]any) (int, map[string]any) {
+		var out map[string]any
+		code := e.do("POST", "/v1/runs", map[string]any{"agent_id": agent, "input": map[string]any{"message": "hi"}, "limits": limits}, nil, &out)
+		return code, out
+	}
+	code, out := create(agentID, map[string]any{"max_cost": 1})
+	if code != 422 || !strings.Contains(fmt.Sprint(out), "unpriced_model") || !strings.Contains(fmt.Sprint(out), "pricing") {
+		t.Fatalf("create with max_cost: %d %v", code, out)
+	}
+
+	code, out = create(agentID, map[string]any{"max_steps": 1})
+	if code != 201 {
+		t.Fatalf("create without max_cost: %d %v", code, out)
+	}
+	runID := uuid.MustParse(out["id"].(string))
+	e.waitStatus(runID, domain.RunSuspended, 10*time.Second)
+	resume := "/v1/runs/" + runID.String() + "/resume"
+	if code := e.do("POST", resume, map[string]any{"limits": map[string]any{"max_steps": 9, "max_cost": 1}}, nil, nil); code != 422 {
+		t.Fatalf("resume with max_cost: %d", code)
+	}
+	if code := e.do("POST", resume, map[string]any{"limits": map[string]any{"max_steps": 9}}, nil, nil); code != 200 {
+		t.Fatalf("resume without max_cost: %d", code)
+	}
+	e.waitStatus(runID, domain.RunCompleted, 10*time.Second)
+
+	priced := e.llmAgent(map[string]any{"model": "anthropic:claude-next",
+		"pricing": map[string]any{"input_per_mtok": 1, "output_per_mtok": 2}})
+	code, out = create(priced, map[string]any{"max_cost": 1})
+	if code != 201 {
+		t.Fatalf("create with pricing: %d %v", code, out)
+	}
+	if code := e.do("POST", "/v1/runs/"+out["id"].(string)+"/cancel", map[string]any{}, nil, nil); code >= 500 {
+		t.Fatalf("cancel: %d", code)
 	}
 }
 

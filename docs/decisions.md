@@ -246,3 +246,10 @@ Agent configurations come from API clients, while HTTP tools are called by the G
 - The default policy for an uncertain LLM call (repeat vs. suspend).
 - Whether to stream LLM tokens over SSE in the MVP.
 - Retention and compaction of `run_events`.
+
+## Implementation notes (incremental append)
+
+- **The lease holder keeps the run's state.** Each of its appends locks the run row, checks the fencing token, reads only the events after the state's last sequence and applies them to a clone (`store.AppendEventsFrom`). The clone replaces the worker's state only after the commit, so a rollback, or a commit whose outcome is unknown, leaves a state that is still a prefix of the journal. A state that is ahead of the journal is ignored and the journal is replayed.
+- **Clones share steps and copy them on write** (`events.RunState.Clone`), so cloning does not cost a replay again.
+- **State is built from what Postgres stored** (`INSERT ... RETURNING`), not from what was sent: `jsonb` rewrites key order and spacing. A kept state is then byte for byte what a replay gives, and the model conversation, which the provider's prompt cache is keyed on, does not depend on who rebuilt it.
+- **Other writers still replay the whole journal** (tool results, approvals, messages, cancel, claims, the reaper). A snapshot is left for long-run compaction.

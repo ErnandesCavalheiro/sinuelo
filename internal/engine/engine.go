@@ -33,6 +33,9 @@ type execution struct {
 	e     *Engine
 	lease *store.Lease
 	log   *slog.Logger
+	// state is the run as of this worker's last committed append. It only
+	// moves forward on success, and each append starts from it.
+	state *events.RunState
 }
 
 // Execute drives the run until it completes, fails, suspends or ctx ends.
@@ -46,10 +49,13 @@ func (e *Engine) Execute(ctx context.Context, lease *store.Lease) error {
 	if err != nil {
 		return x.interrupted(ctx, err)
 	}
-	state, err := e.Store.RebuildState(ctx, lease.TenantID, lease.RunID)
-	if err != nil {
-		return x.interrupted(ctx, err)
+	state := lease.State
+	if state == nil {
+		if state, err = e.Store.RebuildState(ctx, lease.TenantID, lease.RunID); err != nil {
+			return x.interrupted(ctx, err)
+		}
 	}
+	x.state = state
 	ag, err := e.Agents.Build(snapshot)
 	if err != nil {
 		_, aerr := x.append(ctx, events.MustNew(events.RunFailed, events.RunFailedPayload{
@@ -57,7 +63,7 @@ func (e *Engine) Execute(ctx context.Context, lease *store.Lease) error {
 		return aerr
 	}
 
-	if state, err = x.recoverInterrupted(ctx, ag, state); err != nil || state.Status != domain.RunRunning {
+	if state, err = x.recoverInterrupted(ctx, ag, state); err != nil || x.state.Status != domain.RunRunning {
 		return err
 	}
 
@@ -117,7 +123,7 @@ func (e *Engine) Execute(ctx context.Context, lease *store.Lease) error {
 			if state, proceed, err = x.checkApproval(ctx, state, step.Key); err != nil || !proceed {
 				return err
 			}
-			if state.Status != domain.RunRunning {
+			if x.state.Status != domain.RunRunning {
 				return nil
 			}
 			if st, _ := state.Step(step.Key); st.Status != domain.StepReady {
@@ -125,7 +131,7 @@ func (e *Engine) Execute(ctx context.Context, lease *store.Lease) error {
 			}
 		}
 
-		if state, err = x.runStep(ctx, ag, state, step.Key); err != nil || state.Status != domain.RunRunning {
+		if state, err = x.runStep(ctx, ag, state, step.Key); err != nil || x.state.Status != domain.RunRunning {
 			return err
 		}
 	}
@@ -265,13 +271,14 @@ func (x *execution) dispatch(ctx context.Context, ag agent.Agent, state *events.
 	if len(input) == 0 {
 		input = json.RawMessage(`{}`)
 	}
-	st, err := x.e.Store.AppendWithTask(ctx, x.lease.TenantID, x.lease.RunID, &x.lease.Token,
+	st, err := x.e.Store.AppendWithTask(ctx, x.lease.TenantID, x.lease.RunID, &x.lease.Token, x.state,
 		[]events.Event{events.MustNew(events.RunWaiting, events.ReasonPayload{Reason: "tool:" + step.Key})},
 		store.NewTask{StepKey: step.Key, Queue: d.Queue, Tool: d.Tool, Input: input,
 			IdempotencyKey: step.IdempotencyKey, Idempotent: pol.Idempotent, Retry: pol.Retry})
 	if err != nil {
 		return state, x.interrupted(ctx, err)
 	}
+	x.state = st
 	x.log.Debug("tool dispatched to workers", "step_key", step.Key, "queue", d.Queue, "tool", d.Tool)
 	return st, nil
 }
@@ -347,8 +354,14 @@ func (x *execution) stepFailed(ctx context.Context, ag agent.Agent, state *event
 	}
 }
 
+// append journals evs and returns the run's new state; after an error, the
+// last committed one.
 func (x *execution) append(ctx context.Context, evs ...events.Event) (*events.RunState, error) {
-	return x.e.Store.AppendEvents(ctx, x.lease.TenantID, x.lease.RunID, &x.lease.Token, evs)
+	st, err := x.e.Store.AppendEventsFrom(ctx, x.lease.TenantID, x.lease.RunID, &x.lease.Token, x.state, evs)
+	if err == nil {
+		x.state = st
+	}
+	return x.state, err
 }
 
 // interrupted maps an error that stopped execution to what the worker needs:

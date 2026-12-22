@@ -135,6 +135,7 @@ The worker reads `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`, and optionally `*_BASE_
 - Tools are **not idempotent by default**. If the outcome is unknown (timeout, 5xx), the step becomes `UNKNOWN` and the run is suspended for reconciliation instead of being retried blindly. `429`/`503` and refused connections are always retried.
 - A definite tool error (4xx) goes back to the model as a `tool_result` with an error, and the run continues.
 - Redirects are not followed; use the tool's final URL. A `301`, `302` or `303` counts as an unknown outcome, because it can be the answer to a call that was handled. A `307` or `308` counts as a definite error.
+- The cost of each call comes from the price table in `internal/llm`, or from `"pricing": {"input_per_mtok", "output_per_mtok"}` in the configuration (optionally `"cache_write_per_mtok"` and `"cache_read_per_mtok"`). A run with `max_cost` whose Anthropic or OpenAI model has neither is refused.
 
 ### HTTP tool limits
 
@@ -156,7 +157,6 @@ SINUELO_TOOL_ALLOWED_HOSTS="crm.internal,api.stripe.com"
 - Link-local and cloud metadata addresses (`169.254.0.0/16`, `fe80::/10`, `fd00:ec2::254` and similar) are always refused, checked against the address actually dialled.
 - Private networks and `localhost` are reachable by default, for self-hosted tools. **If your tenants are not trusted, set `SINUELO_TOOL_ALLOWED_HOSTS`.**
 - With `HTTP_PROXY`/`HTTPS_PROXY`, the proxy resolves names and connects. The worker still refuses names that it can see resolve to a refused address, but the proxy must enforce the same rules.
-- The cost of each call comes from the price table in `internal/llm`, or from `"pricing": {"input_per_mtok", "output_per_mtok"}` in the configuration.
 
 ## Python SDK
 

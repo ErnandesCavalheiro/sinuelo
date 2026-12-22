@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/ErnandesCavalheiro/sinuelo/internal/domain"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/events"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/llm"
@@ -130,6 +132,10 @@ type LLMAgent struct {
 	provider llm.Provider
 	tools    map[string]ToolConfig
 	policy   *tools.Policy // limits on HTTP tools; nil grants nothing extra
+	// decoded caches the replies of finished model steps. Every model call
+	// needs all of them again, and a step's output never changes. An agent
+	// serves one execution on one goroutine.
+	decoded map[uuid.UUID]llm.Response
 }
 
 func LLMFactory(p llm.Provider) Factory {
@@ -201,10 +207,23 @@ func llmSteps(s *events.RunState) []*events.StepState {
 
 func toolKey(llmIndex int, callID string) string { return fmt.Sprintf("tool:%d:%s", llmIndex, callID) }
 
-func decodeResponse(st *events.StepState) (llm.Response, error) {
+// response decodes a completed model step's output. The result is shared:
+// don't change it.
+func (a *LLMAgent) response(st *events.StepState) (llm.Response, error) {
+	if r, ok := a.decoded[st.ID]; ok {
+		return r, nil
+	}
 	var r llm.Response
-	err := json.Unmarshal(st.Output, &r)
-	return r, err
+	if err := json.Unmarshal(st.Output, &r); err != nil {
+		return r, err
+	}
+	if st.Status == domain.StepCompleted {
+		if a.decoded == nil {
+			a.decoded = map[uuid.UUID]llm.Response{}
+		}
+		a.decoded[st.ID] = r
+	}
+	return r, nil
 }
 
 func (a *LLMAgent) Next(state *events.RunState) (Action, error) {
@@ -220,7 +239,7 @@ func (a *LLMAgent) Next(state *events.RunState) (Action, error) {
 	if last.Status != domain.StepCompleted {
 		return Action{}, fmt.Errorf("llm step %s is %s", last.Key, last.Status)
 	}
-	resp, err := decodeResponse(last)
+	resp, err := a.response(last)
 	if err != nil {
 		return Action{}, fmt.Errorf("decode %s output: %w", last.Key, err)
 	}
@@ -283,7 +302,7 @@ func (a *LLMAgent) conversation(state *events.RunState, upTo *events.StepState) 
 		if st.Key == upTo.Key {
 			break
 		}
-		resp, err := decodeResponse(st)
+		resp, err := a.response(st)
 		if err != nil {
 			return nil, fmt.Errorf("decode %s: %w", st.Key, err)
 		}
@@ -350,6 +369,7 @@ func (a *LLMAgent) runModel(ctx context.Context, state *events.RunState, step *e
 	resp, err := a.provider.Complete(ctx, llm.Request{
 		Model: a.model, System: a.cfg.Instructions, Tools: defs, Turns: turns,
 		MaxTokens: a.cfg.MaxTokens, Effort: a.cfg.Effort,
+		SingleCall: len(a.cfg.Tools) == 0 && !a.cfg.Conversation,
 	})
 	if err != nil {
 		if ctx.Err() != nil {
@@ -365,7 +385,7 @@ func (a *LLMAgent) runModel(ctx context.Context, state *events.RunState, step *e
 		return nil, nil, &StepError{Info: events.ErrorInfo{Code: "llm_error", Message: err.Error()}, FailRun: true}
 	}
 	if a.cfg.Pricing != nil {
-		resp.Usage.CostUSD = a.cfg.Pricing.Cost(resp.Usage.InputTokens, resp.Usage.OutputTokens)
+		resp.Usage.CostUSD = a.cfg.Pricing.Cost(resp.Usage)
 	}
 	out, err := json.Marshal(resp)
 	if err != nil {

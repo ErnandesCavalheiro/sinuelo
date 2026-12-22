@@ -147,11 +147,16 @@ type StepRefPayload struct {
 	Reason  string `json:"reason,omitempty"`
 }
 
+// Usage is what one model call consumed. InputTokens is the whole prompt, the
+// tokens written to or read from the provider's cache included, which the two
+// Cache fields break out (both are absent from journals older than them).
 type Usage struct {
 	Provider          string  `json:"provider,omitempty"`
 	Model             string  `json:"model,omitempty"`
 	InputTokens       int     `json:"input_tokens,omitempty"`
 	OutputTokens      int     `json:"output_tokens,omitempty"`
+	CacheWriteTokens  int     `json:"cache_write_tokens,omitempty"`
+	CacheReadTokens   int     `json:"cache_read_tokens,omitempty"`
 	CostUSD           float64 `json:"cost_usd,omitempty"`
 	LatencyMS         int64   `json:"latency_ms,omitempty"`
 	ProviderRequestID string  `json:"provider_request_id,omitempty"`

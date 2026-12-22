@@ -82,7 +82,7 @@ class Context:
 
 
 def http(url: str, method: str = "GET"):
-    with urllib.request.urlopen(urllib.request.Request(url, method=method), timeout=60) as r:
+    with urllib.request.urlopen(urllib.request.Request(url, method=method), timeout=600) as r:
         return json.load(r)
 
 

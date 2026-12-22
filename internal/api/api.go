@@ -29,9 +29,13 @@ type Server struct {
 	Logger *slog.Logger
 	// TaskLease is how long a tool worker holds a task between heartbeats (default 30s).
 	TaskLease time.Duration
+	// Stopping, once closed, makes requests that wait for a run answer now, so
+	// they do not hold up a shutdown. Nil means never.
+	Stopping <-chan struct{}
 
 	routes []*http.ServeMux
 	tasks  taskWake
+	runs   runWake
 }
 
 // Route names the pattern a request matches, like "GET /v1/runs/{id}":
@@ -349,19 +353,6 @@ func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) {
 		resp["next_cursor"] = runs[len(runs)-1].ID
 	}
 	writeJSON(w, http.StatusOK, resp)
-}
-
-func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(w, r)
-	if !ok {
-		return
-	}
-	run, err := s.Store.GetRun(r.Context(), tenant(r), id)
-	if err != nil {
-		s.storeError(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, run)
 }
 
 func (s *Server) listEvents(w http.ResponseWriter, r *http.Request) {

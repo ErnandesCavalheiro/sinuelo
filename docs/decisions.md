@@ -43,7 +43,7 @@ Transitions are validated in Go and by `CHECK` constraints.
 - **Every write** by a worker uses `WHERE id=$1 AND fencing_token=$2`. If 0 rows are affected, the worker has lost the lease and aborts without writing.
 - The reaper (a goroutine in every worker, with `pg_try_advisory_lock` to elect one) returns `RUNNING` runs with an expired lease to `PENDING` and emits `RUN_RECOVERED`.
 - Tool tasks use the same mechanism in the `tasks` table, with their own lease, fencing token and attempt count.
-- Initial parameters: 30s lease, 10s heartbeat, 500ms poll backing off to 5s, concurrency 10.
+- Initial parameters: 30s lease, 10s heartbeat, 500ms poll backing off to 5s, concurrency 10 (now 100, see [Runs per worker](#runs-per-worker-and-waiting-for-a-run)).
 - `LISTEN/NOTIFY` wakes idle workers, with polling kept as a fallback.
 
 ## D5. Idempotency and uncertainty
@@ -113,6 +113,7 @@ The spec's endpoints, plus these:
 - `POST/GET /v1/agents`, `GET /v1/agents/{id}`
 - `GET /v1/runs` (filters: status, agent_id)
 - `GET /v1/runs/{id}/events?after=seq`, and `Accept: text/event-stream` for SSE
+- `GET /v1/runs/{id}?wait_seconds=N&until=end|reply` (held up to 30s, see [below](#runs-per-worker-and-waiting-for-a-run))
 - `POST /v1/runs/{id}/steps/{sid}/reconcile`
 - `POST /v1/tasks/poll` (30s long-poll), `POST /v1/tasks/{id}/heartbeat|complete|fail`
 - `POST /v1/runs` accepts an `Idempotency-Key` header, which guarantees a run is created only once.
@@ -336,3 +337,30 @@ Locks are taken run first, then task. Claiming a task locks the task first, so i
 - **It is replaced by U+FFFD,** the character for unreadable text, not refused. The call happened, and its result matters more than one unreadable character.
 - **On the way into the journal** (`events.Storable` in `appendTx`), so it covers tool results, errors and model replies, whoever appends them. The state is built from the stored payload, so the model reads what the journal has.
 - **And in API request bodies,** because parts of them (a run's input, an agent's configuration) are also stored in other columns. Refusing them would make a chat fail on a message pasted with a stray character.
+
+## Runs per worker, and waiting for a run
+
+Both come from the [comparison](comparison.md) with LangGraph.
+
+**A worker takes 100 runs at a time by default** (`SINUELO_WORKER_CONCURRENCY`; it was 10). A run keeps its place while the model answers, so with a slow model the places ran out long before the machine did. One worker, one round each, 4 CPUs shared with other work:
+
+| Case | Places | Runs/s | Worker memory, peak |
+|---|---|---|---|
+| 200 runs of 10 steps, 1 s model | 50 | 4.4 | 48 MB |
+| | 100 | 8.3 | 59 MB |
+| | 200 | 12.4 | 78 MB |
+| 100 runs of 50 steps, instant model | 10 | 5.7 | 44 MB |
+| | 100 | 6.4 | 63 MB |
+
+- Connections to Postgres do not grow with it: the pool caps them (`SINUELO_DB_MAX_CONNS`).
+- When the model is instant the runs compete for the machine, so each takes longer (p50 of a run 15.0 s against 10.2 s in the last case) while the total stays about the same. Real models are not instant.
+- Tool results in the test are small. A run keeps its conversation in memory, so agents with large ones need more, or fewer places.
+- A worker can now make 100 model calls and more HTTP tool calls at once. Lower the setting to protect a provider's rate limit or a tool.
+
+**`GET /v1/runs/{id}` can wait.** With `wait_seconds` (30 at most) the server holds the request until the run ends, or with `until=reply` also until the agent waits for a message, and answers with the run either way.
+
+- The transaction that ends the run sends a `NOTIFY` with its id. The server listens on the connection it already had for tasks and wakes the requests for that run. A step sends nothing, so only the end pays for it.
+- It looks again every second in case a notification is lost or a worker is older than this.
+- `wait()` and `reply()` of the SDKs hold for 20 s at a time. A server that does not know `wait_seconds` answers at once, and they go back to checking from 50 ms up to the poll interval. If a held request drops, they ask once without holding, which fails if the server is gone.
+- The Python client holds 50 at most, half of the connections httpx opens, so waiting never blocks other calls.
+- A server that shuts down answers the held requests first.

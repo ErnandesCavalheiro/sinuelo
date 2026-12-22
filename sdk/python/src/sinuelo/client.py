@@ -4,7 +4,7 @@ import asyncio
 import json
 import os
 from dataclasses import dataclass
-from typing import Any, AsyncIterator, Iterator
+from typing import Any, AsyncIterator, Callable, Iterator
 
 import httpx
 
@@ -14,10 +14,16 @@ from .errors import ConfigError, ConnectionFailed, NotFound, api_error
 TERMINAL = {"COMPLETED", "FAILED", "CANCELLED"}
 
 
+# How long to ask the server to hold a request that waits for a run.
+_HOLD = 20.0
+# How many at once per client. A held request keeps its connection, and httpx
+# opens 100: the rest stay free for other calls. More waits than this poll.
+_MAX_HELD = 50
+
+
 def _poll_delays(longest: float) -> Iterator[float]:
-    """Delays between status checks: from 50 ms, a quarter longer each time, up
-    to ``longest``. A short run is noticed soon after it ends, and a long one
-    is not asked about more than before."""
+    """Delays between status checks when the server does not hold the request:
+    from 50 ms, a quarter longer each time, up to ``longest``."""
     delay = 0.05
     while True:
         yield min(delay, longest)
@@ -92,21 +98,56 @@ class Run:
         A SUSPENDED run (approval, reconciliation, limits) keeps waiting: it
         needs a human, and wait() returns once someone acts and the run ends.
 
-        ``poll_interval`` is the longest time between checks; the first ones
-        are closer together.
+        The server answers as soon as the run ends. ``poll_interval`` is the
+        longest time between checks with an older server, which cannot.
         """
+        await self._until("end", lambda: self.status in TERMINAL, poll_interval, timeout)
+        d = self.data
+        return RunResult(id=self.id, status=self.status, output=d.get("output"), error=d.get("error"),
+                         cost_usd=d.get("cost_usd", 0.0), steps_completed=d.get("steps_completed", 0), raw=d)
+
+    async def _until(self, until: str, done: Callable[[], bool], poll_interval: float, timeout: float | None) -> None:
+        """Refresh until ``done()``. The server holds each request and answers
+        as soon as the run gets there; one older than that answers at once,
+        and is asked again after a delay."""
         delays = _poll_delays(poll_interval)
-        loop = asyncio.get_running_loop()
-        deadline = None if timeout is None else loop.time() + timeout
+        now = asyncio.get_running_loop().time
+        deadline = None if timeout is None else now() + timeout
+        hold = _HOLD
         while True:
-            await self.refresh()
-            if self.status in TERMINAL:
-                d = self.data
-                return RunResult(id=self.id, status=self.status, output=d.get("output"), error=d.get("error"),
-                                 cost_usd=d.get("cost_usd", 0.0), steps_completed=d.get("steps_completed", 0), raw=d)
-            if deadline is not None and loop.time() >= deadline:
+            wait = hold if deadline is None else min(hold, max(0.0, deadline - now()))
+            if self._client._held >= _MAX_HELD:
+                wait = 0.0
+            started = now()
+            try:
+                await self._refresh(until, wait)
+                hold = _HOLD
+            except httpx.TransportError:
+                if not wait:
+                    raise
+                # Dropped while held: a proxy's limit, or the server restarted.
+                # Ask once without holding, which fails if the server is gone.
+                hold = 0.0
+            else:
+                if done():
+                    return
+            if deadline is not None and now() >= deadline:
                 raise TimeoutError(f"run {self.id} still {self.status}")
-            await asyncio.sleep(next(delays))
+            if now() - started < wait / 2 or not wait:
+                await asyncio.sleep(next(delays))
+
+    async def _refresh(self, until: str, wait: float) -> None:
+        if not wait:
+            await self.refresh()
+            return
+        base = self._client._timeout
+        self._client._held += 1
+        try:
+            self.data = await self._client._request(
+                "GET", f"/v1/runs/{self.id}", params={"wait_seconds": round(wait, 3), "until": until},
+                timeout=None if base is None else base + wait)
+        finally:
+            self._client._held -= 1
 
     async def cancel(self, reason: str = "") -> "Run":
         self.data = await self._client._request("POST", f"/v1/runs/{self.id}/cancel", json={"reason": reason})
@@ -127,17 +168,9 @@ class Run:
         """Wait for the agent's reply: until it waits for the next message or
         the run ends. A run SUSPENDED for an approval keeps waiting.
         ``poll_interval`` is as in wait()."""
-        delays = _poll_delays(poll_interval)
-        loop = asyncio.get_running_loop()
-        deadline = None if timeout is None else loop.time() + timeout
-        while True:
-            await self.refresh()
-            if self.awaiting_message or self.status in TERMINAL:
-                out = self.data.get("output")
-                return out.get("text") if isinstance(out, dict) else None
-            if deadline is not None and loop.time() >= deadline:
-                raise TimeoutError(f"run {self.id} still {self.status}")
-            await asyncio.sleep(next(delays))
+        await self._until("reply", lambda: self.awaiting_message or self.status in TERMINAL, poll_interval, timeout)
+        out = self.data.get("output")
+        return out.get("text") if isinstance(out, dict) else None
 
     async def send(self, message: str, *, by: str = "") -> "Run":
         """Send the next message. Call it after reply(): the agent must be waiting."""
@@ -251,6 +284,7 @@ class Sinuelo:
                               "pass api_key=, set SINUELO_API_KEY, or run `sinuelo dev` (it saves one to .sinuelo/dev.json)")
         self.url = (url or "http://localhost:8090").rstrip("/")
         self._api_key, self._timeout = api_key, timeout
+        self._held = 0  # requests the server holds, see Run._until
         self._http = self._new_http()
         self.runs = Runs(self)
         self.approvals = Approvals(self)

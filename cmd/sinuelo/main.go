@@ -71,7 +71,7 @@ Worker
   ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL   Anthropic models ("anthropic:claude-opus-5-5")
   OPENAI_API_KEY, OPENAI_BASE_URL         OpenAI models ("openai:gpt-4.1")
   SINUELO_WORKER_ID                       default <hostname>-<random>
-  SINUELO_WORKER_CONCURRENCY              runs in parallel (default 10)
+  SINUELO_WORKER_CONCURRENCY              runs in parallel (default 100)
   SINUELO_LEASE_DURATION                  how long a run stays owned without heartbeats (30s)
   SINUELO_HEARTBEAT_INTERVAL              (10s)
   SINUELO_POLL_INTERVAL                   idle polling, besides LISTEN/NOTIFY (500ms)

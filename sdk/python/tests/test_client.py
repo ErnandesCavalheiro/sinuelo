@@ -1,6 +1,7 @@
 import asyncio
 import json
 
+import httpx
 import pytest
 
 import sinuelo
@@ -59,8 +60,19 @@ def test_api_errors_are_typed():
     assert err.code == "unauthorized" and "hint:" in str(err)
 
 
+@pytest.fixture
+def no_sleep(monkeypatch):
+    async def sleep(seconds):
+        pass
+
+    monkeypatch.setattr("sinuelo.client.asyncio.sleep", sleep)
+
+
 class EndsAfter:
-    """A client whose run completes once ``checks`` status checks were made."""
+    """A client whose run completes once ``checks`` status checks were made.
+    It answers at once, like a server that does not hold requests."""
+
+    _timeout, _held = 30.0, 0
 
     def __init__(self, checks: int):
         self.left = checks
@@ -95,3 +107,44 @@ def test_a_short_poll_interval_is_respected(monkeypatch):
     monkeypatch.setattr("sinuelo.client.asyncio.sleep", sleep)
     asyncio.run(sinuelo.client.Run(EndsAfter(4), {"id": "r"}).wait(poll_interval=0.01))
     assert delays == [0.01] * 3
+
+
+class Scripted:
+    """Answers each status check with the next status or error."""
+
+    _timeout, _held = 30.0, 0
+
+    def __init__(self, *answers):
+        self.answers, self.waits = list(answers), []
+
+    async def _request(self, method, path, **kw):
+        self.waits.append((kw.get("params") or {}).get("wait_seconds", 0))
+        a = self.answers.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return {"id": "r", "status": a}
+
+
+def test_a_held_request_that_drops_is_followed_by_a_plain_one(no_sleep):
+    c = Scripted(httpx.RemoteProtocolError("closed"), "RUNNING", "COMPLETED")
+    asyncio.run(sinuelo.client.Run(c, {"id": "r"}).wait())
+    assert c.waits == [20.0, 0, 20.0] and c._held == 0
+
+
+def test_a_server_that_is_gone_ends_the_wait(no_sleep):
+    c = Scripted(httpx.ReadTimeout("held"), httpx.ReadTimeout("plain"))
+    with pytest.raises(httpx.ReadTimeout, match="plain"):
+        asyncio.run(sinuelo.client.Run(c, {"id": "r"}).wait())
+
+
+def test_waits_leave_connections_for_other_calls(no_sleep):
+    c = Scripted("RUNNING", "COMPLETED")
+    c._held = 50
+    asyncio.run(sinuelo.client.Run(c, {"id": "r"}).wait())
+    assert c.waits == [0, 0]
+
+
+def test_wait_does_not_ask_to_be_held_past_its_timeout(no_sleep):
+    c = Scripted("COMPLETED")
+    asyncio.run(sinuelo.client.Run(c, {"id": "r"}).wait(timeout=3))
+    assert 2.9 < c.waits[0] <= 3

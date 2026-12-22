@@ -47,6 +47,9 @@ def test_agent_configuration():
     # Left out, the runtime decides; 1 keeps calls in order.
     assert "max_parallel_tools" not in cfg
     assert Agent(name="a", model="fake:echo", max_parallel_tools=1).configuration()["max_parallel_tools"] == 1
+    assert "rate_limit_max_wait_seconds" not in cfg
+    patient = Agent(name="a", model="fake:echo", rate_limit_max_wait_seconds=0)
+    assert patient.configuration()["rate_limit_max_wait_seconds"] == 0
 
 
 def test_invoke_validates_and_injects_context():

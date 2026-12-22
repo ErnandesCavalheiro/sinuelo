@@ -324,8 +324,11 @@ func (x *execution) outcome(ctx context.Context, ag agent.Agent, step *events.St
 		return outcome{unknown: true, evs: []events.Event{
 			events.MustNew(events.StepUnknown, events.StepRefPayload{StepKey: key, Reason: se.Info.Message})}}, nil
 
-	case se.Retryable && !pol.Retry.Exhausted(step.Attempt):
-		delay := pol.Retry.Delay(step.Attempt, se.RetryAfter)
+	case se.Retryable && pol.RateLimitWait > 0 && events.IsThrottle(se.Info.Code):
+		return x.throttled(ctx, step, pol, se)
+
+	case se.Retryable && !pol.Retry.Exhausted(counted(step, pol)):
+		delay := pol.Retry.Delay(counted(step, pol), se.RetryAfter)
 		now, err := x.e.Store.Now(ctx)
 		if err != nil {
 			return outcome{}, err
@@ -339,6 +342,51 @@ func (x *execution) outcome(ctx context.Context, ag agent.Agent, step *events.St
 	if se.FailRun {
 		evs = append(evs, events.MustNew(events.RunFailed, events.RunFailedPayload{Error: se.Info}))
 	}
+	return outcome{evs: evs}, nil
+}
+
+// counted is the attempts that use up pol.Retry's: waiting out a throttled
+// provider does not, when it is limited by time instead.
+func counted(step *events.StepState, pol agent.StepPolicy) int {
+	if pol.RateLimitWait > 0 {
+		return step.Attempt - step.Throttled
+	}
+	return step.Attempt
+}
+
+// throttled schedules another attempt of a model call the provider could not
+// take, until pol.RateLimitWait has passed since it first said so. The run's
+// max_duration still applies: a wait that would outlast it suspends the run.
+func (x *execution) throttled(ctx context.Context, step *events.StepState, pol agent.StepPolicy, se *agent.StepError) (outcome, error) {
+	now, err := x.e.Store.Now(ctx)
+	if err != nil {
+		return outcome{}, err
+	}
+	since := now
+	if step.ThrottledSince != nil {
+		since = *step.ThrottledSince
+	}
+	log := x.log.With("step_key", step.Key, "attempt", step.Attempt, "error_code", se.Info.Code)
+	left := since.Add(pol.RateLimitWait).Sub(now)
+	if left <= 0 || se.RetryAfter > left {
+		info := se.Info
+		info.Message = fmt.Sprintf("%s (gave up: rate_limit_max_wait_seconds is %d)", info.Message, int(pol.RateLimitWait.Seconds()))
+		log.Debug("step failed; the provider was unavailable for too long")
+		return outcome{evs: []events.Event{
+			events.MustNew(events.StepFailed, events.StepFailedPayload{StepKey: step.Key, Error: info}),
+			events.MustNew(events.RunFailed, events.RunFailedPayload{Error: info}),
+		}}, nil
+	}
+	// The last attempt is made when the budget ends, not past it.
+	delay := min(pol.RateLimitRetry.Delay(step.Throttled+1, se.RetryAfter), left)
+	retryAt := now.Add(delay)
+	evs := []events.Event{events.MustNew(events.StepRetryScheduled, events.StepRetryScheduledPayload{
+		StepKey: step.Key, RetryAt: retryAt, Error: se.Info})}
+	if d, start := x.state.Limits.MaxDurationSeconds, x.state.StartedAt; d != nil && start != nil &&
+		retryAt.After(start.Add(time.Duration(*d)*time.Second)) {
+		evs = append(evs, events.MustNew(events.RunSuspended, events.ReasonPayload{Reason: "limit_exceeded:max_duration"}))
+	}
+	log.Debug("provider unavailable; retry scheduled", "delay_ms", delay.Milliseconds())
 	return outcome{evs: evs}, nil
 }
 

@@ -47,6 +47,11 @@ type Action struct {
 // StepPolicy tells the engine how to retry and recover a step.
 type StepPolicy struct {
 	Retry retry.Policy
+	// RateLimitWait, when positive, is how long to keep retrying while the
+	// model provider is rate limited or overloaded (events.IsThrottle),
+	// backing off as RateLimitRetry says; Retry's attempts don't count those.
+	RateLimitWait  time.Duration
+	RateLimitRetry retry.Policy
 	// Idempotent steps may be repeated after an ambiguous failure or a crash.
 	Idempotent bool
 	// RequiresApproval suspends the run before the step until a human decides.

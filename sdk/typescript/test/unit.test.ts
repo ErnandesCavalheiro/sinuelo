@@ -58,6 +58,8 @@ describe("Agent", () => {
     // Left out, the runtime decides; 1 keeps calls in order.
     expect(a.configuration()).not.toHaveProperty("max_parallel_tools");
     expect(new Agent({ name: "a", model: "fake:echo", maxParallelTools: 1 }).configuration().max_parallel_tools).toBe(1);
+    expect(a.configuration()).not.toHaveProperty("rate_limit_max_wait_seconds");
+    expect(new Agent({ name: "a", model: "fake:echo", rateLimitMaxWaitSeconds: 0 }).configuration().rate_limit_max_wait_seconds).toBe(0);
   });
 });
 

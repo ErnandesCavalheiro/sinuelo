@@ -33,7 +33,7 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./...
       - run: go build ./...
-      - run: go test -race ./internal/...
+      - run: go test -race ./internal/... ./cmd/...
       - name: Integration tests
         env:
           # pgx defaults to max(4, CPUs) connections: 4 on a CI runner, too few
@@ -66,8 +66,10 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - run: pip install -e ".[dev]"
+      - run: pip install -e ".[dev]" build twine
       - run: pytest
+      - name: Build the wheel and sdist, and import them from clean environments
+        run: ../../scripts/check-python-package.sh
 
   typescript-sdk:
     name: TypeScript SDK
@@ -94,3 +96,86 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/sinuelo-consumer" "$RUNNER_TEMP"/sinuelo-*.tgz zod
           cd "$RUNNER_TEMP/sinuelo-consumer"
           node --input-type=module -e 'import { Agent, Sinuelo, tool } from "sinuelo"; import { z } from "zod"; if (!Agent || !Sinuelo || !tool || !z.object) process.exit(1); console.log("packed SDK import OK")'
+
+  sdk-e2e:
+    name: SDK end to end
+    runs-on: ubuntu-latest
+    env:
+      SINUELO_E2E: "1"
+      SINUELO_DATABASE_URL: postgres://sinuelo:sinuelo@localhost:55432/sinuelo_e2e?sslmode=disable
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: sinuelo
+          POSTGRES_PASSWORD: sinuelo
+          POSTGRES_DB: sinuelo_e2e
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U sinuelo"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: sdk/typescript/package-lock.json
+      # A skipped test counts as success to both runners, so a skip fails the step.
+      - name: Python SDK
+        working-directory: sdk/python
+        shell: bash
+        run: |
+          pip install -e ".[dev]"
+          pytest tests/test_e2e.py -rs | tee "$RUNNER_TEMP/python-e2e.log"
+          ! grep -qE '[0-9]+ skipped' "$RUNNER_TEMP/python-e2e.log"
+      - name: TypeScript SDK
+        working-directory: sdk/typescript
+        shell: bash
+        env:
+          NO_COLOR: "1"
+        run: |
+          npm ci
+          npx vitest run test/e2e.test.ts | tee "$RUNNER_TEMP/typescript-e2e.log"
+          ! grep -qE '[0-9]+ skipped' "$RUNNER_TEMP/typescript-e2e.log"
+
+  chaos:
+    name: Chaos (60s)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: sinuelo
+          POSTGRES_PASSWORD: sinuelo
+          POSTGRES_DB: sinuelo_chaos
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U sinuelo"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: go build -o bin/ ./cmd/sinuelo ./cmd/chaos
+      # Exits with 1 on any violated guarantee. Postgres restarts need docker
+      # compose, so only the nightly run does them.
+      - run: bin/chaos -duration 60s -runs 40 -faults 0.3
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: chaos-logs
+          path: bin/chaos-logs/

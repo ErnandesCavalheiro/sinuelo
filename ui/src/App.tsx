@@ -69,12 +69,10 @@ function Shell() {
       <a className="skip" href="#main">Skip to content</a>
       <header className="top">
         <a className="brand" href="#/runs" aria-label="Sinuelo, all runs">
-          <span className="brand-mark">
-            <svg width="15" height="15" viewBox="0 0 32 32" aria-hidden>
-              <path d="M7 22c3-7 15-7 18 0" stroke="white" strokeWidth="3.4" fill="none" strokeLinecap="round" />
-              <circle cx="16" cy="10" r="3.6" fill="white" />
-            </svg>
-          </span>
+          <svg className="brand-mark" viewBox="338 364 574 577" aria-hidden>
+            <path fillRule="evenodd" d="M612 384H676C724 384 762 422 762 470V488C762 508 766 526 774 544L850 716C871 764 836 815 784 815H588C556 815 534 826 516 846C502 861 486 868 466 868C402 868 364 802 394 746L514 520C522 505 526 490 526 474V470C526 422 564 384 612 384ZM612 434C592 434 576 450 576 470V494H712V470C712 450 696 434 676 434ZM606 546C583 546 563 558 552 578L444 778C433 799 455 821 477 806C510 778 546 763 588 763H768C789 763 803 742 795 722L729 572C722 556 707 546 690 546Z" />
+            <path className="clapper" d="M574 846H708C713 846 717 850 716 855C711 893 680 921 642 921C604 921 572 893 566 855C565 850 569 846 574 846Z" />
+          </svg>
           <span className="brand-name">Sinuelo</span>
         </a>
         <nav className="nav" aria-label="Main">

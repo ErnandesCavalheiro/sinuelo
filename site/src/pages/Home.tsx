@@ -9,10 +9,22 @@ export default function Home() {
       <section className="hero wrap">
         <div>
           <h1>Durable execution for AI agents</h1>
-          <p className="lead">Sinuelo is an open-source runtime for long-running agents. It saves every step in Postgres, so a run continues after a crash or a deploy without repeating finished work.</p>
+          <p className="lead">Sinuelo is an open-source runtime for long-running agents. It saves every step in Postgres, so a run continues after a crash. If a process dies in the middle of a payment, it retries only if you marked the tool as safe to repeat. Otherwise it asks a person.</p>
           <p className="actions"><A className="btn" to="/docs/">Get started</A><a className="btn ghost" href={REPO}>View on GitHub</a></p>
         </div>
         <Island name="CrashDemo" />
+      </section>
+
+      <section className="wrap band split">
+        <div>
+          <h2>When a result is unknown</h2>
+          <p>If a call to a tool that is not idempotent is cut off, Sinuelo cannot tell whether it happened. It pauses the run and shows a person the exact call. Once they answer, the agent continues.</p>
+          <p><A className="more" to="/how-it-works/">How recovery works</A></p>
+        </div>
+        <picture>
+          <source media="(max-width:640px)" srcSet={url("/needs-you-small.webp")} width="800" height="1794" />
+          <img src={url("/needs-you.webp")} width="1920" height="1272" loading="lazy" alt="The Sinuelo web UI asking “Did send_wire happen?”, with the call's arguments and three answers: it happened; it did not, run it again; it did not, don't retry." />
+        </picture>
       </section>
 
       <section className="wrap band">
@@ -36,15 +48,6 @@ export default function Home() {
           </div>
           <Island name="Tabs" label="Language" tabs={agentTabs} />
         </div>
-      </section>
-
-      <section className="wrap band split">
-        <div>
-          <h2>When a result is unknown</h2>
-          <p>If a call to a tool that is not idempotent is cut off, Sinuelo cannot tell whether it happened. It pauses the run and shows a person the exact call. Once they answer, the agent continues.</p>
-          <p><A className="more" to="/how-it-works/">How recovery works</A></p>
-        </div>
-        <img src={url("/needs-you.webp")} width="1770" height="908" loading="lazy" alt="The Sinuelo web UI asking “Did send_wire happen?”, with the call's arguments and three answers: it happened; it did not, run it again; it did not, don't retry." />
       </section>
 
       <section className="facts">

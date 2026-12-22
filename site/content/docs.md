@@ -115,6 +115,7 @@ sinuelo tenant create --name acme  # prints its API key once
 ```
 
 - Keep the number of processes times `SINUELO_DB_MAX_CONNS`, plus the few connections that listen for notifications, under Postgres's `max_connections`.
+- Each server and worker keeps recent run states in memory, up to 64 MiB. `SINUELO_STATE_CACHE_MB` changes that.
 - `/metrics` has no authentication by default. Set `SINUELO_METRICS_ADDR` or `SINUELO_METRICS_TOKEN` if others can reach the API port.
 - HTTP and MCP tools can read an environment variable only when you bind it to a host in `SINUELO_TOOL_ENV`. If you do not trust your tenants, also set `SINUELO_TOOL_ALLOWED_HOSTS`.
 - API keys have no scopes yet: each key has full access to its tenant.

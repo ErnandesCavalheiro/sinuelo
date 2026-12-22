@@ -22,6 +22,7 @@ jobs:
       ui: ${{ steps.filter.outputs.ui }}
       e2e: ${{ steps.filter.outputs.e2e }}
       chaos: ${{ steps.filter.outputs.chaos }}
+      site: ${{ steps.filter.outputs.site }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -148,6 +149,26 @@ jobs:
       - run: npm run build
       - run: ../scripts/check-ui-dist.sh
 
+  site:
+    name: Site
+    needs: changes
+    if: needs.changes.outputs.site == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: site/.nvmrc
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      # Broken links, missing anchors, pages without a title or description.
+      - run: npm run check
+
   sdk-e2e:
     name: SDK end to end
     needs: changes
@@ -239,7 +260,7 @@ jobs:
   # table in scripts/ci-ok.sh.
   ci-ok:
     name: ci-ok
-    needs: [changes, go, lint, python-sdk, typescript-sdk, ui, sdk-e2e, chaos]
+    needs: [changes, go, lint, python-sdk, typescript-sdk, ui, sdk-e2e, chaos, site]
     if: always()
     runs-on: ubuntu-latest
     steps:

@@ -10,9 +10,9 @@
 # commit, empty diff, a path no rule knows), everything runs.
 set -euo pipefail
 
-go=false python=false typescript=false ui=false e2e=false chaos=false
+go=false python=false typescript=false ui=false e2e=false chaos=false site=false
 
-all() { go=true python=true typescript=true ui=true e2e=true chaos=true; }
+all() { go=true python=true typescript=true ui=true e2e=true chaos=true site=true; }
 # Whatever is built from the Go runtime.
 runtime() { go=true e2e=true chaos=true; }
 
@@ -29,7 +29,9 @@ classify() {
     ui/* | scripts/check-ui-dist.sh) ui=true ;;
     sdk/python/* | scripts/check-python-package.sh) python=true e2e=true ;;
     sdk/typescript/*) typescript=true e2e=true ;;
-    site/* | docs/* | examples/README.md | LICENSE) ;;
+    # The site is built from these files too, and fails if it cannot read them.
+    site/* | docs/* | examples/README.md | CHANGELOG.md | CONTRIBUTING.md) site=true ;;
+    LICENSE) ;;
     # Markdown at the root only: elsewhere it may be packaged or tested.
     */*) all ;;
     *.md) ;;
@@ -53,4 +55,4 @@ else
   done <"$list"
 fi
 
-printf '%s=%s\n' go "$go" python "$python" typescript "$typescript" ui "$ui" e2e "$e2e" chaos "$chaos"
+printf '%s=%s\n' site "$site" go "$go" python "$python" typescript "$typescript" ui "$ui" e2e "$e2e" chaos "$chaos"

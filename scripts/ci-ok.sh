@@ -7,7 +7,7 @@ set -euo pipefail
 failed=$(jq -r '
   # job id -> the output of `changes` that switches it on
   {go: "go", lint: "go", "python-sdk": "python", "typescript-sdk": "typescript",
-   "sdk-e2e": "e2e", ui: "ui", chaos: "chaos"} as $filter
+   "sdk-e2e": "e2e", ui: "ui", chaos: "chaos", site: "site"} as $filter
   | .changes as $changes
   | if $changes.result != "success" then "changes: \($changes.result)"
     else

@@ -36,6 +36,8 @@ Set `SINUELO_E2E=1` to also run the SDK end-to-end tests against a real server. 
 
 The web UI is built into `internal/ui/dist` and committed, so if you change `ui/`, run `make ui` and commit the result. CI rebuilds it with the Node version in `ui/.nvmrc` and fails when it differs.
 
+The website lives in `site/` (`npm ci && npm run dev`; `npm run build && npm run check` before sending). Its releases, roadmap, benchmark, examples and contributing pages are generated from the Markdown and JSON in this repository, so edit those files and not a copy.
+
 ## Pull requests
 
 - Keep each PR focused on one change, and add tests for it.

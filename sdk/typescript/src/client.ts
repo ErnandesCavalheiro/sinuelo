@@ -104,14 +104,19 @@ export class Run {
    * Wait until the run is COMPLETED, FAILED or CANCELLED. A SUSPENDED run
    * (approval, reconciliation, limits) keeps waiting: it needs a person, and
    * this returns once someone acts and the run ends.
+   *
+   * `pollMs` is the longest time between checks (default 1000); the first
+   * ones are closer together.
    */
   async wait(opts: { pollMs?: number; timeoutMs?: number; signal?: AbortSignal } = {}): Promise<RunResult> {
+    const delays = pollDelays(opts.pollMs ?? 1000);
     const deadline = opts.timeoutMs === undefined ? Infinity : Date.now() + opts.timeoutMs;
     for (;;) {
+      opts.signal?.throwIfAborted();
       await this.refresh();
       if (TERMINAL.has(this.status)) return new RunResult(this.data);
       if (Date.now() >= deadline) throw new WaitTimeout(this.id, this.status);
-      await sleep(opts.pollMs ?? 1000, opts.signal);
+      await sleep(delays.next().value, opts.signal);
     }
   }
 
@@ -166,17 +171,20 @@ export class Run {
   /**
    * Wait for the agent's reply: until it waits for the next message or the
    * run ends. A run SUSPENDED for an approval keeps waiting.
+   * `pollMs` is as in `wait()` (default 500).
    */
   async reply(opts: { pollMs?: number; timeoutMs?: number; signal?: AbortSignal } = {}): Promise<string | undefined> {
+    const delays = pollDelays(opts.pollMs ?? 500);
     const deadline = opts.timeoutMs === undefined ? Infinity : Date.now() + opts.timeoutMs;
     for (;;) {
+      opts.signal?.throwIfAborted();
       await this.refresh();
       if (this.awaitingMessage || TERMINAL.has(this.status)) {
         const out = this.data.output as { text?: string } | null | undefined;
         return typeof out?.text === "string" ? out.text : undefined;
       }
       if (Date.now() >= deadline) throw new WaitTimeout(this.id, this.status);
-      await sleep(opts.pollMs ?? 500, opts.signal);
+      await sleep(delays.next().value, opts.signal);
     }
   }
 
@@ -452,6 +460,15 @@ export async function* parseSSE(body: ReadableStream<Uint8Array>): AsyncGenerato
       }
     }
   }
+}
+
+/**
+ * Delays between status checks: from 50 ms, a quarter longer each time, up to
+ * `longest`. A short run is noticed soon after it ends, and a long one is not
+ * asked about more than before.
+ */
+function* pollDelays(longest: number): Generator<number, never> {
+  for (let ms = 50; ; ms = Math.min(ms * 1.25, longest)) yield Math.min(ms, longest);
 }
 
 /** @internal */

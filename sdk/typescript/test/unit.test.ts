@@ -151,6 +151,52 @@ describe("errors", () => {
   });
 });
 
+describe("waiting for a run", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+  /** Counts status checks of a run that completes `ms` after the first one. */
+  async function runEndingAfter(ms: number) {
+    vi.useFakeTimers();
+    const end = Date.now() + ms;
+    const seen: number[] = [];
+    vi.stubGlobal("fetch", async () => {
+      seen.push(Date.now());
+      return new Response(JSON.stringify({ id: "r", status: Date.now() >= end ? "COMPLETED" : "RUNNING" }));
+    });
+    const run = await new Sinuelo({ apiKey: "sk", url: "http://sinuelo.test" }).runs.get("0".repeat(32));
+    return { run, seen, end };
+  }
+
+  it("notices a short run soon after it ends", async () => {
+    const { run, seen, end } = await runEndingAfter(120);
+    const res = run.wait();
+    await vi.advanceTimersByTimeAsync(400);
+    expect((await res).status).toBe("COMPLETED");
+    expect(seen.at(-1)! - end).toBeLessThan(80);
+  });
+
+  it("settles at the poll interval on a long run", async () => {
+    const { run, seen } = await runEndingAfter(60_000);
+    const res = run.wait();
+    await vi.advanceTimersByTimeAsync(62_000);
+    await res;
+    expect(seen.at(-1)! - seen.at(-2)!).toBe(1000);
+    expect(seen.length).toBeLessThan(75);
+  });
+
+  it("rejects when aborted instead of asking without pause", async () => {
+    const { run, seen } = await runEndingAfter(60_000);
+    const stop = new AbortController();
+    const res = run.wait({ signal: stop.signal }).catch((e) => e);
+    await vi.advanceTimersByTimeAsync(100);
+    stop.abort(new Error("stop"));
+    expect((await res).message).toBe("stop");
+    expect(seen.length).toBeLessThan(6);
+  });
+});
+
 describe("parseSSE", () => {
   it("reassembles events split across chunks", async () => {
     const enc = new TextEncoder();

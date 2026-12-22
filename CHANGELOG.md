@@ -33,11 +33,13 @@ The runtime and each SDK are versioned and released separately; see [docs/releas
 - **Behavior change:** a rate limited or overloaded model provider (429, 529) no longer fails the run after 5 attempts. It is retried for up to 1 hour, parked between attempts, within `max_duration`. Agents with an explicit `retry` behave as before.
 - Tool workers are woken by Postgres `NOTIFY` when a task is ready instead of checking every 200 ms. A task retried after a backoff is picked up by polling, within 1 second. Adds migration 6, and one connection per API process beyond `SINUELO_DB_MAX_CONNS`.
 - OpenAI's `insufficient_quota` fails the run at once instead of being retried.
+- SDKs: `wait()` and `reply()` check often at first (from 50 ms) and then less and less, up to the poll interval, instead of always waiting the whole interval. A run of a few milliseconds no longer takes a second to return.
 - `sinuelo version` reports the release version, or the module version Go built the binary from.
 
 ### Fixed
 
 - CI runs the integration tests; it was skipping them and reporting success.
+- TypeScript SDK: aborting the `signal` of `wait()` or `reply()` rejects with the abort reason. It used to send requests without pause until the run ended.
 
 ## TypeScript SDK 0.1.0 - 2026-12-19
 

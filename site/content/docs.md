@@ -76,7 +76,7 @@ await run.end()
 
 ## Limits
 
-Each run stops at `max_steps` (25 by default), `max_cost` and `max_duration` (24 hours by default). It pauses instead of failing, so you can raise the limit and resume.
+A run can have `max_steps`, `max_cost` and `max_duration`. There is no limit unless you set one, so set at least `max_steps` for an agent that runs unattended. A run that reaches a limit pauses instead of failing, so you can raise it and resume.
 
 ## In production
 

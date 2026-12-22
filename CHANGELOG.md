@@ -12,10 +12,18 @@ The runtime and each SDK are versioned and released separately; see [docs/releas
 - A `Dockerfile` and `docker-compose.quickstart.yml`, to try Sinuelo without Go or a checkout.
 - CI checks on every pull request: SDK end-to-end tests, a 60-second chaos run and the Python package. A longer chaos run every night.
 - A code of conduct and issue templates.
+- `sinuelo key create`, `key list` and `key revoke`, to manage a tenant's API keys.
+- `SINUELO_TOOL_ALLOWED_HOSTS`, the only hosts HTTP tools may call; `SINUELO_METRICS_TOKEN`, a Bearer token for `/metrics`.
+- Prompt caching of the conversation history on Anthropic models. Cached tokens are recorded, priced and shown in the metrics and on the run page.
+- A `long` benchmark scenario: what a step costs early and late in a 1000-step run.
 
 ### Changed
 
 - **Breaking:** an `env:NAME` header value in an HTTP tool is read only if the worker binds that variable to the tool's host in `SINUELO_TOOL_ENV`, a comma-separated list of `NAME=host[:port]`. By default no variable is readable. To upgrade, list each variable your tools use, for example `SINUELO_TOOL_ENV=CRM_TOKEN=crm.internal`.
+- **Breaking:** HTTP tools do not follow redirects, and can never call link-local or cloud metadata addresses.
+- **Breaking:** with `SINUELO_METRICS_ADDR` set, `/metrics` is served only there and no longer on the API port.
+- **Breaking:** a run with `max_cost` on an Anthropic or OpenAI model that has no known price and no `pricing` is refused (422 `unpriced_model`). The limit used to be ignored.
+- A worker's appends read only the events it has not seen instead of the run's whole journal, so a step no longer gets much slower as a run grows.
 - `sinuelo version` reports the release version, or the module version Go built the binary from.
 
 ### Fixed

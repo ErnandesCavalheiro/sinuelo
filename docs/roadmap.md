@@ -41,17 +41,17 @@ The goal: **an agent moved to Sinuelo is not slower, and does not cost more in t
 
 ### Overhead budget and comparison
 
-Today's benchmark measures the runtime's throughput with 5-step runs. It does not say what an adopter gains or loses.
+**Status (2026-12-22): first measurement done** against a plain loop and LangGraph ([`comparison.md`](comparison.md)). Still open: DBOS and Temporal, `ttft`, and the CI check of the budget.
 
-- **Budget** (initial targets, to confirm with the first measurement):
+- **Budget** (measured on one 4-CPU machine):
 
-  | What | Target |
-  |---|---|
-  | Overhead per step at low load, p95 | ≤ 50 ms (5% of a 1 s model call) |
-  | Step 1000 against step 10 of the same run, p50 | ≤ 1.5× |
-  | Time to first token added over calling the provider directly, p95 | ≤ 100 ms |
-  | N parallel tool calls | the slowest call plus the overhead, not the sum |
-  | Input tokens billed at full price | no more than a direct loop with prompt caching |
+  | What | Target | Measured |
+  |---|---|---|
+  | Overhead per step at low load, p95 | ≤ 50 ms (5% of a 1 s model call) | met: 7 ms (HTTP tools), 18 ms (Python worker) |
+  | Step 1000 against step 10 of the same run, p50 | ≤ 1.5× | HTTP tools: met (nothing beyond what a direct loop slows down by). Python worker: **not met**, 6.4× |
+  | Time to first token added over calling the provider directly, p95 | ≤ 100 ms | **not met**: no streaming yet |
+  | N parallel tool calls | the slowest call plus the overhead, not the sum | met: 5 × 500 ms in 516 ms (HTTP), 538 ms (worker) |
+  | Input tokens billed at full price | no more than a direct loop with prompt caching | met in a simulation of the cache, not checked with a provider |
 
 - **New bench scenarios:** `long` (one run of 1000 steps, with small and with 4 KB outputs), `fanout` (a reply with 5 slow tool calls), `ttft` (once streaming exists).
 - **Comparison:** the same agent, fake model and fake tools on a plain loop calling the provider, LangGraph with its Postgres checkpointer, DBOS and Temporal. Same machine and Postgres; code in the repo so anyone can rerun it. Publish the cases Sinuelo loses too, and say which guarantees each setup gives.

@@ -17,6 +17,7 @@ export function RunPage({ id }: { id: string }) {
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [error, setError] = useState<string>();
   const [live, setLive] = useState(false);
+  const [writing, setWriting] = useState(""); // the reply as the model writes it
   const [tab, setTab] = useState<Tab>(() => (localStorage.getItem("sinuelo.runTab") as Tab) || "timeline");
   const [focus, setFocus] = useState<string>(); // a step key to show in the history
   const now = useTick(1000);
@@ -58,6 +59,7 @@ export function RunPage({ id }: { id: string }) {
           setLive(false);
           refresh();
         },
+        setWriting,
       );
     })();
     return () => {
@@ -112,6 +114,13 @@ export function RunPage({ id }: { id: string }) {
 
       <div className="stack">
         <Attention run={run} events={events} steps={steps} approvals={approvals} onDone={refresh} />
+
+        {writing && active && (
+          <div className="card writing" aria-label="Reply being written">
+            <div className="k">Writing…</div>
+            <div className="v">{writing}</div>
+          </div>
+        )}
 
         <div className="facts">
           <div>

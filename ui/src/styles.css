@@ -237,6 +237,9 @@ select.input { padding-right: 28px; }
 .io-strip > div { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; min-width: 0; box-shadow: var(--shadow); }
 .io-strip .k { font-size: 11.5px; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; margin-bottom: 2px; }
 .io-strip .v { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--ink); word-break: break-word; }
+.writing { padding: 10px 14px; }
+.writing .k { font-size: 11.5px; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; margin-bottom: 2px; }
+.writing .v { white-space: pre-wrap; word-break: break-word; max-height: 280px; overflow-y: auto; display: flex; flex-direction: column-reverse; }
 
 /* ---- "needs you" ---- */
 .attention {

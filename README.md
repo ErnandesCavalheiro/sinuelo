@@ -241,6 +241,8 @@ How tool failures are handled:
 - `NotProcessed` is always retried.
 - Any other exception is treated as an unknown outcome. It is retried only if `idempotent=True`; otherwise the step becomes `UNKNOWN` and the run is suspended until `sinuelo.runs.reconcile(...)`.
 
+**Parallel tool calls:** when a reply asks for several tools, they run at the same time, up to `max_parallel_tools` (default 10), and the model is called again once all have ended, with the results in the order it asked. Each call keeps its own retries, approval and `UNKNOWN` handling; none of them stops the others. Set `max_parallel_tools=1` (`maxParallelTools: 1`) if your tools depend on order, for example one that creates what the next one reads.
+
 **Endpoints for tools, approvals and reconciliation:**
 - `POST /v1/tasks/poll|{id}/heartbeat|{id}/complete|{id}/fail`: the tool-worker protocol. The poll declares `serves: {"<agent>": ["<tool>"]}`, because tasks are routed by agent and tool. With `max_tasks: N` (a worker's free slots) one poll returns up to N tasks as `{"tasks": [...]}`; each lease starts at once, so ask only for what can start now. Both SDKs do this.
 - `GET /v1/approvals` and `POST /v1/runs/{id}/approvals/{aid}`.

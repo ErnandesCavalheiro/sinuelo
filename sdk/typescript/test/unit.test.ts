@@ -186,6 +186,34 @@ describe("waiting for a run", () => {
     expect(seen.length).toBeLessThan(75);
   });
 
+  it("asks once when the server holds the request", async () => {
+    const { run } = await runEndingAfter(0);
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      asked.push(url);
+      await new Promise((r) => setTimeout(r, 12_000));
+      return new Response(JSON.stringify({ id: "r", status: "COMPLETED" }));
+    });
+    const res = run.wait();
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect((await res).status).toBe("COMPLETED");
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toContain("wait_seconds=20&until=end");
+  });
+
+  it("asks without holding after a held request drops, and fails if the server is gone", async () => {
+    const { run } = await runEndingAfter(0);
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      asked.push(url);
+      throw new TypeError("fetch failed");
+    });
+    const res = run.wait().catch((e) => e);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await res).toBeInstanceOf(ConnectionFailed);
+    expect(asked.map((u) => u.includes("wait_seconds"))).toEqual([true, false]);
+  });
+
   it("rejects when aborted instead of asking without pause", async () => {
     const { run, seen } = await runEndingAfter(60_000);
     const stop = new AbortController();

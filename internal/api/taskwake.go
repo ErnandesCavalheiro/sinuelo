@@ -50,8 +50,8 @@ func (w *taskWaiter) match(tenant uuid.UUID, at *store.AgentTool) bool {
 	return w.tenant == tenant && (at == nil || w.serves[*at])
 }
 
-func (t *taskWake) start(st *store.Store, warn func(string, ...any)) {
-	t.once.Do(func() { go t.loop(st, warn) })
+func (t *taskWake) start(st *store.Store, runs *runWake, warn func(string, ...any)) {
+	t.once.Do(func() { go t.loop(st, runs, warn) })
 }
 
 func (t *taskWake) register(tenant uuid.UUID, serves []store.AgentTool) *taskWaiter {
@@ -116,19 +116,21 @@ func (t *taskWake) fallback() time.Duration {
 	return 200 * time.Millisecond
 }
 
-// loop runs for the life of the process, reconnecting after errors.
-func (t *taskWake) loop(st *store.Store, warn func(string, ...any)) {
+// loop runs for the life of the process, reconnecting after errors. The same
+// connection hears about runs, for runs.
+func (t *taskWake) loop(st *store.Store, runs *runWake, warn func(string, ...any)) {
 	for {
-		if err := t.listenOnce(context.Background(), st); err != nil {
-			warn("task notifications lost; polling until reconnected", "err", err)
+		if err := t.listenOnce(context.Background(), st, runs); err != nil {
+			warn("notifications lost; polling until reconnected", "err", err)
 		}
 		t.listening.Store(false)
 		t.wakeAll() // waiters look again now rather than after a long fallback
+		runs.wakeAll()
 		time.Sleep(time.Second)
 	}
 }
 
-func (t *taskWake) listenOnce(ctx context.Context, st *store.Store) error {
+func (t *taskWake) listenOnce(ctx context.Context, st *store.Store, runs *runWake) error {
 	// A connection of its own, outside the pool: a pooled one held forever
 	// would make Pool.Close wait on shutdown, and would take a slot.
 	conn, err := pgx.ConnectConfig(ctx, st.Pool.Config().ConnConfig.Copy())
@@ -136,7 +138,7 @@ func (t *taskWake) listenOnce(ctx context.Context, st *store.Store) error {
 		return err
 	}
 	defer conn.Close(context.Background())
-	if _, err := conn.Exec(ctx, "LISTEN sinuelo_tasks_pending"); err != nil {
+	if _, err := conn.Exec(ctx, "LISTEN sinuelo_tasks_pending; LISTEN "+store.RunSettledChannel); err != nil {
 		return err
 	}
 	t.listening.Store(true)
@@ -144,6 +146,12 @@ func (t *taskWake) listenOnce(ctx context.Context, st *store.Store) error {
 		n, err := conn.WaitForNotification(ctx)
 		if err != nil {
 			return err
+		}
+		if n.Channel == store.RunSettledChannel {
+			if id, err := uuid.Parse(n.Payload); err == nil {
+				runs.wake(id)
+			}
+			continue
 		}
 		var notice taskNotice
 		if json.Unmarshal([]byte(n.Payload), &notice) != nil {

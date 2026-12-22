@@ -15,6 +15,9 @@ The runtime and each SDK are versioned and released separately; see [docs/releas
 - `sinuelo key create`, `key list` and `key revoke`, to manage a tenant's API keys.
 - `SINUELO_TOOL_ALLOWED_HOSTS`, the only hosts HTTP tools may call; `SINUELO_METRICS_TOKEN`, a Bearer token for `/metrics`.
 - Prompt caching of the conversation history on Anthropic models. Cached tokens are recorded, priced and shown in the metrics and on the run page.
+- Token streaming. `GET /v1/runs/{id}/events?deltas=true` also sends `step.delta` and `step.reset` frames with the reply as the model writes it; `reply_stream()` in the Python SDK and `replyStream()` in TypeScript iterate it. The run page shows it. The journal is unchanged. Upgrade the server and the workers to get it; older clients are not affected.
+- `chunk_delay_ms` in a `script:` reply, to imitate a model that writes slowly.
+- A `ttft` benchmark scenario: the time to first token Sinuelo adds over the model.
 - A `long` benchmark scenario: what a step costs early and late in a 1000-step run.
 - `max_parallel_tools` in an agent's configuration (`max_parallel_tools` in the Python SDK, `maxParallelTools` in TypeScript): how many tool calls of one reply run at once, 10 by default, 1 to run them in order.
 - `rate_limit_max_wait_seconds` in an agent's configuration (`rate_limit_max_wait_seconds` in Python, `rateLimitMaxWaitSeconds` in TypeScript): how long to wait for a rate limited or overloaded model provider.
@@ -33,6 +36,7 @@ The runtime and each SDK are versioned and released separately; see [docs/releas
 - **Breaking (upgrade):** the journal has a new event, `STEP_DISPATCHED`, that older servers and workers cannot read. Upgrade the server and all workers together.
 - A call that needs approval or becomes `UNKNOWN` no longer stops the other calls of the same reply. An approved call starts without waiting for the other decisions. A run waiting for several tool workers has reason `tools`.
 - **Behavior change:** a rate limited or overloaded model provider (429, 529) no longer fails the run after 5 attempts. It is retried for up to 1 hour, parked between attempts, within `max_duration`. Agents with an explicit `retry` behave as before.
+- Workers ask Anthropic and OpenAI for streamed responses, also when nobody follows the reply. A server with followers uses one more connection beyond `SINUELO_DB_MAX_CONNS`.
 - Tool workers are woken by Postgres `NOTIFY` when a task is ready instead of checking every 200 ms. A task retried after a backoff is picked up by polling, within 1 second. Adds migration 6, and one connection per API process beyond `SINUELO_DB_MAX_CONNS`.
 - OpenAI's `insufficient_quota` fails the run at once instead of being retried.
 - **Behavior change:** a worker takes up to 100 runs at a time by default instead of 10, so many runs on a slow model no longer queue. It can make as many model calls at once: set `SINUELO_WORKER_CONCURRENCY` to protect a rate limit or a small machine.

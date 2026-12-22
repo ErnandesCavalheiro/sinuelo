@@ -45,6 +45,8 @@ In another process:
 ```ts
 const run = await sinuelo.run(support, "Is customer 42 on the pro plan?", { idempotencyKey: "ticket-4821" });
 for await (const ev of run.stream()) console.log(ev.type); // live, from the journal
+// Or print the reply as the model writes it (`reset`: replace what you showed):
+// for await (const chunk of run.replyStream()) text = chunk.reset ? chunk.text : text + chunk.text;
 const result = await run.wait();
 console.log(result.status, result.text);
 ```
@@ -62,7 +64,7 @@ The API derives tenant identity from the Bearer API key on every request; the SD
 - Send `Idempotency-Key` when a request may be retried after a timeout. Within one tenant, repeating the key returns the original run, including when the retry uses a different body. Use a stable business operation key and do not reuse it for a distinct operation. Keys in different tenants are independent.
 - The response's `output` is arbitrary JSON controlled by the agent/model/tools. SDK `RunResult.output` is `unknown`; validate it against the consumer's own Zod schema (for example, `MyOutput.parse(result.output)`) before using it as trusted application data. `text` is only a convenience accessor for a string output or its `text`/`message` field.
 - A Node tool worker calls `POST /v1/tasks/poll` with `worker_id`, queues, and `serves: { "agent-name": ["tool-name"] }`. Routing is tenant-scoped and matches both agent and tool. Keep `max_tasks` at or below free execution slots because every returned task is leased immediately. Heartbeat with the task's `fencing_token`; complete or fail with that same token. A stale token is rejected. On a definite failure, report `permanent` or `not_processed`; an ambiguous failure may have caused side effects, so mark tools idempotent only when safe to retry, or reconcile the suspended step after checking the external system. Tool idempotency keys are stable across attempts; pass them to downstream systems.
-- Read live events with `GET /v1/runs/{id}/events` and `Accept: text/event-stream`. Every SSE event has `id` equal to its gapless per-run `sequence`; reconnect with `Last-Event-ID` set to the last completely processed sequence (the SDK `stream()` does this automatically). The stream ends once the terminal run has delivered all events. For history without a long-lived connection, use JSON mode with `?after=<sequence>`.
+- Read live events with `GET /v1/runs/{id}/events` and `Accept: text/event-stream`. Every SSE event has `id` equal to its gapless per-run `sequence`; reconnect with `Last-Event-ID` set to the last completely processed sequence (the SDK `stream()` does this automatically). The stream ends once the terminal run has delivered all events. For history without a long-lived connection, use JSON mode with `?after=<sequence>`. With `?deltas=true` the stream also carries `step.delta` and `step.reset` frames, which are not journal events and have no `id`; `replyStream()` handles them.
 
 ## Tools
 

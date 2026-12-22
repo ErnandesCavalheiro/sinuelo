@@ -23,7 +23,7 @@ In southern Brazil, a *sinuelo* is the tame animal that guides the herd. The log
 - Workers with leases, fencing tokens, heartbeats and crash recovery.
 - Real agents on Anthropic (official SDK) and OpenAI, with HTTP tools, retries with backoff, and idempotency keys.
 - Python and TypeScript SDKs whose tools run in your own processes.
-- Human approvals, reconciliation of steps whose outcome is unknown, resuming after a limit, and live event streaming (SSE).
+- Human approvals, reconciliation of steps whose outcome is unknown, resuming after a limit, and live event streaming (SSE), including the model's reply as it is written.
 - A chaos harness that kills real processes and verifies the guarantees (see below).
 - A CLI to operate runs, readable terminal output and `sinuelo doctor`.
 - Prometheus metrics and OpenTelemetry traces.
@@ -289,7 +289,7 @@ How tool failures are handled:
 - `GET /v1/approvals` and `POST /v1/runs/{id}/approvals/{aid}`.
 - `POST /v1/runs/{id}/steps/{key}/reconcile` and `POST /v1/runs/{id}/resume`.
 - `GET /v1/runs/{id}?wait_seconds=20` holds the request until the run ends, up to 30 seconds; with `until=reply`, also until the agent waits for a message.
-- `GET /v1/runs/{id}/events` with `Accept: text/event-stream`.
+- `GET /v1/runs/{id}/events` with `Accept: text/event-stream`. With `?deltas=true` it also sends the reply as it is written (below).
 
 **Conversations:** with `conversation=True` (`"conversation": true` in the configuration), one run is a whole conversation. After each reply the run is `WAITING` with reason `message`, holding no worker, for as long as it takes:
 
@@ -301,6 +301,16 @@ print(await run.reply())
 await run.end()                   # completes with the last reply
 ```
 
+**Streaming the reply:** `reply_stream()` yields the answer as the model writes it (`for await (const chunk of run.replyStream())` in TypeScript):
+
+```python
+text = ""
+async for chunk in run.reply_stream():
+    text = chunk.text if chunk.reset else text + chunk.text
+```
+
+At the end `text` is what `reply()` returns. A reset tells you to replace what you showed: a model call was retried or its worker died, the model started again after using a tool, or the connection dropped. Over HTTP, `?deltas=true` adds `step.delta` and `step.reset` frames to the event stream, without an `id`, and `&from=turn` starts at the latest message. The partial text is never saved: the journal keeps only the complete reply.
+
 Over HTTP: `POST /v1/runs/{id}/messages {"message": "..."}` (409 unless the agent is waiting for one) and `POST /v1/runs/{id}/end`. The journal records `AGENT_REPLIED`, `MESSAGE_RECEIVED` and `CONVERSATION_ENDED`; the model gets the whole conversation rebuilt from it.
 
 Runs can be created by `agent_name`. Registering an agent with the same configuration does not create a new version.
@@ -311,7 +321,7 @@ Complete examples are in [`examples/`](examples).
 
 [`sdk/typescript`](sdk/typescript) has the same API as the Python SDK:
 - tools whose input is a Zod schema: the schema the model sees comes from it, and invalid input goes back to the model without reaching your code;
-- `serve()`, `run()`, `wait()` and `stream()`;
+- `serve()`, `run()`, `wait()`, `stream()` and `replyStream()`;
 - approvals and reconciliation;
 - typed errors with hints, and the same terminal output.
 

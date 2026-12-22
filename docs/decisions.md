@@ -154,7 +154,7 @@ The spec's endpoints, plus these:
 - **Approval:** a tool with `requires_approval` produces `APPROVAL_REQUESTED` + `RUN_SUSPENDED approval_required` before it runs. The decision (`APPROVAL_DECIDED` + `RUN_RESUMED`) is a journal event, and the `approvals` table is a projection. A rejection becomes `STEP_FAILED approval_rejected`, and the model is told the reason.
 - **Reconciliation:** `completed` (with an output), `failed` or `retry` for `UNKNOWN` steps. The run resumes only when none are left.
 - **Resume** applies only to runs suspended by a limit or by worker errors, and accepts new limits (`RUN_LIMITS_UPDATED`).
-- **SSE:** internal 250 ms polling over the journal, `id` = sequence (resume with `Last-Event-ID`). The stream closes when the run ends.
+- **SSE:** internal 250 ms polling over the journal, `id` = sequence (resume with `Last-Event-ID`). The stream closes when the run ends. Reply text as it is written is extra: see [Token streaming](#token-streaming).
 - **Idempotent agent registration:** registering the same configuration as the latest version returns that version (200), so `serve()` can register on every deploy.
 - **`sleep` tool** (`executor: {"type":"sleep"}`, or `sleep_tool()` in the SDK): writes `STEP_COMPLETED` + `RUN_WAITING until` together. The run stays in the database with no lease, and the reaper wakes it up. The ceiling is 30 days. The SDK also gained `run_sync()` for scripts.
 
@@ -219,7 +219,7 @@ The spec's endpoints, plus these:
 - **Waiting is `RUN_WAITING` with reason `message` and no deadline,** like a tool wait: the reaper never wakes it, and `POST /messages` appends `MESSAGE_RECEIVED` + `RUN_RESUMED` in one transaction. A message is accepted only while the agent waits for one (409 otherwise), so a retried request can never duplicate a message, and the ordering of the conversation is the journal's.
 - **Each message records `AfterLLM`,** the number of model calls made when it arrived; the conversation is rebuilt from the journal by placing it after that call's reply. Replay is exact, and the projection needs no new columns: `output` holds the last reply (`AGENT_REPLIED`).
 - **`end`** completes after the current reply, or at once if the agent is waiting. Ending is an event, not a status, so an in-flight reply is never lost.
-- **Not yet:** token streaming (a reply arrives whole) and a cap on conversation length (limits still apply: `max_steps` counts every model call of the conversation).
+- **Not yet:** a cap on conversation length (limits still apply: `max_steps` counts every model call of the conversation).
 
 ## Claim order
 
@@ -293,7 +293,6 @@ Agent configurations come from API clients, while HTTP tools are called by the G
 ## Open questions (to decide during testing)
 
 - The default policy for an uncertain LLM call (repeat vs. suspend).
-- Whether to stream LLM tokens over SSE in the MVP.
 - Retention and compaction of `run_events`.
 
 ## Implementation notes (incremental append)
@@ -404,3 +403,40 @@ Both come from the [comparison](comparison.md) with LangGraph.
 - `wait()` and `reply()` of the SDKs hold for 20 s at a time. A server that does not know `wait_seconds` answers at once, and they go back to checking from 50 ms up to the poll interval. If a held request drops, they ask once without holding, which fails if the server is gone.
 - The Python client holds 50 at most, half of the connections httpx opens, so waiting never blocks other calls.
 - A server that shuts down answers the held requests first.
+## Token streaming
+
+A client sees a reply as the model writes it. The journal does not change: it keeps the complete reply, once, and replay and recovery read only that. Deltas may be lost at any point.
+
+**Path: Postgres `NOTIFY`, not a direct worker → server stream.** Workers need no address of a server, several servers work without finding each other, and there is no new protocol or credential. The costs are a payload limit of 8000 bytes and load on Postgres for every listened reply.
+
+- **Only watched runs are published.** A server with a subscriber announces the run on `sinuelo_watch`, again every 2 s; a worker forgets it 6 s after the last one. With nobody listening there is no notification.
+- **Batches.** One goroutine per worker sends what all its calls have gathered, in one statement, at most every 40 ms. The first delta after a quiet spell goes at once. A notification carries at most 1200 bytes of text, which stays under 8000 when escaped.
+- **The provider is always streamed from** by the worker, listening or not: someone may subscribe halfway through a reply. The worker builds the same response as before from the stream, and a stream that does not end with the provider's final event is an error.
+
+**Never wrong text.** An attempt at a model call is identified by the sequence of its `STEP_STARTED`, and each delta says at which byte its text starts.
+
+- The server forwards a delta only after it has delivered that `STEP_STARTED`, and drops it once the journal shows that the attempt ended. A worker that lost its lease can go on publishing: it changes nothing.
+- A gap (a lost or late notification, or a subscriber that joined late) makes the server ask the worker to send the reply again from the start.
+- `step.reset` is derived from journal events (retry, requeue, recovery, a run parked after a worker error, failure, cancellation), so it does not depend on a worker that may be dead.
+
+**The frames are opt-in: `?deltas=true`.** Frames `step.delta` (`step_key`, `text`, and `first` when the text replaces what came before) and `step.reset` (`step_key`) have no `id`, so `Last-Event-ID` still means a journal sequence. Sending them to every client would break those that read each frame as a journal event, such as `stream()` of the published TypeScript SDK 0.1.0 and `sinuelo logs`. `?from=turn` starts at the latest message of a conversation. The response header `Sinuelo-Deltas: true` tells an SDK that the server streams.
+
+**In the SDKs**, `reply_stream()` / `replyStream()` yields chunks with `text` and `reset`. A reset means "throw away what you showed", and applying every chunk ends with exactly what `reply()` returns, because the persisted reply has the last word. With a server that does not stream, the reply arrives as one chunk.
+
+**Measured** (2026-12-22, Linux, 4 CPUs, Postgres 16, one worker, a stub of Anthropic's streaming API):
+
+- Time to first token added over the model, p95, 200 runs, 7 rounds (`bench -scenarios ttft`): 9 to 14 ms one run at a time; 83 to 108 ms with 20 at once; 122 to 168 ms with 50 at once. From the model writing its first token to the client having it: 41 ms at most at p95. The rest is the time before the model is called (create, claim, journal), which streaming does not change.
+- 50 runs at once, each reply 200 deltas 10 ms apart, medians of 3 rounds, CPU seconds:
+
+  | | Server | Worker | Postgres backends | Notifications |
+  |---|---|---|---|---|
+  | Before this change | 0.18 | 0.20 | 0.22 | 0 |
+  | Nobody listening | 0.18 | 0.85 | 0.23 | 0 |
+  | Every run listened to | 0.47 | 0.85 | 0.38 | about 2,460 |
+
+  Reading a stream costs the worker about 65 µs of CPU per delta, listener or not. Listening adds about 25 notifications a second per run.
+
+Not measured: a real provider, a remote Postgres, or many listeners on one run. Every server receives the deltas of every watched run, also those followed on another server.
+
+`NOTIFY` also takes a lock at commit that all notifying transactions share. At the rates above it did not show; with thousands of listened replies at once, a direct stream would be the thing to reconsider.
+

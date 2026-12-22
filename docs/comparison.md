@@ -259,7 +259,7 @@ Read with these notes:
 The times above do not buy the same things.
 
 - **Sinuelo** does, on top of persisting the run: an HTTP API with tenants and keys; a queue with leases, fencing tokens and heartbeats, so another worker takes over a dead one's run without being asked; retries of model and tool calls; a record that a call's outcome is unknown, with a person to reconcile it, instead of repeating a non-idempotent call; approvals; tools in other processes and languages; Prometheus metrics, traces and a web UI. That is also why a run costs two more processes and an HTTP hop to start.
-- **LangGraph** runs inside the application, with no server to operate. It keeps a checkpoint per superstep, which allows resuming from, inspecting or forking an earlier point of a thread, and it has graphs, interrupts and token streaming, which this comparison does not exercise. Sinuelo has no token streaming.
+- **LangGraph** runs inside the application, with no server to operate. It keeps a checkpoint per superstep, which allows resuming from, inspecting or forking an earlier point of a thread, and it has graphs, interrupts and token streaming, which this comparison does not exercise. Sinuelo had no token streaming when this was measured.
 - **The plain loop** does none of this and is the fastest.
 
 ## Against the roadmap's budget
@@ -268,7 +268,7 @@ The times above do not buy the same things.
 |---|---|---|
 | Overhead per step at low load, p95 ≤ 50 ms | 7.2 ms (HTTP tools), 17.7 ms (Python worker) over the plain loop | **met** |
 | Step 1000 against step 10, p50 ≤ 1.5× | HTTP tools: 8.4 → 25 ms (3×). These times include building and sending a request that grows with the run, which takes the plain loop from 2 to 43 ms. The runtime alone met the target at the median in [`benchmark.md`](benchmark.md#long-runs). Python worker: 20 → 127 ms (6.4×) | **not met for worker tools; not settled here for HTTP tools** (one run) |
-| Time to first token added, p95 ≤ 100 ms | there is no token streaming: the caller gets nothing until the run or the reply ends | **not met** |
+| Time to first token added, p95 ≤ 100 ms | no token streaming when this was measured. Added since; not compared here (see [`decisions.md`](decisions.md#token-streaming)) | **not measured here** |
 | N parallel tool calls: the slowest plus the overhead | 5 × 500 ms take 516 ms (HTTP), 538 ms (worker) | **met** up to `max_parallel_tools` (10) |
 | Input tokens at full price no more than a direct loop with caching | none outside a cache breakpoint; cache writes within 1% of the plain loop in the simulation | **met in simulation**; not checked with a provider, and string results cost a little more (above) |
 

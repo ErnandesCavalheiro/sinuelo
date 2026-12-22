@@ -41,7 +41,7 @@ The goal: **an agent moved to Sinuelo is not slower, and does not cost more in t
 
 ### Overhead budget and comparison
 
-**Status (2026-12-22): first measurement done** against a plain loop and LangGraph ([`comparison.md`](comparison.md)). Still open: DBOS and Temporal, `ttft`, and the CI check of the budget.
+**Status (2026-12-22): first measurement done** against a plain loop and LangGraph ([`comparison.md`](comparison.md)). Still open: DBOS and Temporal, and the CI check of the budget.
 
 - **Budget** (measured on one 4-CPU machine):
 
@@ -49,11 +49,11 @@ The goal: **an agent moved to Sinuelo is not slower, and does not cost more in t
   |---|---|---|
   | Overhead per step at low load, p95 | ≤ 50 ms (5% of a 1 s model call) | met: 7 ms (HTTP tools), 18 ms (Python worker) |
   | Step 1000 against step 10 of the same run, p50 | ≤ 1.5× | Runtime alone: met at the median ([`benchmark.md`](benchmark.md#long-runs)). Seen from the model, one run: 3× with HTTP tools, most of it the growing request; **not met** with a Python worker, 6.4× |
-  | Time to first token added over calling the provider directly, p95 | ≤ 100 ms | **not met**: no streaming yet |
+  | Time to first token added over calling the provider directly, p95 | ≤ 100 ms | met at low load: 9 to 14 ms. **Not met** with 20 or 50 runs started at once: 83 to 168 ms, against a stub ([`decisions.md`](decisions.md#token-streaming)) |
   | N parallel tool calls | the slowest call plus the overhead, not the sum | met: 5 × 500 ms in 516 ms (HTTP), 538 ms (worker) |
   | Input tokens billed at full price | no more than a direct loop with prompt caching | met in a simulation of the cache, not checked with a provider |
 
-- **New bench scenarios:** `long` (one run of 1000 steps, with small and with 4 KB outputs), `fanout` (a reply with 5 slow tool calls), `ttft` (once streaming exists).
+- **New bench scenarios:** `long` (one run of 1000 steps, with small and with 4 KB outputs), `fanout` (a reply with 5 slow tool calls), `ttft` (time to first token).
 - **Comparison:** the same agent, fake model and fake tools on a plain loop calling the provider, LangGraph with its Postgres checkpointer, DBOS and Temporal. Same machine and Postgres; code in the repo so anyone can rerun it. Publish the cases Sinuelo loses too, and say which guarantees each setup gives.
 - **CI:** compare each PR with its base on the same runner, interleaved. The `steps` case varies ≈20% between rounds, so the threshold must sit above the measured noise.
 
@@ -123,6 +123,8 @@ The problem: tool calls in one model reply ran one after the other: five 2 s cal
 **Status (2026-12-22): done**, tested against a stub of the API only. A rate limited or overloaded provider is waited for up to 1 hour by default, instead of failing the run after 5 attempts (see [`decisions.md`](decisions.md#waiting-out-the-provider)). Not done: nothing coordinates runs that wait for the same provider; each backs off on its own.
 
 ### Token streaming
+
+**Status (2026-12-22): done**, checked against stubs of both providers' streaming APIs only. A client sees the reply as it is written, over `?deltas=true` and `reply_stream()` ([`decisions.md`](decisions.md#token-streaming)). The time to first token is within the budget one run at a time (p95 9 to 14 ms added), and not always with 20 or 50 runs started at once on 4 CPUs (83 to 168 ms), where the wait is mostly before the model is called.
 
 Closes the open question in `decisions.md` and the "Not yet" in Conversations.
 

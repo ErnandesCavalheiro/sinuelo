@@ -14,6 +14,8 @@ A worker writes `STEP_STARTED` **before** it calls anything outside, and the res
 
 Your code is never replayed. A finished step is read from the journal, so tools and prompts do not have to be deterministic.
 
+A reply being written is the one thing outside the journal. The worker passes its text to the server through Postgres notifications, and the server sends it to whoever follows the run. It is a preview: if the worker dies, the client is told to discard it, and the journal gets only the complete reply, once.
+
 ## Leases
 
 A run belongs to one worker at a time. The worker holds a 30-second lease and renews it every 10. Each claim raises the run's **fencing token**, and every write carries it. A worker that froze, lost its lease and woke up again finds that its token is old, and its write is refused.

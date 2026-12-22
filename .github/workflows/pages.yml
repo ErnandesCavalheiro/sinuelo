@@ -1,12 +1,13 @@
 name: Publish site
 
-# Publishes site/ to GitHub Pages. It needs one manual setting: Settings >
+# Builds site/ and publishes it to GitHub Pages. It needs one manual setting: Settings >
 # Pages > Build and deployment > Source: "GitHub Actions". Until then the
 # workflow only prints a notice.
 on:
   push:
     branches: [main]
-    paths: [site/**, .github/workflows/pages.yml]
+    # The site is also built from the files after site/**.
+    paths: [site/**, docs/**, examples/README.md, CHANGELOG.md, CONTRIBUTING.md, .github/workflows/pages.yml]
   workflow_dispatch:
 
 permissions: {}
@@ -59,8 +60,16 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: site/.nvmrc
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      # To use a domain of your own, set SITE_URL on the build step.
+      - run: npm ci && npm run build && npm run check
+        working-directory: site
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: site
+          path: site/dist
       - id: deploy
         uses: actions/deploy-pages@v5

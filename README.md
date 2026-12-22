@@ -372,7 +372,7 @@ Report from the last run: [`docs/chaos-report.md`](docs/chaos-report.md). The sa
 | `ui`, `internal/ui` | web UI (React + Vite) and the handler that serves the embedded build |
 | `sdk/python`, `sdk/typescript` | the SDKs: `Agent`, tools, async client and tool worker |
 | `examples` | runnable examples, most without a model key |
-| `site` | static landing page |
+| `site` | public website (React, prerendered); it reads `docs/`, `CHANGELOG.md` and `examples/README.md` |
 | `migrations` | SQL embedded in the binary |
 
 ## Contributing

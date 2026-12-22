@@ -46,10 +46,12 @@ pr() {
 }
 add() { mkdir -p "$(dirname "$1")" && echo x >>"$1"; }
 
-everything="go python typescript ui e2e chaos"
+everything="site go python typescript ui e2e chaos"
 
-pr "docs only" "" "add docs/b.md; add README.md; add CONTRIBUTING.md"
-pr "site only" "" "add site/index.html"
+pr "docs only" "site" "add docs/b.md; add README.md; add CONTRIBUTING.md"
+pr "site only" "site" "add site/src/client.tsx"
+pr "changelog" "site" "add CHANGELOG.md"
+pr "readme only" "" "add README.md"
 pr "issue templates only" "" "add .github/ISSUE_TEMPLATE/bug.yml"
 pr "ui only" "go ui" "add ui/src/App.tsx; add internal/ui/dist/assets/index-1.js"
 pr "ui source without dist" "ui" "add ui/src/App.tsx"
@@ -68,9 +70,9 @@ pr "unknown among docs" "$everything" "add docs/b.md; add Dockerfile"
 pr "nested markdown" "$everything" "add internal/x/testdata/a.md"
 pr "path with a space and newline" "$everything" "add \$'odd dir\\nx/a b'"
 pr "deleted Go file" "go e2e chaos" "git rm -q internal/engine/engine.go"
-pr "deleted doc" "" "git rm -q docs/a.md"
-pr "rename from SDK to docs" "python e2e" "git mv sdk/python/client.py docs/client.py"
-pr "rename from docs to SDK" "python e2e" "git mv docs/a.md sdk/python/a.md"
+pr "deleted doc" "site" "git rm -q docs/a.md"
+pr "rename from SDK to docs" "site python e2e" "git mv sdk/python/client.py docs/client.py"
+pr "rename from docs to SDK" "site python e2e" "git mv docs/a.md sdk/python/a.md"
 pr "empty diff" "$everything" ":"
 
 expect "push runs everything" "$everything" "$("$scripts/ci-changes.sh" push)"
@@ -84,10 +86,10 @@ fi
 # ci-ok.sh
 needs() { # changes result, go flag, go result, chaos flag, chaos result
   jq -n --arg c "$1" --arg gf "$2" --arg g "$3" --arg cf "$4" --arg ch "$5" '
-    {changes: {result: $c, outputs: {go: $gf, chaos: $cf, python: "false", typescript: "false", ui: "false", e2e: "false"}},
+    {changes: {result: $c, outputs: {go: $gf, chaos: $cf, python: "false", typescript: "false", ui: "false", e2e: "false", site: "false"}},
      go: {result: $g}, lint: {result: $g}, chaos: {result: $ch},
      "python-sdk": {result: "skipped"}, "typescript-sdk": {result: "skipped"},
-     "sdk-e2e": {result: "skipped"}, ui: {result: "skipped"}}'
+     "sdk-e2e": {result: "skipped"}, ui: {result: "skipped"}, site: {result: "skipped"}}'
 }
 verdict() { # name, pass|fail, needs JSON
   local got=pass

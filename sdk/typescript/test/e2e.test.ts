@@ -14,7 +14,7 @@ import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 
-import { Agent, PermanentToolError, Sinuelo, ToolWorker, tool, type Logger, type Tool } from "../src/index.js";
+import { Agent, PermanentToolError, Sinuelo, ToolWorker, mcpTools, tool, type Logger, type Tool } from "../src/index.js";
 
 const ROOT = resolve(import.meta.dirname, "../../..");
 const PORT = 8098;
@@ -170,6 +170,35 @@ describe.skipIf(!e2e)("e2e", () => {
       expect(r2.status).toBe("COMPLETED");
       expect(r2.text).toMatch(/error=true.*invalid input for wrong_args/);
     });
+  });
+
+  it("runs a tool of an MCP server, with no tool worker", async () => {
+    // A server without the handshake, with one tool.
+    const mcp = createServer((req, res) => {
+      let raw = "";
+      req.on("data", (c) => (raw += c));
+      req.on("end", () => {
+        const body = JSON.parse(raw);
+        if (body.method === "initialize") return res.writeHead(400).end();
+        const result =
+          body.method === "tools/list"
+            ? { tools: [{ name: "crm.get", inputSchema: { type: "object" } }] }
+            : { content: [{ type: "text", text: `${req.headers.authorization} ${body.params.arguments.customerId} ${body.params._meta["sinuelo/idempotencyKey"]}` }] };
+        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: body.id, result }));
+      });
+    });
+    await new Promise<void>((ok) => mcp.listen(0, "127.0.0.1", ok));
+    try {
+      const tools = await mcpTools(`http://127.0.0.1:${(mcp.address() as AddressInfo).port}/mcp`, { publicHeaders: { Authorization: "public" } });
+      const s = new Sinuelo({ apiKey: key, url: `http://127.0.0.1:${PORT}` });
+      const run = await s.run(agent("mcp", tools[0]!), "who is customer 42?");
+      const res = await run.wait({ pollMs: 200, timeoutMs: 30_000 });
+      expect(res.status, JSON.stringify(res.data)).toBe("COMPLETED");
+      const step = (await run.steps()).find((st) => st.type === "TOOL_CALL")!;
+      expect(res.text).toContain(`public 42 ${run.id}:${step.step_key}`);
+    } finally {
+      mcp.close();
+    }
   });
 
   for (const approve of [true, false]) {

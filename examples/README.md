@@ -19,6 +19,7 @@ Most examples need no model key: their agents use `model="script:..."`, a script
 | [refund](refund/refund.py) | nothing | a tool that needs a person's OK; approve or reject in the UI or CLI |
 | [payments](payments/payments.py) | nothing | crashes mid-payment: an idempotent charge is retried without charging twice; a wire with no idempotency key waits for a person to say what happened |
 | [pipeline](pipeline/pipeline.py) | nothing | a run that sleeps; stop everything during the sleep and it still wakes on time |
+| [mcp-tools](mcp-tools/agent.py) | nothing | tools from an MCP server, called by the runtime; the refund waits for your OK |
 | [chat](chat/chat.py) | nothing | a conversation that waits between messages; the person approves the refund inside the chat |
 | [chat-web](chat-web/server.py) | `pip install fastapi uvicorn` | the same chat on a web page: the POST returns 202, the reply arrives over SSE, the approval is a button; reload the page or restart the server mid-conversation |
 | [polyglot](polyglot/onboarding.py) | Node 20+ | one agent with Python and TypeScript tools, each served by its own process |

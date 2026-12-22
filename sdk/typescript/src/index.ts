@@ -16,6 +16,7 @@ export {
   type Approval,
   type ErrorInfo,
 } from "./client.js";
+export { mcpTools, type McpOptions } from "./mcp.js";
 export { ToolWorker, type WorkerOptions } from "./worker.js";
 export { ConsoleLogger, type Logger, type Level } from "./console.js";
 export { tool, httpTool, sleepTool, Tool, InvalidToolInput, type ToolContext, type ToolOptions, type RetryPolicy } from "./tools.js";
@@ -23,6 +24,7 @@ export {
   SinueloError,
   ConfigError,
   ConnectionFailed,
+  McpError,
   ApiError,
   Unauthorized,
   NotFound,

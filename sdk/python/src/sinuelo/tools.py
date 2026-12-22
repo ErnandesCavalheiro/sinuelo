@@ -29,7 +29,7 @@ class Tool:
     requires_approval: bool = False
     retry: dict[str, Any] | None = None
     queue: str = "default"
-    executor: dict[str, Any] | None = None  # http tools: run by the Go worker
+    executor: dict[str, Any] | None = None  # http and mcp tools: run by the Go worker
     _ctx_param: str | None = None
     _args_model: Any = field(default=None, repr=False)
 

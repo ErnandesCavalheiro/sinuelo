@@ -18,6 +18,8 @@ Ordered by dependency: each phase uses what the previous one delivered. Every it
 
 A `cmd/bench` (and `make bench`) that drives the real runtime with `fake:echo` and fake tools, so neither model nor tool latency is measured.
 
+**Status: published in [`benchmark.md`](benchmark.md), and the problems it found first are fixed.** Still open: the 100 and 10k-run cases, Postgres CPU, and the check in CI.
+
 - **Scenarios:**
   - `steps`: N runs of K model steps, no tools: the runtime's own overhead per step.
   - `tools`: runs calling SDK tools through `/v1/tasks/poll`: the tool-worker round trip.

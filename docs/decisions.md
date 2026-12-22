@@ -62,11 +62,11 @@ Transitions are validated in Go and by `CHECK` constraints.
 - Exponential backoff with jitter: at most 5 attempts, 1s initial, 30s maximum, multiplier 2, jitter 0.2. The policy is configurable per tool and per agent.
 - Error classification follows the table in section 9 of the spec. `429` honors `Retry-After`.
 - A rate limited or overloaded model provider is waited for by time instead of attempts: see "Waiting out the provider".
-- Timeouts have a default per step (LLM 120s, tool 60s) and per run (`max_duration`, default 24h).
+- Timeouts have a default per step (LLM 120s, tool 60s) and, when set, per run (`max_duration`; the planned 24h default is not implemented).
 
 ## D7. Limits
 
-`max_steps` (default 25), `max_cost` (USD, computed from a per-model price table in the config) and `max_duration`.
+`max_steps` (the planned default of 25 is not implemented: unset means no limit), `max_cost` (USD, computed from a per-model price table in the config) and `max_duration`.
 When a limit is exceeded, the run becomes `SUSPENDED` with the reason `limit_exceeded`. The user can raise the limit and resume, or cancel.
 
 ## D8. Human-in-the-loop and timers

@@ -21,11 +21,45 @@ A durable runtime for AI agents: persistent, recoverable and observable runs, wi
 - A web UI.
 - Examples that run without a model key.
 
-## Running locally
+## Quickstart
 
-Requires Go 1.27.4+ and Docker.
+Both paths end with the same server on **http://localhost:8090** (API and web UI), running the `hello` example. It uses a built-in fake model, so no model key is needed.
+
+### With Docker (no Go, no clone)
+
+Needs Docker with Compose, Python 3.11+ and `curl`.
+
+> **Available from the first release.** No runtime release or PyPI package is published yet, so until then use [From source](#from-source).
 
 ```sh
+mkdir sinuelo-quickstart && cd sinuelo-quickstart
+raw=https://raw.githubusercontent.com/ErnandesCavalheiro/sinuelo/main
+curl -fsSLO $raw/docker-compose.quickstart.yml
+curl -fsSLO $raw/examples/hello/hello.py
+
+docker compose -f docker-compose.quickstart.yml up -d --wait            # Postgres + Sinuelo
+docker compose -f docker-compose.quickstart.yml cp sinuelo:/data/.sinuelo .   # the API key, for the SDK
+
+python3 -m venv .venv && .venv/bin/pip install sinuelo                  # Windows: .venv\Scripts\pip
+.venv/bin/python hello.py
+```
+
+The copy creates `.sinuelo/dev.json` in this folder, where the SDKs look for it. The web UI asks for a key, because requests reach the container from Docker's network and not from its loopback: paste the `api_key` from that file. The `sinuelo` CLI is inside the container:
+
+```sh
+docker compose -f docker-compose.quickstart.yml exec sinuelo sinuelo runs list
+```
+
+The run lives in Postgres, not in a process. Start `hello.py` again and, while it runs, `kill sinuelo` then `up -d --wait` with the same compose file: the script loses its connection, but `runs list` shows the run finishing where it left off.
+
+This setup is for trying Sinuelo on your machine: it listens on localhost only and uses a default database password. Set `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in your shell before `up` to run real models. `down` stops it; `down -v` also deletes the data. If you run Docker with `sudo`, the copied key belongs to root: `sudo chown -R "$USER" .sinuelo`.
+
+### From source
+
+Needs Go 1.27.4+, Docker and Python 3.11+.
+
+```sh
+git clone https://github.com/ErnandesCavalheiro/sinuelo && cd sinuelo
 go install ./cmd/sinuelo           # puts `sinuelo` in $(go env GOPATH)/bin
 docker compose up -d --wait        # Postgres 17 on localhost:55432
 sinuelo dev                        # API on :8090 + a worker in the same process
@@ -33,18 +67,25 @@ sinuelo dev                        # API on :8090 + a worker in the same process
 
 `go install` puts the binary in `$(go env GOPATH)/bin` (`~/go/bin` by default); that folder must be on your `PATH` for the `sinuelo` commands below to work. Without installing, use `go run ./cmd/sinuelo <command>` from the repo root instead.
 
-Open **http://localhost:8090** for the web UI. It shows live runs, a timeline of every step, and one-click approvals and reconciliation.
-
-`sinuelo dev` applies the migrations, creates a local tenant and saves its API key to `.sinuelo/dev.json`. The CLI and the SDKs find that file on their own, so nothing needs configuring. Then, in another terminal:
+In another terminal, from the repo root:
 
 ```sh
-python examples/hello/hello.py     # a run that survives the server being killed
-sinuelo runs list                  # what is happening
-sinuelo runs tail <id>             # follow a run live
-sinuelo doctor                     # when something looks wrong
+python3 -m venv .venv && .venv/bin/pip install ./sdk/python   # Windows: .venv\Scripts\pip
+.venv/bin/python examples/hello/hello.py                      # a run that survives the server being killed
+sinuelo runs list                                             # what is happening
+sinuelo runs tail <id>                                        # follow a run live
+sinuelo doctor                                                # when something looks wrong
 ```
 
+Open **http://localhost:8090** for the web UI. It shows live runs, a timeline of every step, and one-click approvals and reconciliation.
+
+`sinuelo dev` applies the migrations, creates a local tenant and saves its API key to `.sinuelo/dev.json`. The CLI and the SDKs find that file on their own, so nothing needs configuring.
+
 In production, split the roles: run `sinuelo server` for the API and as many `sinuelo worker` processes as you need. Create tenants with `sinuelo tenant create --name <name>`. `sinuelo help` lists every command; `sinuelo help env` lists the environment variables.
+
+### Releases
+
+From the first release, binaries for Linux, macOS and Windows (amd64 and arm64) with checksums are attached to the [GitHub releases](https://github.com/ErnandesCavalheiro/sinuelo/releases), the image is at `ghcr.io/ernandescavalheiro/sinuelo`, and `go install github.com/ErnandesCavalheiro/sinuelo/cmd/sinuelo@vX.Y.Z` installs that version. Changes are listed in [CHANGELOG.md](CHANGELOG.md). To run the image before then, build it in a checkout and point the compose file at it: `docker build -t sinuelo:local .`, then `SINUELO_IMAGE=sinuelo:local docker compose -f docker-compose.quickstart.yml up -d --wait`.
 
 ### What the terminal shows
 
@@ -128,7 +169,7 @@ The worker reads `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`, and optionally `*_BASE_
 
 ## Python SDK
 
-The SDK lives in [`sdk/python`](sdk/python). Python tools run in your process. The worker only makes outgoing HTTP calls (long-poll) and opens no port.
+The SDK lives in [`sdk/python`](sdk/python); `pip install sinuelo` from its first PyPI release, `pip install ./sdk/python` from a checkout until then. Python tools run in your process. The worker only makes outgoing HTTP calls (long-poll) and opens no port.
 
 ```python
 from sinuelo import Sinuelo, Agent, tool, ToolContext, PermanentToolError
@@ -200,9 +241,9 @@ Complete examples are in [`examples/`](examples).
 
 It needs Node 20+ and has one dependency (Zod).
 
-The TypeScript package is prepared for versioned npm distribution as `sinuelo`. The package name is not yet published; no version or tag is available until the first reviewed release. Once released, install a pinned version with `npm install sinuelo@<version> zod`. In the meantime, build a local installable tarball with `cd sdk/typescript && npm ci && npm pack`; the CI workflow also installs this tarball in a clean Node consumer. It runs on Node.js services and workers, not Cloudflare Workers. Run output is arbitrary JSON; validate it in the consuming application before relying on its shape.
+It is published on npm as [`sinuelo`](https://www.npmjs.com/package/sinuelo): `npm install sinuelo zod`. It runs on Node.js services and workers, not Cloudflare Workers. Run output is arbitrary JSON; validate it in the consuming application before relying on its shape.
 
-The API contract for tenant credentials, idempotent run creation, the outbound Node tool worker protocol, and resumable SSE is documented in [`sdk/typescript/README.md`](sdk/typescript/README.md#saas-run-and-worker-contract). The release procedure and its npm trusted-publishing prerequisite are documented there too.
+The API contract for tenant credentials, idempotent run creation, the outbound Node tool worker protocol, and resumable SSE is documented in [`sdk/typescript/README.md`](sdk/typescript/README.md#saas-run-and-worker-contract). Releases are described in [docs/releasing.md](docs/releasing.md).
 
 ```ts
 const getCustomer = tool({
@@ -271,6 +312,8 @@ make chaos            # 3 min, 150 runs; exits with 1 on any violation
 make chaos-demo       # 30 s, to show it live
 make chaos-sabotage   # declares non-idempotent tools as idempotent: the harness MUST catch it
 ```
+
+CI runs a 60-second session on every pull request and a 10-minute one, with Postgres restarts, every night.
 
 Report from the last run: [`docs/chaos-report.md`](docs/chaos-report.md). The same checker (`internal/chaos`) runs at the end of every integration test.
 

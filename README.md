@@ -241,6 +241,10 @@ How tool failures are handled:
 - `NotProcessed` is always retried.
 - Any other exception is treated as an unknown outcome. It is retried only if `idempotent=True`; otherwise the step becomes `UNKNOWN` and the run is suspended until `sinuelo.runs.reconcile(...)`.
 
+**Parallel tool calls:** when a reply asks for several tools, they run at the same time, up to `max_parallel_tools` (default 10), and the model is called again once all have ended, with the results in the order it asked. Each call keeps its own retries, approval and `UNKNOWN` handling; none of them stops the others. Set `max_parallel_tools=1` (`maxParallelTools: 1`) if your tools depend on order, for example one that creates what the next one reads.
+
+**Rate limits:** when the model provider is rate limited or overloaded (429, 529), the run waits and tries again for up to an hour, holding no worker between attempts, instead of failing after a few. Change it with `rate_limit_max_wait_seconds`; with an explicit `retry` policy and no wait set, the policy's attempts apply.
+
 **Endpoints for tools, approvals and reconciliation:**
 - `POST /v1/tasks/poll|{id}/heartbeat|{id}/complete|{id}/fail`: the tool-worker protocol. The poll declares `serves: {"<agent>": ["<tool>"]}`, because tasks are routed by agent and tool. With `max_tasks: N` (a worker's free slots) one poll returns up to N tasks as `{"tasks": [...]}`; each lease starts at once, so ask only for what can start now. Both SDKs do this.
 - `GET /v1/approvals` and `POST /v1/runs/{id}/approvals/{aid}`.
@@ -372,7 +376,7 @@ Report from the last run: [`docs/chaos-report.md`](docs/chaos-report.md). The sa
 | `ui`, `internal/ui` | web UI (React + Vite) and the handler that serves the embedded build |
 | `sdk/python`, `sdk/typescript` | the SDKs: `Agent`, tools, async client and tool worker |
 | `examples` | runnable examples, most without a model key |
-| `site` | static landing page |
+| `site` | public website (React, prerendered); it reads `docs/`, `CHANGELOG.md` and `examples/README.md` |
 | `migrations` | SQL embedded in the binary |
 
 ## Contributing

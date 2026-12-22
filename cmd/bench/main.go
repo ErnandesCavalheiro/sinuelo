@@ -14,7 +14,12 @@
 //	idle      one 1-step run every -idle-gap with one worker: latency at low load
 //	long      one run of -long-steps steps on one worker: does a step get slower as
 //	          the run grows? Not in the default list because it takes minutes.
+//	fanout    model → one reply with -fanout-calls tool calls that take -tool-delay each →
+//	          model. A run that runs them together takes about one delay, one that runs
+//	          them in turn takes the sum. Variants: fanout-http and fanout-worker.
+//	          Not in the default list: the time is mostly the tools' own.
 //
+//	go run ./cmd/bench -scenarios fanout -fanout-runs 5      # both variants
 //	go run ./cmd/bench -scenarios long                       # all variants
 //	go run ./cmd/bench -scenarios long -long-variants tiny   # one of them
 //
@@ -72,12 +77,17 @@ type options struct {
 	timeout            time.Duration
 	poolMax            int
 	batch              bool
+	logLevel           string
+	fanoutCalls        int
+	fanoutRuns         int
+	fanoutParallel     int
+	toolDelay          time.Duration
 }
 
 func main() {
 	var (
 		o         options
-		scenarios = flag.String("scenarios", "steps,tools,approval,idle", "comma-separated: steps, tools, approval, idle, long")
+		scenarios = flag.String("scenarios", "steps,tools,approval,idle", "comma-separated: steps, tools, approval, idle, long, fanout")
 		workers   = flag.String("workers", "1,4,16", "comma-separated worker process counts")
 		runs      = flag.String("runs", "200,1000", "comma-separated run counts per case")
 		jsonOut   = flag.String("json", "", "write the results as JSON to this file")
@@ -90,12 +100,17 @@ func main() {
 	flag.StringVar(&o.logDir, "logs", filepath.Join("bin", "bench-logs"), "process logs")
 	flag.IntVar(&o.steps, "steps", 5, "model steps per run in the steps scenario")
 	flag.IntVar(&o.longSteps, "long-steps", 1000, "steps of the run in the long scenario")
+	flag.IntVar(&o.fanoutCalls, "fanout-calls", 5, "tool calls in the reply of the fanout scenario")
+	flag.IntVar(&o.fanoutRuns, "fanout-runs", 5, "runs in the fanout scenario")
+	flag.IntVar(&o.fanoutParallel, "fanout-max-parallel", 0, "max_parallel_tools of the fanout agent; 0 = the runtime's default, 1 = one at a time")
+	flag.DurationVar(&o.toolDelay, "tool-delay", 2*time.Second, "how long each tool call of the fanout scenario takes")
 	longVariants := flag.String("long-variants", "tiny,4kb,agent,worker", "comma-separated variants of the long scenario")
 	flag.IntVar(&o.idleRuns, "idle-runs", 20, "runs in the idle scenario")
 	flag.DurationVar(&o.idleGap, "idle-gap", 1500*time.Millisecond, "time between runs in the idle scenario")
 	flag.IntVar(&o.creators, "creators", 16, "concurrent clients creating runs")
 	flag.IntVar(&o.toolWorkers, "toolworkers", 4, "SDK-style tool workers (in this process) for tools/approval")
 	flag.IntVar(&o.poolMax, "pool-max-conns", 0, "SINUELO_DB_MAX_CONNS for each server/worker process; 0 = default (max(4, CPUs))")
+	flag.StringVar(&o.logLevel, "log-level", "warn", "SINUELO_LOG_LEVEL for server and workers; logs go to -logs, one file per case and process")
 	flag.BoolVar(&o.batch, "batch", true, "tool workers fetch a task for every free slot per poll (max_tasks), as the SDKs do")
 	flag.DurationVar(&o.timeout, "timeout", 10*time.Minute, "max time for one case to finish")
 	flag.Parse()
@@ -125,6 +140,12 @@ func main() {
 		if sc == "long" { // one run, one worker: the point is the run's length
 			for _, v := range split(*longVariants) {
 				results = append(results, runCase(ctx, st, o, "long-"+v, 1, 1))
+			}
+			continue
+		}
+		if sc == "fanout" { // one worker: how the calls of one reply are scheduled
+			for _, v := range []string{"http", "worker"} {
+				results = append(results, runCase(ctx, st, o, "fanout-"+v, 1, o.fanoutRuns))
 			}
 			continue
 		}
@@ -173,6 +194,8 @@ type result struct {
 	TaskWait      *dist   `json:"task_wait"`       // tool task created → handed to a tool worker
 	Poll          *dist   `json:"poll"`            // a poll that returned a task, client side
 	SlotsFull     float64 `json:"tool_slots_full"` // share of polls that waited for a free slot first
+	Stalled       int     `json:"stalled_runs"`    // runs that sat > 5 s between RUN_STARTED and their next event
+	Logs          string  `json:"logs,omitempty"`  // this case's process logs, when it had stalled runs
 	EventsPerRun  float64 `json:"events_per_run"`
 	BytesPerRun   float64 `json:"journal_bytes_per_run"`
 	MaxConns      int     `json:"pg_max_connections"`
@@ -193,7 +216,8 @@ func (r result) key() string { return fmt.Sprintf("%s/w%d/r%d", r.Scenario, r.Wo
 
 func runCase(ctx context.Context, st *store.Store, o options, scenario string, workers, runs int) result {
 	log.Printf("case %s: %d workers, %d runs", scenario, workers, runs)
-	c := &bcase{opts: o, st: st, scenario: scenario, received: map[string]time.Time{}}
+	c := &bcase{opts: o, st: st, scenario: scenario, received: map[string]time.Time{},
+		tag: fmt.Sprintf("%s-w%d-r%d", scenario, workers, runs)}
 	c.tenant, c.key = createTenant(o, "bench-"+scenario+"-"+time.Now().Format("150405.000"))
 	c.api = "http://127.0.0.1:" + freePort()
 	cleanup = c.stopAll
@@ -208,7 +232,7 @@ func runCase(ctx context.Context, st *store.Store, o options, scenario string, w
 
 	cctx, stop := context.WithCancel(ctx)
 	defer stop()
-	if scenario == "tools" || scenario == "approval" || scenario == "long-worker" {
+	if scenario == "tools" || scenario == "approval" || scenario == "long-worker" || scenario == "fanout-worker" {
 		for i := range o.toolWorkers {
 			go c.toolWorker(cctx, fmt.Sprintf("bench-tools-%d", i))
 		}
@@ -249,6 +273,7 @@ type bcase struct {
 	slotWaits int
 	pollCount int
 	scenario  string
+	tag       string // names this case's log files
 	tenant    uuid.UUID
 	key, api  string
 	mu        sync.Mutex
@@ -262,7 +287,7 @@ func (c *bcase) start(name string) {
 		"SINUELO_DB_MAX_CONNS="+c.opts.poolEnv(),
 		"SINUELO_HTTP_ADDR="+strings.TrimPrefix(c.api, "http://"),
 		"SINUELO_WORKER_ID="+name+"-"+uuid.NewString()[:6],
-		"SINUELO_LOG_FORMAT=json", "SINUELO_LOG_LEVEL=warn",
+		"SINUELO_LOG_FORMAT=json", "SINUELO_LOG_LEVEL="+c.opts.logLevel,
 		"SINUELO_UI=off",
 	)
 	var cmd *exec.Cmd
@@ -272,7 +297,7 @@ func (c *bcase) start(name string) {
 		cmd = exec.Command(c.opts.bin, "worker")
 	}
 	cmd.Env = env
-	f, err := os.Create(filepath.Join(c.opts.logDir, c.scenario+"-"+name+".log"))
+	f, err := os.Create(filepath.Join(c.opts.logDir, c.tag+"-"+name+".log"))
 	must(err)
 	cmd.Stdout, cmd.Stderr = f, f
 	must(cmd.Start())
@@ -342,6 +367,20 @@ func (c *bcase) createAgent() string {
 	case "approval":
 		cfg = map[string]any{"model": "script:bench", "instructions": "bench", "tools": []any{tool(true)},
 			"script": []any{call(1), map[string]any{"text": "done"}}}
+	case "fanout-http", "fanout-worker":
+		var calls []any
+		for i := range c.opts.fanoutCalls {
+			calls = append(calls, map[string]any{"name": "echo", "input": map[string]any{"n": i}})
+		}
+		t := tool(false)
+		if c.scenario == "fanout-http" {
+			t["executor"] = map[string]any{"type": "http", "url": c.startTool()}
+		}
+		cfg = map[string]any{"model": "script:bench", "instructions": "bench", "tools": []any{t},
+			"script": []any{map[string]any{"tool_calls": calls}, map[string]any{"text": "done"}}}
+		if c.opts.fanoutParallel > 0 {
+			cfg["max_parallel_tools"] = c.opts.fanoutParallel
+		}
 	case "long-tiny":
 		cfg = map[string]any{"model": "fake:echo", "fake": map[string]any{"steps": c.opts.longSteps}}
 	case "long-4kb":
@@ -451,11 +490,20 @@ func (c *bcase) measure(ctx context.Context, wall time.Duration, creates []float
 		WHERE tenant_id = $1 AND completed_at IS NOT NULL AND started_at IS NOT NULL AND type <> 'APPROVAL'`))
 	r.StepGap = percentiles(q(`SELECT g FROM (
 			SELECT EXTRACT(EPOCH FROM started_at - LAG(completed_at) OVER (PARTITION BY run_id ORDER BY sequence)) * 1000 AS g
-			FROM steps WHERE tenant_id = $1 AND type <> 'APPROVAL') s WHERE g IS NOT NULL`))
+			FROM steps WHERE tenant_id = $1 AND type <> 'APPROVAL') s WHERE g >= 0`)) // calls that ran together have no gap
 	if c.scenario == "approval" {
 		d := percentiles(q(`SELECT EXTRACT(EPOCH FROM r.completed_at - a.decided_at) * 1000 FROM approvals a JOIN runs r ON r.id = a.run_id
 			WHERE a.tenant_id = $1 AND a.decided_at IS NOT NULL AND r.completed_at IS NOT NULL`))
 		r.AfterDecision = &d
+	}
+	// A worker holds a run from RUN_STARTED until its next event; nothing in
+	// these scenarios should take seconds there. Seen once at 16 workers.
+	must(c.st.Pool.QueryRow(ctx, `SELECT COUNT(DISTINCT run_id) FROM (
+			SELECT run_id, event_type, created_at - LAG(created_at) OVER w AS gap, LAG(event_type) OVER w AS prev
+			FROM run_events WHERE tenant_id = $1 WINDOW w AS (PARTITION BY run_id ORDER BY sequence)) e
+		WHERE prev = 'RUN_STARTED' AND gap > INTERVAL '5 seconds'`, c.tenant).Scan(&r.Stalled))
+	if r.Stalled > 0 {
+		r.Logs = filepath.Join(c.opts.logDir, c.tag+"-*.log")
 	}
 	var events, bytes float64
 	must(c.st.Pool.QueryRow(ctx, `SELECT COUNT(*)::float8, COALESCE(SUM(pg_column_size(e.*)), 0)::float8 FROM run_events e WHERE tenant_id = $1`, c.tenant).Scan(&events, &bytes))
@@ -465,10 +513,16 @@ func (c *bcase) measure(ctx context.Context, wall time.Duration, creates []float
 	return r
 }
 
-// startTool serves a tool that answers with 4 KB, for the long-agent case.
+// startTool serves a tool that answers with 4 KB, for the long-agent case and,
+// after -tool-delay, the fanout one.
 func (c *bcase) startTool() string {
 	body, _ := json.Marshal(map[string]string{"result": strings.Repeat("x", 4096)})
+	var delay time.Duration
+	if strings.HasPrefix(c.scenario, "fanout-") {
+		delay = c.opts.toolDelay
+	}
 	c.tool = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(delay)
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(body)
 	}))
@@ -621,6 +675,9 @@ func (c *bcase) toolWorker(ctx context.Context, id string) {
 		for _, t := range tasks {
 			go func() {
 				defer func() { <-sem }()
+				if c.scenario == "fanout-worker" {
+					time.Sleep(c.opts.toolDelay)
+				}
 				post("/v1/tasks/"+t.ID+"/complete", map[string]any{"fencing_token": t.FencingToken, "output": t.Input})
 			}()
 		}
@@ -709,6 +766,9 @@ func report(e envInfo, rs []result) {
 		fmt.Printf("%-11s %3d %5d  %8.1f %8.1f  %-17s %-17s %-17s %-17s  %6.1f %7.0f %5d %5d\n",
 			r.Scenario, r.Workers, r.Runs, r.RunsPerSec, r.StepsPerSec, pp(r.Queue), pp(r.StepGap), pp(r.StepDuration), pp(r.Total),
 			r.EventsPerRun, r.BytesPerRun, r.MaxConns, r.LockWaits)
+		if r.Stalled > 0 {
+			fmt.Printf("          ! %d runs sat > 5 s after RUN_STARTED; logs: %s\n", r.Stalled, r.Logs)
+		}
 		if l := r.Long; l != nil {
 			fmt.Printf("          per step p50: %s ms (steps 2–50) → %s ms (last 50), ×%.2f · by 100 steps:", short(l.Early), short(l.Late), l.Ratio)
 			for _, b := range l.Buckets {

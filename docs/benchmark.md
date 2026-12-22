@@ -65,7 +65,7 @@ idle        1    20       0.7      0.7  24.5/49.8         0.0/0.0           11.5
 
 Times in ms. *queue*: created → started. *step gap*: a step's end → the next step's start. *step*: a step's start → end (for tools, the full round trip through the tool worker). *conns*: most Postgres connections seen; *locks*: samples (every 250 ms) of sessions waiting on a lock. *task created → at a tool worker* compares this process's clock with Postgres's (in Docker); the offset is estimated and off by up to a few hundred ms under load, so small and negative values mean "about zero".
 
-**Open:** in this run, `steps` and `tools` with 16 workers and 200 runs had ~11 runs each that sat for 30 s between `RUN_STARTED` and their first step, on 8 different workers, all created in the case's first 2 s. No lease was lost (no `RUN_RECOVERED`) and no error was logged. Six isolated reruns of the case did not reproduce it (p99 2.2–2.8 s). It came right after the heaviest case, so leftover connections or Docker's port proxy are suspects, but the cause is not known yet.
+**Open:** in this run, `steps` and `tools` with 16 workers and 200 runs had ~11 runs each that sat for 30 s between `RUN_STARTED` and their first step, on 8 different workers, all created in the case's first 2 s. No lease was lost (no `RUN_RECOVERED`) and no error was logged. About 25 more runs of 16-worker cases, alone and in the same sequence as the matrix, did not reproduce it. In that window the worker does only three database calls (load the agent snapshot, rebuild the state, append `STEP_SCHEDULED`), so getting a connection is the main suspect, with Docker's port proxy on Windows a candidate; the cause is not known. The bench now counts runs that sit more than 5 s after `RUN_STARTED` and prints the case's log files (one per case and process, kept), so the next occurrence comes with evidence.
 
 ## What it shows
 
@@ -88,16 +88,20 @@ Times in ms. *queue*: created → started. *step gap*: a step's end → the next
 
    Throughput stays the same within the noise (the `steps` case, which this does not touch, varies ±20% between rounds), and work in progress finishes sooner. The approval cases do not improve end to end: after the decision their time goes to waiting for a tool-worker slot (finding 4), and tasks are still claimed FIFO.
 
-3. **The tool long-poll checks every 200 ms** (`internal/api/phase4.go`), while run claims use `NOTIFY` **(measured, on hold)**. A trigger on `tasks` and a `LISTEN` in the API that wakes the waiting polls was tried. A first A/B, before batching (finding 4), compared whole steps and saw no gain: model steps and queueing hid it. Retested with batching on and the task-wait metric, 4 workers, median of 3 interleaved rounds:
+3. **The tool long-poll checked every 200 ms** (`internal/api/phase4.go`), while run claims use `NOTIFY` **(fixed)**. A trigger on `tasks` (migration 6) sends `sinuelo_tasks_pending` with the task's tenant, agent and tool, and the API wakes the oldest waiting poll that serves them. A poll that got as many tasks as it asked for wakes the next poll of its tenant, and an unused wake-up is passed on. Polling every second stays as fallback (every 200 ms while the listener is down). The listener uses a connection of its own: a pooled one held forever made `Pool.Close` hang on shutdown.
 
-   | Case | Task wait, p50 | Run total, p50 | Approval decided → done, p50 | Lock-wait samples |
-   |---|---|---|---|---|
-   | tools, 10 runs | 92 → 58 ms | 615 → 535 ms | | 0 → 0 |
-   | approval, 10 runs | 147 → 55 ms | 600 → 508 ms | 322 → 218 ms | 0 → 0 |
-   | tools, 1000 runs | ≈0 → ≈0 | 9.2 → 7.1 s | | 21 → 164 |
-   | approval, 1000 runs | ≈0 → ≈0 | 2.6 → 2.2 s | 890 → 857 ms | 27 → 182 |
+   Waking one poll matters. A first version woke every waiting poll; with 32 tool workers that made a run at low load **52% slower** than plain polling (total p50 571 → 868 ms), as all polls hit Postgres at once. Three-way A/B, 4 Go workers, median of 3 rounds (2 for 32 tool workers):
 
-   A tool call at low load gets 40–90 ms faster, which is 2–5% of a step with a real model; under load the totals moved within the noise between rounds. The cost lands on the bottleneck: each notification wakes every waiting poll, they reach Postgres together, and lock-wait samples rise 5–8×. It also needs a connection outside `SINUELO_DB_MAX_CONNS`. Kept on the branch `perf/tool-task-notify` until it wakes one waiter per notification and the lock waits stay flat.
+   | Case | Polling (before) | `NOTIFY`, wake all | `NOTIFY`, wake one (this) |
+   |---|---|---|---|
+   | approval, 10 runs: task wait p50 | 120 ms | 46 ms | **56 ms** |
+   | approval, 10 runs: decided → done p50 | 323 ms | 215 ms | **245 ms** |
+   | tools, 1000 runs: run total p50 | 11.8 s | 7.6 s | **8.5 s** |
+   | approval, 1000 runs: run total p50 | 3.0 s | 2.3 s | **2.3 s** |
+   | 32 tool workers, tools, 10 runs: run total p50 | 571 ms | 868 ms | **590 ms** |
+   | 32 tool workers, tools, 1000 runs: run total p50 | 5.9 s | 3.1 s | **3.4 s** |
+
+   Throughput does not change. Lock-wait samples rise under load with both `NOTIFY` versions alike (e.g. 45 → 232/244 with 32 tool workers), so they follow the faster delivery of tasks (more tool results land at once), not the wake-ups. An earlier note here blamed them on waking every poll; the three-way run shows otherwise.
 
 4. **Tool step p99 grows to 6–22 s at 1000 runs: tasks waited for tool workers that had room (fixed).** The step's clock starts when the task is created, so the wait counts as step time. Measuring it directly (task created → handed to a tool worker) showed that slots were never the limit: 0% of polls waited for a free slot, and a poll took 40–60 ms. But each poll returned **one** task, and a worker polls one at a time. That capped a tool worker at about 1 ÷ poll latency (≈20 tasks/s under load) however many slots it had, and tasks queued for 5–10 s.
 
@@ -131,6 +135,19 @@ Times in ms. *queue*: created → started. *step gap*: a step's end → the next
 A 1000-step run went from 21–73 s to 3–5 s (tiny, 4kb, agent). At a few milliseconds a step, one round moves by a factor of two, so compare medians.
 
 `worker` shows nothing either way: a step there is dominated by the wait for the tool worker, and its two "before" rounds gave ×0.57 (above) and ×1.14. Tool results, approvals and messages are written by others than the lease holder and still replay the whole journal, ≈20–30 ms for a 1000-step run.
+
+## Parallel tool calls
+
+`-scenarios fanout` runs a scripted model that asks for 5 tool calls in one reply (`-fanout-calls`), each taking 2 s (`-tool-delay`), then answers: HTTP tools, and tools on an SDK-style worker. One worker, 5 runs one after the other. `-fanout-max-parallel 1` keeps the calls in order.
+
+2026-12-22 · Linux, 4 CPUs shared with other work · Go 1.27.5 · Postgres 16.16. Total run time p50:
+
+| Case | Before (d9c679b) | `max_parallel_tools` 10 (default) | 1 |
+|---|---|---|---|
+| HTTP tools | 10.07 s, 24 events, 7.1 KB | **2.07 s**, 24 events, 7.1 KB | 10.1 s, 24 events, 7.1 KB |
+| Tool workers | 11.08 s, 39 events, 9.0 KB | **2.25 s**, 32 events, 8.0 KB | 11.1 s, 44 events, 9.7 KB |
+
+The other scenarios, 200 runs on 4 workers, three interleaved rounds against the same commit, show no difference above the noise in steps/s or latency. A call handed to a tool worker now writes one more event (`STEP_DISPATCHED`): `tools` goes from 24 to 26 events and 5.9 to 6.2 KB per run.
 
 ## Method notes
 

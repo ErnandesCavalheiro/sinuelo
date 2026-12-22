@@ -21,6 +21,13 @@ class Agent:
     max_duration_seconds: int | None = None
     # Keep each run open after a reply: send more with run.send(), end with run.end().
     conversation: bool = False
+    # How many tool calls of one model reply may run at once (runtime default: 10).
+    # 1 runs them one at a time, in order, for tools that depend on each other.
+    max_parallel_tools: int | None = None
+    # How long to keep retrying while the model provider is rate limited or
+    # overloaded (runtime default: 1 hour, unless `retry` is set; 0 counts
+    # those errors against `retry`).
+    rate_limit_max_wait_seconds: int | None = None
     extra: dict[str, Any] = field(default_factory=dict)  # passed through to the configuration
 
     def configuration(self) -> dict[str, Any]:
@@ -37,6 +44,10 @@ class Agent:
             cfg["retry"] = self.retry
         if self.conversation:
             cfg["conversation"] = True
+        if self.max_parallel_tools is not None:
+            cfg["max_parallel_tools"] = self.max_parallel_tools
+        if self.rate_limit_max_wait_seconds is not None:
+            cfg["rate_limit_max_wait_seconds"] = self.rate_limit_max_wait_seconds
         return cfg
 
     def limits(self) -> dict[str, Any]:

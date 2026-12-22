@@ -156,9 +156,9 @@ func TestIncrementalStateMatchesJournal(t *testing.T) {
 				l.append(l.schedule(key, domain.StepToolCall))
 				l.append(events.MustNew(events.StepStarted, ref))
 				agentName := e.run(l.run).AgentName
-				next, err := st.AppendWithTask(ctx, e.tenant, l.run, &l.token, l.state,
+				next, err := st.AppendWithTasks(ctx, e.tenant, l.run, &l.token, l.state,
 					[]events.Event{events.MustNew(events.RunWaiting, events.ReasonPayload{Reason: "tool:" + key})},
-					store.NewTask{StepKey: key, Queue: "inc", Tool: key, Input: json.RawMessage(`{}`), IdempotencyKey: l.run.String() + key})
+					[]store.NewTask{{StepKey: key, Queue: "inc", Tool: key, Input: json.RawMessage(`{}`), IdempotencyKey: l.run.String() + key}}, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -230,8 +230,8 @@ func TestAppendFailureKeepsKnownState(t *testing.T) {
 	}
 	unchanged()
 	// The database fails after the new state was computed.
-	got, err = st.AppendWithTask(ctx, e.tenant, l.run, &l.token, known, []events.Event{start},
-		store.NewTask{StepKey: "a", Queue: "q", Tool: "t", Input: json.RawMessage(`not json`), IdempotencyKey: "a"})
+	got, err = st.AppendWithTasks(ctx, e.tenant, l.run, &l.token, known, []events.Event{start},
+		[]store.NewTask{{StepKey: "a", Queue: "q", Tool: "t", Input: json.RawMessage(`not json`), IdempotencyKey: "a"}}, nil)
 	if got != nil || err == nil {
 		t.Fatalf("state=%v err=%v", got, err)
 	}

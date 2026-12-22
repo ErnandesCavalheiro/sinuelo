@@ -111,7 +111,7 @@ export function RunPage({ id }: { id: string }) {
       </div>
 
       <div className="stack">
-        <Attention run={run} steps={steps} approvals={approvals} onDone={refresh} />
+        <Attention run={run} events={events} steps={steps} approvals={approvals} onDone={refresh} />
 
         <div className="facts">
           <div>
@@ -232,7 +232,7 @@ function CancelButton({ run, onDone }: { run: Run; onDone: () => void }) {
 /* Needs you                                                            */
 /* ------------------------------------------------------------------ */
 
-function Attention({ run, steps, approvals, onDone }: { run: Run; steps: Step[]; approvals: Approval[]; onDone: () => void }) {
+function Attention({ run, events, steps, approvals, onDone }: { run: Run; events: RunEvent[]; steps: Step[]; approvals: Approval[]; onDone: () => void }) {
   if (run.status === "WAITING" && run.suspend_reason === "message") return <MessageCard run={run} onDone={onDone} />;
   // With parallel calls, one can need a person while others still run.
   if (run.status === "COMPLETED" || run.status === "FAILED" || run.status === "CANCELLED") return null;
@@ -243,6 +243,7 @@ function Attention({ run, steps, approvals, onDone }: { run: Run; steps: Step[];
       {pending.map((a) => <ApprovalCard key={a.id} approval={a} onDone={onDone} />)}
       {unknown.map((s) => <ReconcileCard key={s.step_key} run={run} step={s} onDone={onDone} />)}
       {run.suspend_reason?.startsWith("limit_exceeded") && <ResumeCard run={run} onDone={onDone} />}
+      {run.status === "SUSPENDED" && run.suspend_reason === "worker_error" && <WorkerErrorCard run={run} events={events} onDone={onDone} />}
     </>
   );
 }
@@ -413,6 +414,41 @@ function ReconcileCard({ run, step, onDone }: { run: Run; step: Step; onDone: ()
       <div className="attention-actions">
         <button className="btn primary" disabled={!choice || busy} onClick={submit}>Continue the run</button>
         {!choice && <span className="dim" style={{ fontSize: 13 }}>Pick one of the three answers above.</span>}
+      </div>
+    </AttentionShell>
+  );
+}
+
+function WorkerErrorCard({ run, events, onDone }: { run: Run; events: RunEvent[]; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const error: string | undefined = [...events].reverse().find((e) => e.type === "RUN_SUSPENDED")?.payload.error?.message;
+  return (
+    <AttentionShell
+      icon="question"
+      label="Worker errors"
+      title="Workers keep failing to run it"
+      lead={<>Several attempts in a row ended in an error outside the run's steps, so it was paused. Fix the cause, then resume it: finished steps are kept.</>}
+    >
+      {error && <pre className="json">{error}</pre>}
+      <div className="attention-actions">
+        <button
+          className="btn primary"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              await api.resume(run.id);
+              toast("Resumed");
+              onDone();
+            } catch (e) {
+              toast((e as Error).message);
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          Resume
+        </button>
       </div>
     </AttentionShell>
   );

@@ -35,7 +35,7 @@ The runtime and each SDK are versioned and released separately; see [docs/releas
 - OpenAI's `insufficient_quota` fails the run at once instead of being retried.
 - SDKs: `wait()` and `reply()` check often at first (from 50 ms) and then less and less, up to the poll interval, instead of always waiting the whole interval. A run of a few milliseconds no longer takes a second to return.
 - `sinuelo version` reports the release version, or the module version Go built the binary from.
-- A run whose execution keeps ending in an unexpected worker error is retried with exponential backoff and, after 10 errors in a row, suspended with the reason `worker_error`. Continue it with `sinuelo runs resume`.
+- A run whose execution keeps ending in an unexpected worker error is retried with exponential backoff and, after 10 errors in a row, suspended with the reason `worker_error`. Continue it with `sinuelo runs resume` or from the web UI, which shows the error.
 
 ### Fixed
 

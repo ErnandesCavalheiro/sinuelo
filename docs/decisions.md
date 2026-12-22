@@ -227,7 +227,7 @@ The spec's endpoints, plus these:
 
 - **Ship `sdk/typescript` as the `sinuelo` npm package with semver versions.** The package includes built ESM JavaScript, declarations, and its README; Zod is the only runtime dependency. It targets Node.js 20+ because the client and tool worker use Node APIs. Cloudflare Workers and other edge runtimes are outside this SDK's runtime contract.
 - **Build and verify an npm tarball before release.** CI packs the SDK, installs it with Zod into an isolated consumer, and imports its public entry point. A `sdk-typescript-v<version>` tag runs checks and publishes with npm provenance through GitHub Actions trusted publishing.
-- **No public release is part of this change.** The registry currently returns 404 for `sinuelo`; the npm name must be available/reserved by the maintainer, and the repository must be configured as a trusted publisher. The current package version is `0.1.0`; no version tag exists yet.
+- **0.1.0 is published.** `sinuelo@0.1.0` has been on npm since 2026-12-19. Later versions are released by tag, which needs this repository configured as the package's trusted publisher.
 - **Run outputs stay untrusted JSON.** `RunResult.output` remains `unknown` and consumers validate it against their own schema, because the result shape is defined by each agent and its tools.
 
 ## HTTP tool limits
@@ -240,6 +240,13 @@ Agent configurations come from API clients, while HTTP tools are called by the G
 - **Redirects are not followed,** because custom headers would travel to a host that was never checked. `307`/`308` ask for the request to be sent elsewhere, so it was not handled: permanent. `301`/`302`/`303` (and other 3xx) are also used to answer a handled POST, so the outcome is ambiguous: an idempotent tool is retried and a non-idempotent one goes to reconciliation.
 - **Link-local and metadata addresses are always refused,** in the dialer, after name resolution, so a name cannot change its answer between check and connect. Behind an HTTP proxy the dialer only sees the proxy; the worker then checks what it can resolve, and the proxy has to enforce the rest.
 - **Private networks and localhost stay reachable,** because self-hosted tools live there. `SINUELO_TOOL_ALLOWED_HOSTS` is the strict allowlist for deployments with untrusted tenants.
+
+## Distribution
+
+- **Three artifacts, three tag prefixes,** so each is released on its own: the runtime on `vX.Y.Z` (which is also the Go module version), the TypeScript SDK on `sdk-typescript-vX.Y.Z`, the Python SDK on `sdk-python-vX.Y.Z`. Steps are in [releasing.md](releasing.md).
+- **Plain workflow steps, no GoReleaser.** A shell script builds the archives and one Dockerfile serves both users and releases; GoReleaser would have needed a second Dockerfile.
+- **The image is Alpine,** not distroless, so the compose file has a health check to wait on. It runs as a non-root user and its final stage executes nothing, so arm64 needs no emulation.
+- **The quickstart does not loosen dev sign-in.** A containerised `sinuelo dev` sees the host as a remote address, so the UI asks for the key, and the SDK gets it by copying `dev.json` out of the container.
 
 ## Open questions (to decide during testing)
 

@@ -15,6 +15,10 @@ from `requirements.txt` and builds `bin/sinuelo`. The Python SDK is read from
 `sdk/python/src` of this checkout, and the TypeScript SDK is built in `sdk/typescript`. It creates and drops databases named `sinuelo_cmp_*`. No model
 provider is called.
 
+To compare two builds, pass the older binary as `--before-bin`: it runs in the
+same session and rotation, in `steps` and `long`. Numbers from different sessions
+are not comparable.
+
 Useful options: `--setups plain,sinuelo-sdk`, `--scenarios long --long-steps 1000`,
 `--rounds`, `--delay-ms`, `--out`, and `--report results/full.json` to print the
 tables of a results file. `compare.py -h` lists them.

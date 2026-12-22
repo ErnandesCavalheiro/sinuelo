@@ -50,9 +50,10 @@ async def client(variant: str):
 
 
 class Sinuelo(Setup):
-    def __init__(self, ctx, variant: str):
+    def __init__(self, ctx, variant: str, before: bool = False):
         super().__init__(ctx)
-        self.variant, self.name = variant, "sinuelo-" + variant
+        self.variant, self.name = variant, "sinuelo-" + variant + ("-before" if before else "")
+        self.bin = str(ctx.before_bin if before else ctx.sinuelo_bin)
 
     def data_tables(self):
         return ["runs", "run_events", "steps", "tasks", "approvals"]
@@ -62,7 +63,7 @@ class Sinuelo(Setup):
         url = f"http://127.0.0.1:{port}"
         env.update(SINUELO_DATABASE_URL=env["BENCH_DSN"], SINUELO_HTTP_ADDR=f"127.0.0.1:{port}", SINUELO_URL=url,
                    SINUELO_LOG_FORMAT="json", BENCH_TOOL_URL=f"http://127.0.0.1:{tool_port}/tool")
-        sinuelo = str(self.ctx.sinuelo_bin)
+        sinuelo = self.bin
         subprocess.run([sinuelo, "migrate"], env=env, check=True, capture_output=True)
         out = subprocess.run([sinuelo, "tenant", "create", "--name", "bench"], env=env, check=True,
                              capture_output=True, text=True).stdout

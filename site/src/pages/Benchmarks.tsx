@@ -17,7 +17,7 @@ const versus: string[][] = [
   ["One step, p95", ...cells(step, " ms", 1, 1)],
   ["A 10-step run, start to result", ...cells(compared(now, "steps", "run total p50 ms"), " ms")],
   ["A 100-step run, start to result", ...cells(compared(now, "long", "run total p50 ms"), " ms")],
-  ["A 1000-step run, start to result (one run)", ...cells(compared("One run of 1000 steps", "long", "run total p50 ms"), " s", 1000)],
+  ["A 1000-step run, start to result", ...cells(compared("Runs of 1000 steps", "long", "run total p50 ms"), " s", 1000)],
   ["Five 500 ms tool calls in one reply", ...cells(fanout, " ms")],
   ["50 runs at once, instant model", ...cells(compared(now, "concurrency", "runs/s"), " runs/s", 1, 1)],
   ["50 runs at once, 1 s model", ...cells(compared(now, "concurrency-delay", "runs/s"), " runs/s", 1, 1)],
@@ -61,9 +61,9 @@ export default function Benchmarks() {
 
       <section className="wrap band">
         <h2 id="comparison">Compared with a plain loop and LangGraph</h2>
-        <p className="lead">The same agent, the same tools and the same fake model. A plain loop saves nothing and is the fastest at one run at a time. LangGraph saves to Postgres too, and starts and steps short runs faster than Sinuelo. Sinuelo stores less, and gets more runs through when the model answers at once. With a slow model the three are about the same. A tool in a worker, in either SDK, takes about twice as long per step as one behind HTTP: each call hands the run over to the worker and back.</p>
+        <p className="lead">The same agent, the same tools and the same fake model. A plain loop saves nothing and is the fastest at one run at a time. LangGraph saves to Postgres too, and starts and steps short runs faster than Sinuelo. Sinuelo stores less, and gets more runs through when the model answers at once. With a slow model the three are about the same. In a 1000-step run, Sinuelo with a Python tool worker takes about half the time LangGraph does; before the last change it took longer. A tool in a worker, in either SDK, takes about twice as long per step as one behind HTTP: each call hands the run over to the worker and back.</p>
         <Table head={["What", "Plain loop", "LangGraph", "Sinuelo, HTTP tools", "Sinuelo, Python tool worker", "Sinuelo, TypeScript tool worker"]} rows={versus} />
-        <p className="fine">2026-12-22, Linux, 4 CPUs, Postgres 16.16. Medians of 3 rounds, except the 1000-step run. LangGraph 1.3.5 with its Postgres checkpointer and default durability. Default settings on both sides. The plain loop and LangGraph ran in one Python process.</p>
+        <p className="fine">2026-12-22, Linux, 4 CPUs, Postgres 16.16. Medians of 5 rounds, or 3 for the 1000-step run. All columns were measured in the same session. The machine's speed changes from day to day, so compare the columns with each other, not with an earlier version of this page. LangGraph 1.3.5 with its Postgres checkpointer and default durability. Default settings on both sides. The plain loop and LangGraph ran in one Python process.</p>
         <p>After <code>kill -9</code>, Sinuelo picked the run up by itself in about 35 seconds. LangGraph continued from its checkpoint once the application called it again. The plain loop started over. The <a href={blob("docs/comparison.md")}>full comparison</a> has the method, every number and the cases we lose.</p>
       </section>
 
@@ -77,7 +77,7 @@ export default function Benchmarks() {
         <h2 id="budget">Performance targets</h2>
         <p className="lead">Moving an agent to Sinuelo should not make it slower or more expensive. These are the targets, and where each one stands.</p>
         <Table head={["What", "Target", "Today"]} rows={[
-          ["Step 1000 against step 10, p50", "at most ×1.5", `Met at the median without a tool worker: ×${longRuns.map((v) => v.after.ratio).join(", ×")}. With one, ×1.9 in one run, which includes sending a request that grows`],
+          ["Step 1000 against step 10, p50", "at most ×1.5", `Met at the median without a tool worker: ×${longRuns.map((v) => v.after.ratio).join(", ×")}. With one, ×2, which includes sending a request that grows`],
           ["Overhead per step at low load, p95", "at most 50 ms", `Met: ${over.http} ms with HTTP tools, ${over.worker} ms with a Python tool worker, ${over.ts} ms with a TypeScript one`],
           ["Several tool calls in one reply", "as long as the slowest call", "Met: five 2 s calls take 2.07 s over HTTP, 2.25 s with tool workers"],
           ["Time to first token, p95", "at most 100 ms more than the provider", "Met one run at a time: 9 to 14 ms added. Not always with 20 or 50 started at once: 83 to 168 ms. Against a stub of the provider"],

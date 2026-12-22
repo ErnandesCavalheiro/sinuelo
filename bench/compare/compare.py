@@ -32,7 +32,11 @@ SETUPS = {
     "sinuelo-sdk": lambda ctx: Sinuelo(ctx, "sdk"),
     "sinuelo-http": lambda ctx: Sinuelo(ctx, "http"),
     "sinuelo-ts": lambda ctx: Sinuelo(ctx, "ts"),
+    # Another build of the runtime, in the same session and rotation (--before-bin).
+    "sinuelo-sdk-before": lambda ctx: Sinuelo(ctx, "sdk", before=True),
+    "sinuelo-http-before": lambda ctx: Sinuelo(ctx, "http", before=True),
 }
+BEFORE = [n for n in SETUPS if n.endswith("-before")]
 
 
 def scenarios(a) -> list[dict]:
@@ -63,6 +67,7 @@ def jobs(sc: dict, n: int, tag: str = "") -> list[dict]:
 class Context:
     def __init__(self, a):
         self.sinuelo_bin, self.logs, self.db = a.bin, a.logs, a.db
+        self.before_bin = getattr(a, "before_bin", None)
         self.model_url = ""
 
     def free_port(self) -> int:
@@ -272,7 +277,8 @@ def main() -> None:
                    "postgres://sinuelo:sinuelo@localhost:5432/postgres?sslmode=disable"),
                    help="a Postgres URL whose user may create databases (sinuelo_cmp_*)")
     p.add_argument("--bin", type=Path, default=ROOT / "bin" / "sinuelo")
-    p.add_argument("--setups", default=",".join(SETUPS))
+    p.add_argument("--before-bin", type=Path, help="an older sinuelo binary, measured next to --bin in steps and long")
+    p.add_argument("--setups", default=",".join(n for n in SETUPS if n not in BEFORE))
     p.add_argument("--scenarios", default="", help="comma-separated; default all")
     p.add_argument("--rounds", type=int, default=3)
     p.add_argument("--steps", type=int, default=10, help="tool calls per run, one per model reply")
@@ -300,7 +306,9 @@ def main() -> None:
     ctx = Context(a)
     ctx.model_url = f"http://127.0.0.1:{ctx.free_port()}"
     model = subprocess.Popen([sys.executable, "fake_model.py", ctx.model_url.rsplit(":", 1)[1]], cwd=HERE)
-    names = a.setups.split(",")
+    all_names = a.setups.split(",")
+    if a.before_bin:
+        all_names += [n for n in BEFORE if n.removesuffix("-before") in all_names]
     todo = [s for s in scenarios(a) if not a.scenarios or s["name"] in a.scenarios.split(",")]
     cells: list[dict] = []
     env = environment(ctx)
@@ -308,6 +316,7 @@ def main() -> None:
         time.sleep(0.5)
         for r in range(a.rounds):
             for i, sc in enumerate(todo):
+                names = [n for n in all_names if n not in BEFORE or sc["name"] in ("steps", "long")]
                 # Rotate who goes first, so drift in the machine's load is shared.
                 k = (r + i) % len(names)
                 order = names[k:] + names[:k]

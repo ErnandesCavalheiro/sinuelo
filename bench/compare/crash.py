@@ -23,7 +23,7 @@ from pathlib import Path
 
 import psycopg
 
-from compare import HERE, ROOT, SETUPS, Context, environment, http, jobs
+from compare import BEFORE, HERE, ROOT, SETUPS, Context, environment, http, jobs
 
 TOOL_CALLS = 4
 
@@ -130,7 +130,7 @@ def main() -> None:
                    "postgres://sinuelo:sinuelo@localhost:5432/postgres?sslmode=disable"))
     p.add_argument("--bin", type=Path, default=ROOT / "bin" / "sinuelo")
     # The TypeScript tools do not write the ledger of effects this check reads.
-    p.add_argument("--setups", default=",".join(n for n in SETUPS if n != "sinuelo-ts"))
+    p.add_argument("--setups", default=",".join(n for n in SETUPS if n != "sinuelo-ts" and n not in BEFORE))
     p.add_argument("--out", type=Path, default=HERE / "results" / "crash.json")
     a = p.parse_args()
     a.logs = HERE / "results" / "logs"

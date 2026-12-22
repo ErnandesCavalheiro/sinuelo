@@ -70,7 +70,7 @@ Times in ms. *queue*: created → started. *step gap*: a step's end → the next
 
 - **The ceiling is about 200–260 steps/s (40–52 runs/s of 5 steps).** Going from 4 to 16 workers adds little: a no-op step takes ≈100 ms instead of 25 ms, and lock waits rise. The limit is write contention in one Postgres (each step is a transaction: journal append and projection), not worker count. Postgres here runs in Docker on Windows with default settings, so treat the absolute numbers as a floor.
 - **With no load, overhead is small:** a run is picked up 22 ms after creation (p50) and a one-step run finishes in 77 ms. `LISTEN/NOTIFY` wakes workers; polling is only a fallback.
-- **Journal cost:** 18 events and ≈4.5 KB per 5-step run; ≈0.9 KB per step. At 100 runs/s of this shape that is ≈1.5 GB a day, which makes retention (roadmap, Phase 1) a real need.
+- **Journal cost:** 18 events and ≈4.5 KB per 5-step run; ≈0.9 KB per step. At 100 runs/s of this shape that is ≈1.5 GB a day, which makes retention (roadmap, Phase 2) a real need.
 
 ## Findings
 

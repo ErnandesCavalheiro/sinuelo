@@ -29,11 +29,8 @@ Published versions cannot be replaced: npm and PyPI refuse to reuse a version nu
 **First release only:**
 
 - Make the image public: GitHub → your profile → Packages → `sinuelo` → Package settings → Change visibility → Public. New packages are private, and the quickstart cannot pull a private one.
-- Release the Python SDK too (below), and remove the "Available from the first release" notes from the README.
 
 ## TypeScript SDK (npm)
-
-`sinuelo@0.1.0` is already published, so the next tag is a new version.
 
 **One-time setup:** on npmjs.com, open the `sinuelo` package → Settings → Trusted publisher → GitHub Actions, with owner `ErnandesCavalheiro`, repository `sinuelo`, workflow `release-typescript-sdk.yml` and no environment. Leave direct `npm publish` off: the workflow only stages a version, and you approve it. A new configuration expires if nothing is published with it within 2 days; if that happens, delete it and add it again.
 
@@ -54,6 +51,6 @@ Each release:
 
 Each release:
 
-1. Set `version` in `sdk/python/pyproject.toml` and merge it. (0.1.0 is not published yet, so the first release needs no bump.)
+1. Set `version` in `sdk/python/pyproject.toml` and merge it.
 2. `git tag -a sdk-python-vX.Y.Z -m "Python SDK X.Y.Z" && git push origin sdk-python-vX.Y.Z`
 3. The workflow checks the tag against the version, tests, builds the wheel and sdist, imports each from a clean environment and publishes them.

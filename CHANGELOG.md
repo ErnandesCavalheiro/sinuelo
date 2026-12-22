@@ -4,7 +4,9 @@ All notable changes to this project are documented here. The format is based on 
 
 The runtime and each SDK are versioned and released separately; see [docs/releasing.md](docs/releasing.md).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-22
+
+The first published version of the runtime. The changes are against running it from source before. Use it with version 0.2.0 of the SDKs.
 
 ### Added
 
@@ -53,8 +55,20 @@ The runtime and each SDK are versioned and released separately; see [docs/releas
 - A run that always fails with a worker error, or whose journal cannot be read, no longer holds back newer runs.
 - TypeScript SDK: aborting the `signal` of `wait()` or `reply()` rejects with the abort reason. It used to send requests without pause until the run ended.
 
+## Python SDK 0.2.0 - 2026-12-22
+
+First release on [PyPI](https://pypi.org/project/sinuelo/0.2.0/), for Python 3.11+: agents, tools, runs, event streaming, `reply_stream()`, MCP tools, approvals, reconciliation, conversations and typed errors.
+
+## TypeScript SDK 0.2.0 - 2026-12-22
+
+- `replyStream()`: the reply as the model writes it.
+- `mcpTools()`: tools of an MCP server.
+- `maxParallelTools` and `rateLimitMaxWaitSeconds` in an agent.
+- `wait()` and `reply()` return as soon as the run gets there, with a server from 0.2.0 on.
+- Aborting the `signal` of `wait()` or `reply()` rejects with the abort reason. It used to send requests without pause until the run ended.
+
 ## TypeScript SDK 0.1.0 - 2026-12-19
 
 First release on [npm](https://www.npmjs.com/package/sinuelo/v/0.1.0): agents, tools with Zod inputs, runs, event streaming, approvals, reconciliation, conversations and typed errors, for Node.js 20+.
 
-[Unreleased]: https://github.com/ErnandesCavalheiro/sinuelo/commits/main
+[0.2.0]: https://github.com/ErnandesCavalheiro/sinuelo/releases/tag/v0.2.0

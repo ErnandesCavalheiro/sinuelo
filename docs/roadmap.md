@@ -101,6 +101,10 @@ The problem: tool calls in one model reply ran one after the other: five 2 s cal
 
 **Done when:** the `fanout` scenario meets the budget, and chaos runs with parallel steps keep `violations: 0`, with a new invariant: the next model call starts only after every call of the reply is resolved.
 
+### Waiting out rate limits
+
+**Status (2026-12-22): done**, tested against a stub of the API only. A rate limited or overloaded provider is waited for up to 1 hour by default, instead of failing the run after 5 attempts (see [`decisions.md`](decisions.md#waiting-out-the-provider)). Not done: nothing coordinates runs that wait for the same provider; each backs off on its own.
+
 ### Token streaming
 
 Closes the open question in `decisions.md` and the "Not yet" in Conversations.

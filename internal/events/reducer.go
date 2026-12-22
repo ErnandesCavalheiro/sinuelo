@@ -85,7 +85,11 @@ type StepState struct {
 	Dispatched bool
 	Until      *time.Time
 	RetryAt    *time.Time // when a RETRYING step is due
-	gen        uint64     // the RunState.gen that may change this step in place
+	// Throttled counts the retries asked for by the provider (IsThrottle),
+	// since ThrottledSince: they are limited by time, not by attempts.
+	Throttled      int        `json:"-"`
+	ThrottledSince *time.Time `json:"-"`
+	gen            uint64     // the RunState.gen that may change this step in place
 }
 
 type ApprovalState struct {
@@ -297,6 +301,16 @@ func (s *RunState) Apply(e Event) error {
 			return err
 		}
 		s.SuspendReason, s.WaitUntil = "", nil
+		// A person resuming the run grants a new wait for the provider.
+		p, err := decode[ReasonPayload](e)
+		if err != nil {
+			return err
+		}
+		if p.Reason == "user_resumed" {
+			for _, st := range s.Steps {
+				st.Throttled, st.ThrottledSince = 0, nil
+			}
+		}
 
 	case RunRecovered:
 		if s.Status != domain.RunRunning {
@@ -436,6 +450,12 @@ func (s *RunState) Apply(e Event) error {
 			return err
 		}
 		st.Error, st.RetryAt = &p.Error, tp(p.RetryAt)
+		if IsThrottle(p.Error.Code) {
+			st.Throttled++
+			if st.ThrottledSince == nil {
+				st.ThrottledSince = tp(at)
+			}
+		}
 
 	case StepUnknown:
 		p, err := decode[StepRefPayload](e)

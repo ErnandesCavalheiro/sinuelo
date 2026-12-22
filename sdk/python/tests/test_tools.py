@@ -44,6 +44,9 @@ def test_agent_configuration():
     assert by["close_account"]["requires_approval"] is True and by["close_account"]["idempotent"] is False
     assert set(a.local_tools()) == {"create_refund", "close_account"}
     assert a.limits() == {"max_steps": 10}
+    # Left out, the runtime decides; 1 keeps calls in order.
+    assert "max_parallel_tools" not in cfg
+    assert Agent(name="a", model="fake:echo", max_parallel_tools=1).configuration()["max_parallel_tools"] == 1
 
 
 def test_invoke_validates_and_injects_context():

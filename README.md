@@ -21,11 +21,45 @@ A durable runtime for AI agents: persistent, recoverable and observable runs, wi
 - A web UI.
 - Examples that run without a model key.
 
-## Running locally
+## Quickstart
 
-Requires Go 1.27.4+ and Docker.
+Both paths end with the same server on **http://localhost:8090** (API and web UI), running the `hello` example. It uses a built-in fake model, so no model key is needed.
+
+### With Docker (no Go, no clone)
+
+Needs Docker with Compose, Python 3.11+ and `curl`.
+
+> **Available from the first release.** No runtime release or PyPI package is published yet, so until then use [From source](#from-source).
 
 ```sh
+mkdir sinuelo-quickstart && cd sinuelo-quickstart
+raw=https://raw.githubusercontent.com/ErnandesCavalheiro/sinuelo/main
+curl -fsSLO $raw/docker-compose.quickstart.yml
+curl -fsSLO $raw/examples/hello/hello.py
+
+docker compose -f docker-compose.quickstart.yml up -d --wait            # Postgres + Sinuelo
+docker compose -f docker-compose.quickstart.yml cp sinuelo:/data/.sinuelo .   # the API key, for the SDK
+
+python3 -m venv .venv && .venv/bin/pip install sinuelo                  # Windows: .venv\Scripts\pip
+.venv/bin/python hello.py
+```
+
+The copy creates `.sinuelo/dev.json` in this folder, where the SDKs look for it. The web UI asks for a key, because requests reach the container from Docker's network and not from its loopback: paste the `api_key` from that file. The `sinuelo` CLI is inside the container:
+
+```sh
+docker compose -f docker-compose.quickstart.yml exec sinuelo sinuelo runs list
+```
+
+The run lives in Postgres, not in a process. Start `hello.py` again and, while it runs, `kill sinuelo` then `up -d --wait` with the same compose file: the script loses its connection, but `runs list` shows the run finishing where it left off.
+
+This setup is for trying Sinuelo on your machine: it listens on localhost only and uses a default database password. Set `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in your shell before `up` to run real models. `down` stops it; `down -v` also deletes the data. If you run Docker with `sudo`, the copied key belongs to root: `sudo chown -R "$USER" .sinuelo`.
+
+### From source
+
+Needs Go 1.27.4+, Docker and Python 3.11+.
+
+```sh
+git clone https://github.com/ErnandesCavalheiro/sinuelo && cd sinuelo
 go install ./cmd/sinuelo           # puts `sinuelo` in $(go env GOPATH)/bin
 docker compose up -d --wait        # Postgres 17 on localhost:55432
 sinuelo dev                        # API on :8090 + a worker in the same process
@@ -33,18 +67,35 @@ sinuelo dev                        # API on :8090 + a worker in the same process
 
 `go install` puts the binary in `$(go env GOPATH)/bin` (`~/go/bin` by default); that folder must be on your `PATH` for the `sinuelo` commands below to work. Without installing, use `go run ./cmd/sinuelo <command>` from the repo root instead.
 
-Open **http://localhost:8090** for the web UI. It shows live runs, a timeline of every step, and one-click approvals and reconciliation.
-
-`sinuelo dev` applies the migrations, creates a local tenant and saves its API key to `.sinuelo/dev.json`. The CLI and the SDKs find that file on their own, so nothing needs configuring. Then, in another terminal:
+In another terminal, from the repo root:
 
 ```sh
-python examples/hello/hello.py     # a run that survives the server being killed
-sinuelo runs list                  # what is happening
-sinuelo runs tail <id>             # follow a run live
-sinuelo doctor                     # when something looks wrong
+python3 -m venv .venv && .venv/bin/pip install ./sdk/python   # Windows: .venv\Scripts\pip
+.venv/bin/python examples/hello/hello.py                      # a run that survives the server being killed
+sinuelo runs list                                             # what is happening
+sinuelo runs tail <id>                                        # follow a run live
+sinuelo doctor                                                # when something looks wrong
 ```
 
+Open **http://localhost:8090** for the web UI. It shows live runs, a timeline of every step, and one-click approvals and reconciliation.
+
+`sinuelo dev` applies the migrations, creates a local tenant and saves its API key to `.sinuelo/dev.json`. The CLI and the SDKs find that file on their own, so nothing needs configuring.
+
 In production, split the roles: run `sinuelo server` for the API and as many `sinuelo worker` processes as you need. Create tenants with `sinuelo tenant create --name <name>`. `sinuelo help` lists every command; `sinuelo help env` lists the environment variables.
+
+**API keys.** These commands talk to the database, so they are for the operator:
+
+```sh
+sinuelo key create --tenant acme   # another key for an existing tenant, shown once
+sinuelo key list                   # id, prefix, tenant, created, revoked; never the key
+sinuelo key revoke sk_1a2b3c4      # by id or prefix, when it matches a single key
+```
+
+A revoked key is refused from its next request (an event stream already open stays open until it ends). To rotate, create the new key, move your clients to it, then revoke the old one. Keys have no scopes: each one has full access to its tenant.
+
+### Releases
+
+From the first release, binaries for Linux, macOS and Windows (amd64 and arm64) with checksums are attached to the [GitHub releases](https://github.com/ErnandesCavalheiro/sinuelo/releases), the image is at `ghcr.io/ernandescavalheiro/sinuelo`, and `go install github.com/ErnandesCavalheiro/sinuelo/cmd/sinuelo@vX.Y.Z` installs that version. Changes are listed in [CHANGELOG.md](CHANGELOG.md). To run the image before then, build it in a checkout and point the compose file at it: `docker build -t sinuelo:local .`, then `SINUELO_IMAGE=sinuelo:local docker compose -f docker-compose.quickstart.yml up -d --wait`.
 
 ### What the terminal shows
 
@@ -121,14 +172,36 @@ The worker reads `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`, and optionally `*_BASE_
 
 - `model` is `provider:model` (`anthropic:…`, `openai:…`, `script:…`, `fake:echo`).
 - The tool receives a POST with `{run_id, step_key, idempotency_key, tool, input}` and an `Idempotency-Key` header. Both stay the same on every attempt of the same step.
-- Header values written as `env:NAME` are read from the worker's environment. Secrets never reach the journal.
+- Header values written as `env:NAME` are read from the worker's environment, if the operator allows that variable for the tool's host (see [HTTP tool limits](#http-tool-limits)). Secrets never reach the journal.
 - Tools are **not idempotent by default**. If the outcome is unknown (timeout, 5xx), the step becomes `UNKNOWN` and the run is suspended for reconciliation instead of being retried blindly. `429`/`503` and refused connections are always retried.
 - A definite tool error (4xx) goes back to the model as a `tool_result` with an error, and the run continues.
-- The cost of each call comes from the price table in `internal/llm`, or from `"pricing": {"input_per_mtok", "output_per_mtok"}` in the configuration.
+- Redirects are not followed; use the tool's final URL. A `301`, `302` or `303` counts as an unknown outcome, because it can be the answer to a call that was handled. A `307` or `308` counts as a definite error.
+- The cost of each call comes from the price table in `internal/llm`, or from `"pricing": {"input_per_mtok", "output_per_mtok"}` in the configuration (optionally `"cache_write_per_mtok"` and `"cache_read_per_mtok"`). A run with `max_cost` whose Anthropic or OpenAI model has neither is refused.
+
+### HTTP tool limits
+
+Agents are defined by API clients, but HTTP tools are called by the worker. What the worker may read and reach is set by the operator, on the worker, and checked every time a tool runs.
+
+```sh
+# Which variables tool headers may read, and where each may be sent.
+SINUELO_TOOL_ENV="CRM_TOKEN=crm.internal,STRIPE_KEY=api.stripe.com:443"
+# Optional: the only hosts HTTP tools may call.
+SINUELO_TOOL_ALLOWED_HOSTS="crm.internal,api.stripe.com"
+```
+
+> **Breaking change:** `env:NAME` headers used to read any variable. `SINUELO_TOOL_ENV` is empty by default, so add an entry for each variable your agents use, or those tool calls fail with an error naming the variable.
+
+- Entries are `host` (any port) or `host:port`, matched exactly and ignoring case. There are no wildcards; repeat a variable name to allow several hosts. Invalid syntax stops the worker at startup.
+- A listed variable is available to the agents of **every tenant**, for the hosts it is bound to. Only list a variable for a host where that is acceptable.
+- An entry does not require TLS. Use `https://` URLs for any tool that receives a secret across a network you do not trust.
+- A variable that is not allowed, or allowed but unset, fails the call without sending the request.
+- Link-local and cloud metadata addresses (`169.254.0.0/16`, `fe80::/10`, `fd00:ec2::254` and similar) are always refused, checked against the address actually dialled.
+- Private networks and `localhost` are reachable by default, for self-hosted tools. **If your tenants are not trusted, set `SINUELO_TOOL_ALLOWED_HOSTS`.**
+- With `HTTP_PROXY`/`HTTPS_PROXY`, the proxy resolves names and connects. The worker still refuses names that it can see resolve to a refused address, but the proxy must enforce the same rules.
 
 ## Python SDK
 
-The SDK lives in [`sdk/python`](sdk/python). Python tools run in your process. The worker only makes outgoing HTTP calls (long-poll) and opens no port.
+The SDK lives in [`sdk/python`](sdk/python); `pip install sinuelo` from its first PyPI release, `pip install ./sdk/python` from a checkout until then. Python tools run in your process. The worker only makes outgoing HTTP calls (long-poll) and opens no port.
 
 ```python
 from sinuelo import Sinuelo, Agent, tool, ToolContext, PermanentToolError
@@ -168,6 +241,8 @@ How tool failures are handled:
 - `NotProcessed` is always retried.
 - Any other exception is treated as an unknown outcome. It is retried only if `idempotent=True`; otherwise the step becomes `UNKNOWN` and the run is suspended until `sinuelo.runs.reconcile(...)`.
 
+**Parallel tool calls:** when a reply asks for several tools, they run at the same time, up to `max_parallel_tools` (default 10), and the model is called again once all have ended, with the results in the order it asked. Each call keeps its own retries, approval and `UNKNOWN` handling; none of them stops the others. Set `max_parallel_tools=1` (`maxParallelTools: 1`) if your tools depend on order, for example one that creates what the next one reads.
+
 **Endpoints for tools, approvals and reconciliation:**
 - `POST /v1/tasks/poll|{id}/heartbeat|{id}/complete|{id}/fail`: the tool-worker protocol. The poll declares `serves: {"<agent>": ["<tool>"]}`, because tasks are routed by agent and tool. With `max_tasks: N` (a worker's free slots) one poll returns up to N tasks as `{"tasks": [...]}`; each lease starts at once, so ask only for what can start now. Both SDKs do this.
 - `GET /v1/approvals` and `POST /v1/runs/{id}/approvals/{aid}`.
@@ -200,6 +275,10 @@ Complete examples are in [`examples/`](examples).
 
 It needs Node 20+ and has one dependency (Zod).
 
+It is published on npm as [`sinuelo`](https://www.npmjs.com/package/sinuelo): `npm install sinuelo zod`. It runs on Node.js services and workers, not Cloudflare Workers. Run output is arbitrary JSON; validate it in the consuming application before relying on its shape.
+
+The API contract for tenant credentials, idempotent run creation, the outbound Node tool worker protocol, and resumable SSE is documented in [`sdk/typescript/README.md`](sdk/typescript/README.md#saas-run-and-worker-contract). Releases are described in [docs/releasing.md](docs/releasing.md).
+
 ```ts
 const getCustomer = tool({
   name: "get_customer", description: "Look up a customer by id.",
@@ -228,7 +307,10 @@ To work on the UI: `cd ui && npm install && npm run dev` starts Vite on :5173, p
 
 ## Observability
 
-**Metrics.** `GET /metrics` on the API port, in Prometheus format. Turn it off with `SINUELO_METRICS=off`. Workers without an API expose metrics on `SINUELO_METRICS_ADDR=:9464`.
+**Metrics.** `GET /metrics` in Prometheus format, on the API port by default. Turn it off with `SINUELO_METRICS=off`.
+- **The endpoint is not authenticated by default,** and it covers all tenants: agent and tool names, volumes and cost. If the API port is reachable by anyone who should not see that, use one or both of:
+  - `SINUELO_METRICS_ADDR=127.0.0.1:9464` (or a private address): metrics are served only there, **no longer on the API port**. Workers without an API need this to be scraped at all.
+  - `SINUELO_METRICS_TOKEN=<secret>`: requires `Authorization: Bearer <secret>` (Prometheus: `authorization.credentials` in the scrape config).
 - **Counters** come from the journal: runs started and finished by agent and status; steps by type, name and outcome (including `unknown`); step and run durations; retries; tokens and cost by model; HTTP requests by route.
 - **Gauges** read Postgres at scrape time, so every process reports the same value: runs by status, ready runs and how long the oldest has waited, pending approvals, steps to reconcile, queued tool tasks and active workers.
 
@@ -268,13 +350,15 @@ make chaos-demo       # 30 s, to show it live
 make chaos-sabotage   # declares non-idempotent tools as idempotent: the harness MUST catch it
 ```
 
+CI runs a 60-second session on every pull request and a 10-minute one, with Postgres restarts, every night.
+
 Report from the last run: [`docs/chaos-report.md`](docs/chaos-report.md). The same checker (`internal/chaos`) runs at the end of every integration test.
 
 ## Layout
 
 | Path | Contents |
 |---|---|
-| `cmd/sinuelo` | the single binary (`server`, `worker`, `dev`, `migrate`, `tenant create`, the operating CLI) |
+| `cmd/sinuelo` | the single binary (`server`, `worker`, `dev`, `migrate`, `tenant create`, `key`, the operating CLI) |
 | `internal/domain` | run/step states and valid transitions |
 | `internal/events` | event types and the reducer (journal → state) |
 | `internal/store` | Postgres: transactional append + projections, fencing |
@@ -290,7 +374,7 @@ Report from the last run: [`docs/chaos-report.md`](docs/chaos-report.md). The sa
 | `ui`, `internal/ui` | web UI (React + Vite) and the handler that serves the embedded build |
 | `sdk/python`, `sdk/typescript` | the SDKs: `Agent`, tools, async client and tool worker |
 | `examples` | runnable examples, most without a model key |
-| `site` | static landing page |
+| `site` | public website (React, prerendered); it reads `docs/`, `CHANGELOG.md` and `examples/README.md` |
 | `migrations` | SQL embedded in the binary |
 
 ## Contributing

@@ -16,6 +16,7 @@ import (
 	"github.com/ErnandesCavalheiro/sinuelo/internal/agent"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/domain"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/events"
+	"github.com/ErnandesCavalheiro/sinuelo/internal/llm"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/store"
 )
 
@@ -159,6 +160,8 @@ func (s *Server) storeError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", err.Error())
+	case errors.Is(err, llm.ErrUnpricedModel):
+		writeError(w, http.StatusUnprocessableEntity, "unpriced_model", err.Error())
 	case errors.Is(err, store.ErrConflict), errors.Is(err, events.ErrInvalidEvent):
 		writeError(w, http.StatusConflict, "conflict", err.Error())
 	default:

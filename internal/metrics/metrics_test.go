@@ -33,7 +33,7 @@ func TestJournalToPrometheus(t *testing.T) {
 		StepType: domain.StepLLMCall, Name: "model", IdempotencyKey: "k"}),
 		events.MustNew(events.StepStarted, events.StepRefPayload{StepKey: "llm:1"}))
 	feed(300*time.Millisecond, events.MustNew(events.StepCompleted, events.StepCompletedPayload{StepKey: "llm:1", Output: json.RawMessage(`{}`),
-		Usage: &events.Usage{Model: "claude-opus-5-5", InputTokens: 100, OutputTokens: 20, CostUSD: 0.0008}}))
+		Usage: &events.Usage{Model: "claude-opus-5-5", InputTokens: 100, CacheReadTokens: 60, OutputTokens: 20, CostUSD: 0.0008}}))
 	feed(2*time.Second, events.MustNew(events.RunCompleted, events.RunCompletedPayload{Output: json.RawMessage(`{}`)}))
 
 	var b strings.Builder
@@ -45,6 +45,7 @@ func TestJournalToPrometheus(t *testing.T) {
 		`sinuelo_step_duration_seconds_bucket{agent="support",type="LLM_CALL",name="model",outcome="completed",le="0.25"} 0`,
 		`sinuelo_step_duration_seconds_bucket{agent="support",type="LLM_CALL",name="model",outcome="completed",le="0.5"} 1`,
 		`sinuelo_llm_tokens_total{agent="support",model="claude-opus-5-5",direction="input"} 100`,
+		`sinuelo_llm_cached_tokens_total{agent="support",model="claude-opus-5-5",cache="read"} 60`,
 		`sinuelo_llm_cost_usd_total{agent="support",model="claude-opus-5-5"} 0.0008`,
 		`sinuelo_runs_finished_total{agent="support",status="COMPLETED"} 1`,
 		`sinuelo_run_duration_seconds_count{agent="support",status="COMPLETED"} 1`,

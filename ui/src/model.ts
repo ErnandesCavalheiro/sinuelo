@@ -32,6 +32,7 @@ export const EVENT: Record<string, { label: string; icon: IconName; tone: Tone }
   STEP_FAILED: { label: "Step failed", icon: "x", tone: "bad" },
   STEP_RETRY_SCHEDULED: { label: "Attempt failed, will retry", icon: "retry", tone: "wait" },
   STEP_UNKNOWN: { label: "Outcome unknown", icon: "question", tone: "you" },
+  STEP_DISPATCHED: { label: "Handed over", icon: "send", tone: "wait" },
   STEP_REQUEUED: { label: "Step sent back to the queue", icon: "retry", tone: "wait" },
   APPROVAL_REQUESTED: { label: "Approval requested", icon: "hand", tone: "you" },
   APPROVAL_DECIDED: { label: "Approval decided", icon: "check", tone: "ok" },
@@ -97,6 +98,7 @@ export function stepIndex(events: RunEvent[], steps: Step[]): Map<string, StepRe
 }
 
 const waitReason = (reason: string, until?: string, names?: Map<string, StepRef>) => {
+  if (reason === "tools") return "for tool workers to finish the calls";
   if (reason.startsWith("tool:")) return `for a tool worker to run ${names?.get(reason.slice(5))?.name ?? "a tool"}`;
   if (reason.startsWith("retry:")) return `to retry ${names?.get(reason.slice(6))?.name ?? "a step"}` + (until ? ` at ${timeOf(ms(until))}` : "");
   if (reason.startsWith("sleep")) return "sleeping" + (until ? ` until ${timeOf(ms(until))}` : "");
@@ -153,6 +155,8 @@ export function summarize(e: RunEvent, names: Map<string, StepRef>, startAttempt
     }
     case "STEP_RETRY_SCHEDULED":
       return `${p.error?.code ?? "error"}: ${brief(p.error?.message, 100)} · retry at ${timeOf(ms(p.retry_at))}`;
+    case "STEP_DISPATCHED":
+      return p.until ? `Sleeping until ${timeOf(ms(p.until))}` : "Sent to tool workers";
     case "STEP_UNKNOWN":
       return `Interrupted mid-call: ${brief(p.reason, 120)}`;
     case "STEP_REQUEUED":
@@ -265,8 +269,9 @@ export function buildLanes(events: RunEvent[], names: Map<string, StepRef>, end:
       case "RUN_WAITING": {
         close(run, t);
         const r: string = p.reason ?? "";
-        const kind: SegKind = r.startsWith("tool:") ? "waiting" : r.startsWith("retry:") ? "backoff" : "sleep";
-        start(run, { kind, from: t, label: r.startsWith("tool:") ? "Waiting for a tool" : r.startsWith("retry:") ? "Waiting to retry" : "Sleeping", detail: summarize(e, names) });
+        const tool = r.startsWith("tool:") || r === "tools";
+        const kind: SegKind = tool ? "waiting" : r.startsWith("retry:") ? "backoff" : "sleep";
+        start(run, { kind, from: t, label: tool ? "Waiting for a tool" : r.startsWith("retry:") ? "Waiting to retry" : "Sleeping", detail: summarize(e, names) });
         break;
       }
       case "RUN_SUSPENDED":
@@ -296,6 +301,7 @@ export function buildLanes(events: RunEvent[], names: Map<string, StepRef>, end:
         const l = laneFor(p.step_key);
         const s = open.get(l.key);
         if (s?.kind === "running") close(l, t, { kind: "ok", label: `Attempt ${s.attempt} succeeded`, detail: summarize(e, names) });
+        else if (s?.kind === "sleep") close(l, t, { kind: "sleep", label: "Slept" });
         else {
           close(l, t);
           l.segs.push({ kind: "ok", from: t, to: t, open: false, label: "Marked as done", detail: summarize(e, names) });
@@ -326,6 +332,14 @@ export function buildLanes(events: RunEvent[], names: Map<string, StepRef>, end:
         const s = open.get(l.key);
         close(l, t, s?.kind === "running" ? { kind: "unknown", label: `Attempt ${s.attempt} interrupted`, detail: summarize(e, names) } : undefined);
         start(l, { kind: "approval", from: t, label: "Waiting for someone to say what happened" });
+        break;
+      }
+      case "STEP_DISPATCHED": {
+        // A task is still the running attempt; a sleep is its own stretch.
+        if (!p.until) break;
+        const l = laneFor(p.step_key);
+        close(l, t);
+        start(l, { kind: "sleep", from: t, label: "Sleeping", detail: summarize(e, names) });
         break;
       }
       case "STEP_REQUEUED": {

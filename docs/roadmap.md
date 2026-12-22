@@ -5,9 +5,9 @@ Ordered by dependency: each phase uses what the previous one delivered. Every it
 | Phase | Items | Why this order |
 |---|---|---|
 | 0. Baseline | Throughput and latency benchmark | Measure before changing the queue, the journal or the scheduler. |
-| 1. Operations | Retention and compaction · Approval timeout · Webhooks | What someone needs before running it in production. Webhooks reuse the approval timeout's events. |
-| 2. Experience | Token streaming | Conversations already exist; replies arriving whole is the main gap. |
-| 3. Orchestration | Schedules · Sub-runs and parallel steps | Both create runs from the runtime itself; schedules are the simpler case and come first. |
+| 1. Performance | Overhead budget and comparison · Flat cost per step · Prompt caching of the history · Parallel tool calls · Token streaming | Moving an agent to Sinuelo must not make it slower or more expensive. Changes the engine and the event flow, so it comes before features built on them. |
+| 2. Operations | Retention and compaction · Approval timeout · Webhooks | What someone needs before running it in production. Webhooks reuse the approval timeout's events. |
+| 3. Orchestration | Schedules · Sub-runs | Both create runs from the runtime itself; schedules are the simpler case and come first. |
 | 4. Adoption | Adapters | Wrap a stable API: done last so they do not chase changes. |
 
 ---
@@ -17,6 +17,8 @@ Ordered by dependency: each phase uses what the previous one delivered. Every it
 ### Throughput and latency benchmark
 
 A `cmd/bench` (and `make bench`) that drives the real runtime with `fake:echo` and fake tools, so neither model nor tool latency is measured.
+
+**Status: published in [`benchmark.md`](benchmark.md), and the problems it found first are fixed.** Still open: the 100 and 10k-run cases, Postgres CPU, and the check in CI.
 
 - **Scenarios:**
   - `steps`: N runs of K model steps, no tools: the runtime's own overhead per step.
@@ -33,7 +35,87 @@ A `cmd/bench` (and `make bench`) that drives the real runtime with `fake:echo` a
 
 ---
 
-## Phase 1 — Operations
+## Phase 1 — Performance
+
+The goal: **an agent moved to Sinuelo is not slower, and does not cost more in tokens, than the same agent on what it used before.** Durability has a price (every step is written to Postgres), so the promise is a small, published budget checked in CI, not zero overhead. Items are in priority order.
+
+### Overhead budget and comparison
+
+Today's benchmark measures the runtime's throughput with 5-step runs. It does not say what an adopter gains or loses.
+
+- **Budget** (initial targets, to confirm with the first measurement):
+
+  | What | Target |
+  |---|---|
+  | Overhead per step at low load, p95 | ≤ 50 ms (5% of a 1 s model call) |
+  | Step 1000 against step 10 of the same run, p50 | ≤ 1.5× |
+  | Time to first token added over calling the provider directly, p95 | ≤ 100 ms |
+  | N parallel tool calls | the slowest call plus the overhead, not the sum |
+  | Input tokens billed at full price | no more than a direct loop with prompt caching |
+
+- **New bench scenarios:** `long` (one run of 1000 steps, with small and with 4 KB outputs), `fanout` (a reply with 5 slow tool calls), `ttft` (once streaming exists).
+- **Comparison:** the same agent, fake model and fake tools on a plain loop calling the provider, LangGraph with its Postgres checkpointer, DBOS and Temporal. Same machine and Postgres; code in the repo so anyone can rerun it. Publish the cases Sinuelo loses too, and say which guarantees each setup gives.
+- **CI:** compare each PR with its base on the same runner, interleaved. The `steps` case varies ≈20% between rounds, so the threshold must sit above the measured noise.
+
+**Done when:** `docs/benchmark.md` has the comparison and the budget, and CI fails a PR that breaks the budget.
+
+### Flat cost per step
+
+**Status (2026-12-22): done for the worker's appends; the 1.5× target is met at the median, not in every round.** Last 50 steps of a 1000-step run against steps 2–50: ×1.26 tiny outputs, ×0.93 4 KB, ×1.21 HTTP tool (medians of 6 rounds; 2 of the 18 measurements were above 1.5, at ×1.73 and ×1.75, and one more at ×1.95). Before: ×8.8, ×12.5, ×13.3. Still open: tool workers, approvals and messages replay the whole journal (≈25 ms for a 1000-step run). Numbers in [`benchmark.md`](benchmark.md#long-runs).
+
+The problem, as measured before: `appendTx` reads and reduces the run's whole journal on every append, inside the transaction that holds the run's row lock. A step does three appends, so total work grows with the square of the run's length. One run, one worker, instant model and tools (2026-12-22, Linux, 4 CPUs, local Postgres 16; one round, so read the trend and not the exact values):
+
+| Steps already in the run | Per step p50, tiny outputs | Per step p50, 4 KB tool results |
+|---|---|---|
+| 0–99 | 4.5 ms | 14.6 ms |
+| 300–399 | 12.0 ms | 34.3 ms |
+| 700–799 | 20.5 ms | 48.0 ms |
+| 900–999 | 28.0 ms | not measured |
+
+Next to a model call this is small for one run; the cost lands on the shared Postgres, which is already the bottleneck.
+
+- **Incremental append:** the worker that holds the lease already has the state. Under the row lock, read only the events after its last sequence and apply them. Fencing and validation stay the same.
+- **Other writers** (task completion, approvals, messages) still replay everything; measure them before adding a snapshot (Phase 2, long runs).
+
+**Done when:** the `long` scenario meets the 1.5× target, a test proves the incremental state equals `Reduce(journal)`, and `make chaos` keeps `violations: 0`.
+
+### Prompt caching of the history
+
+The Anthropic adapter puts a cache breakpoint only on the system prompt, so the message history, the part that grows, is sent uncached on every step.
+
+- **Cache breakpoint on the latest turn** as well, so each call reuses the prefix of the previous one.
+- **Usage:** record cache writes and reads separately and price them as such; today they count as normal input, so the reported cost, and `max_cost`, are off.
+
+**Done when:** a test checks the breakpoints in the request, and the run page and the metrics show cached tokens.
+
+**Status (2026-12-22): done**, checked against a stub of the API only: no call to a real provider has confirmed the cache hit rate or the billed amounts.
+
+### Parallel tool calls
+
+**Status (2026-12-22): done.** Five 2 s calls take 2.07 s over HTTP (10.07 s before) and 2.25 s with tool workers (11.08 s before); numbers in [`benchmark.md`](benchmark.md#parallel-tool-calls), design in [`decisions.md`](decisions.md#parallel-tool-calls). Still open: tool workers, approvals and messages replay the whole journal on each write, so a wide reply late in a very long run pays that once per result; no measurement above 5 calls.
+
+The problem: tool calls in one model reply ran one after the other: five 2 s calls took 10 s, where a framework that runs them in parallel takes 2 s.
+
+- **Scheduling:** schedule them together and resume when all finish; each keeps its own step, retries, approval and `UNKNOWN` handling. A concurrency limit per run.
+- **Opt-out:** a way to keep calls in order, for tools that depend on it.
+
+**Done when:** the `fanout` scenario meets the budget, and chaos runs with parallel steps keep `violations: 0`, with a new invariant: the next model call starts only after every call of the reply is resolved.
+
+### Token streaming
+
+Closes the open question in `decisions.md` and the "Not yet" in Conversations.
+
+- **Not in the journal:** deltas are ephemeral. The journal keeps only the complete reply (`AGENT_REPLIED`, `STEP_COMPLETED`), so replay and guarantees do not change.
+- **Path:** the worker streams from Anthropic/OpenAI and publishes deltas to the server; the SSE endpoint `GET /v1/runs/{id}/events` emits `step.delta` frames between persisted events. With workers in other processes, the channel is Postgres `NOTIFY` (small payloads) or a direct worker → API stream; choose using the benchmark.
+- **Crash during a stream:** the client gets a `step.reset` and the retried step streams again from the start; the UI and the SDKs discard the partial text.
+- **SDKs:** `async for chunk in run.reply_stream()` in Python, `for await` in TypeScript; `reply()` keeps working.
+- **UI and examples:** the web chat example and the run page show text as it arrives.
+
+**Done when:** a test kills a worker mid-stream and the client receives `step.reset` and then the full reply exactly once in the journal; the time to first token Sinuelo adds is in the benchmark and within the budget.
+
+---
+
+## Phase 2 — Operations
 
 ### Retention and compaction of `run_events`
 
@@ -43,7 +125,7 @@ Closes the open question in `decisions.md`.
 - **Deletion:** a background job in the server deletes finished runs older than the policy in small batches (events, steps, tasks, approvals), with a metric of rows deleted.
 - **Archive (optional):** before deleting, export the run's journal as JSONL to a directory or S3-compatible storage; `sinuelo runs export <id>` does the same on demand.
 - **Partitioning:** evaluate monthly partitioning of `run_events` by `created_at` with the benchmark's numbers; dropping a partition is cheaper than `DELETE`. Decide from the data, not up front.
-- **Long runs:** a conversation or a sleeping pipeline can have thousands of events. Compaction means a snapshot event with the projection and the conversation so far; replay starts from the latest snapshot. Only if the benchmark shows replay cost growing with length.
+- **Long runs:** a conversation or a sleeping pipeline can have thousands of events. Compaction means a snapshot event with the projection and the conversation so far; replay starts from the latest snapshot. Replay cost does grow with length; do this only if it is still over budget after the incremental append in Phase 1.
 - **CLI/UI:** `sinuelo tenant set --retention-days N`; the run page says when a run will be deleted.
 
 **Done when:** an integration test proves that finished runs past the policy disappear and active runs of any age stay, and the chaos run keeps `violations: 0` with the job running.
@@ -70,22 +152,6 @@ Closes the open question in `decisions.md`.
 
 ---
 
-## Phase 2 — Experience
-
-### Token streaming
-
-Closes the open question in `decisions.md` and the "Not yet" in Conversations.
-
-- **Not in the journal:** deltas are ephemeral. The journal keeps only the complete reply (`AGENT_REPLIED`, `STEP_COMPLETED`), so replay and guarantees do not change.
-- **Path:** the worker streams from Anthropic/OpenAI and publishes deltas to the server; the SSE endpoint `GET /v1/runs/{id}/events` emits `step.delta` frames between persisted events. With workers in other processes, the channel is Postgres `NOTIFY` (small payloads) or a direct worker → API stream; choose using the benchmark.
-- **Crash during a stream:** the client gets a `step.reset` and the retried step streams again from the start; the UI and the SDKs discard the partial text.
-- **SDKs:** `async for chunk in run.reply_stream()` in Python, `for await` in TypeScript; `reply()` keeps working.
-- **UI and examples:** the web chat example and the run page show text as it arrives.
-
-**Done when:** a test kills a worker mid-stream and the client receives `step.reset` and then the full reply exactly once in the journal; time to first token is in the benchmark.
-
----
-
 ## Phase 3 — Orchestration
 
 ### Schedules
@@ -97,15 +163,14 @@ Closes the open question in `decisions.md` and the "Not yet" in Conversations.
 
 **Done when:** with servers killed during firings, each fire time yields exactly one run (new chaos invariant).
 
-### Sub-runs and parallel steps
+### Sub-runs
 
 - **Sub-run:** a tool whose executor is another agent (`executor: {type: "agent", agent: "researcher"}`). Starting it records the child's id in the parent's journal; the parent waits (`RUN_WAITING` with reason `child`, holding no worker) and resumes with the child's output as the `tool_result`.
 - **Idempotency:** the child's idempotency key comes from the parent's `step_key`, so a crashed parent that retries the step finds the same child instead of creating another.
 - **Propagation:** cancelling the parent cancels children; a child's approvals show the parent in the UI; cost and limits roll up to the parent (`max_cost` applies to the tree).
-- **Parallel tool calls:** when the model returns several tool calls in one reply, schedule them together and resume when all finish; each keeps its own step, retries and `UNKNOWN` handling. A concurrency limit per run.
 - **UI:** the run page shows children as nested rows in the timeline; the trace keeps child runs linked to the parent span.
 
-**Done when:** chaos runs with parent/child and parallel steps keep `violations: 0`, with new invariants: no child created twice for one parent step, and a parent completes only after all its children reach a final state.
+**Done when:** chaos runs with parent/child runs keep `violations: 0`, with new invariants: no child created twice for one parent step, and a parent completes only after all its children reach a final state.
 
 ---
 
@@ -126,4 +191,4 @@ Thin layers over the SDKs and the HTTP API, each in its own package with an exam
 
 ## Not on this roadmap yet
 
-Cost limits per run and tenant, API key scopes and rate limiting, upgrade and backup guide, replay and evals from the journal. Their order depends on what Phase 0 and real use show.
+Cost limits per run and tenant, API key scopes and rate limiting, upgrade and backup guide, replay and evals from the journal. Their order depends on what the benchmarks and real use show.

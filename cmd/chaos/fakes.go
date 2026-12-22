@@ -14,10 +14,12 @@ import (
 
 // ---- fake Anthropic ----
 //
-// Stateless: the plan comes from the first user message ("plan:a,b,c
-// nonce:X"). The model calls the plan's tools in order, one per turn, then
-// answers with text. Tool ids derive from the nonce, so a re-run LLM step
-// asks for the same call.
+// Stateless: the plan comes from the first user message ("plan:a+b,c
+// nonce:X"). Each comma-separated group is one reply, asking for all of its
+// "+"-separated tools at once; then the model answers with text. Tool ids
+// derive from the nonce, so a re-run LLM step asks for the same calls. A
+// request that does not carry a result for every call so far, in the order of
+// the calls, is refused: the run fails, and the harness reports it.
 
 type fakeModel struct {
 	faultRate float64
@@ -60,28 +62,49 @@ func (m *fakeModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	first := textOf(req.Messages[0].Content)
 	plan, nonce := parsePlan(first)
-	done := 0
+	turn := 0
+	var results []string
 	for _, msg := range req.Messages {
+		if msg.Role == "assistant" {
+			turn++
+		}
 		var blocks []map[string]any
 		if json.Unmarshal(msg.Content, &blocks) != nil {
 			continue
 		}
 		for _, b := range blocks {
 			if b["type"] == "tool_result" {
-				done++
+				id, _ := b["tool_use_id"].(string)
+				results = append(results, id)
 			}
 		}
 	}
+	done := 0 // calls asked for before this turn
+	for _, group := range plan[:min(turn, len(plan))] {
+		done += len(group)
+	}
+	ok := len(results) == done
+	for i := 0; ok && i < done; i++ {
+		ok = results[i] == fmt.Sprintf("toolu_%s_%d", nonce, i)
+	}
+	if !ok {
+		m.count("bad_history")
+		w.WriteHeader(400)
+		_, _ = io.WriteString(w, `{"type":"error","error":{"type":"invalid_request_error","message":"chaos: tool results missing or out of order"}}`)
+		return
+	}
 	var content any
 	stop := "end_turn"
-	if done < len(plan) {
-		tool := plan[done]
-		input := map[string]any{"id": fmt.Sprintf("%s-%d", nonce, done)}
-		if tool == "sleep" {
-			input = map[string]any{"seconds": 1 + rand.IntN(2)}
+	if turn < len(plan) {
+		var blocks []map[string]any
+		for i, tool := range plan[turn] {
+			input := map[string]any{"id": fmt.Sprintf("%s-%d", nonce, done+i)}
+			if tool == "sleep" {
+				input = map[string]any{"seconds": 1 + rand.IntN(2)}
+			}
+			blocks = append(blocks, map[string]any{"type": "tool_use", "id": fmt.Sprintf("toolu_%s_%d", nonce, done+i), "name": tool, "input": input})
 		}
-		content = []map[string]any{{"type": "tool_use", "id": fmt.Sprintf("toolu_%s_%d", nonce, done), "name": tool, "input": input}}
-		stop = "tool_use"
+		content, stop = blocks, "tool_use"
 	} else {
 		content = []map[string]any{{"type": "text", "text": fmt.Sprintf("done %s after %d tools", nonce, done)}}
 	}
@@ -111,10 +134,12 @@ func textOf(raw json.RawMessage) string {
 	return b.String()
 }
 
-func parsePlan(s string) (plan []string, nonce string) {
+func parsePlan(s string) (plan [][]string, nonce string) {
 	for _, f := range strings.Fields(s) {
 		if v, ok := strings.CutPrefix(f, "plan:"); ok && v != "" {
-			plan = strings.Split(v, ",")
+			for _, group := range strings.Split(v, ",") {
+				plan = append(plan, strings.Split(group, "+"))
+			}
 		}
 		if v, ok := strings.CutPrefix(f, "nonce:"); ok {
 			nonce = v

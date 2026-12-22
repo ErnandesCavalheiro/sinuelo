@@ -1,0 +1,31 @@
+name: Bug report
+description: Something does not work as documented.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Security problem?** Do not report it here: use [private vulnerability reporting](https://github.com/ErnandesCavalheiro/sinuelo/security/advisories/new) (see SECURITY.md).
+  - type: textarea
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what you got instead.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: How to reproduce
+      description: The smallest agent, tool or command that shows it.
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Versions
+      description: "`sinuelo version`, the SDK and its version, Postgres and the OS."
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Logs
+      description: Server, worker or `sinuelo doctor` output. Remove API keys and private data.
+      render: shell

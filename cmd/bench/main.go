@@ -12,6 +12,24 @@
 //	tools     model → tool (SDK protocol, /v1/tasks/poll) → model: the tool round trip
 //	approval  model → approval → tool → model, approved by the bench as soon as it appears
 //	idle      one 1-step run every -idle-gap with one worker: latency at low load
+//	long      one run of -long-steps steps on one worker: does a step get slower as
+//	          the run grows? Not in the default list because it takes minutes.
+//	fanout    model → one reply with -fanout-calls tool calls that take -tool-delay each →
+//	          model. A run that runs them together takes about one delay, one that runs
+//	          them in turn takes the sum. Variants: fanout-http and fanout-worker.
+//	          Not in the default list: the time is mostly the tools' own.
+//
+//	go run ./cmd/bench -scenarios fanout -fanout-runs 5      # both variants
+//	go run ./cmd/bench -scenarios long                       # all variants
+//	go run ./cmd/bench -scenarios long -long-variants tiny   # one of them
+//
+// The long variants (-long-variants):
+//
+//	tiny    model steps with tiny outputs (the runtime alone)
+//	4kb     model steps with 4 KB outputs (journal size)
+//	agent   model → HTTP tool with a 4 KB result, repeated (conversation rebuild too)
+//	worker  model → tool in an SDK-style worker, repeated: the run is released and
+//	        claimed again for every tool call
 //
 // Each case gets a fresh tenant and freshly started workers. Latencies come
 // from the timestamps the runtime itself writes (runs, steps, approvals), so
@@ -28,6 +46,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -50,6 +69,7 @@ import (
 type options struct {
 	bin, dbURL, logDir string
 	steps              int
+	longSteps          int
 	idleRuns           int
 	idleGap            time.Duration
 	creators           int
@@ -58,12 +78,16 @@ type options struct {
 	poolMax            int
 	batch              bool
 	logLevel           string
+	fanoutCalls        int
+	fanoutRuns         int
+	fanoutParallel     int
+	toolDelay          time.Duration
 }
 
 func main() {
 	var (
 		o         options
-		scenarios = flag.String("scenarios", "steps,tools,approval,idle", "comma-separated: steps, tools, approval, idle")
+		scenarios = flag.String("scenarios", "steps,tools,approval,idle", "comma-separated: steps, tools, approval, idle, long, fanout")
 		workers   = flag.String("workers", "1,4,16", "comma-separated worker process counts")
 		runs      = flag.String("runs", "200,1000", "comma-separated run counts per case")
 		jsonOut   = flag.String("json", "", "write the results as JSON to this file")
@@ -75,6 +99,12 @@ func main() {
 		"Postgres URL; use a database of its own: its workers serve every tenant in it (created if missing)")
 	flag.StringVar(&o.logDir, "logs", filepath.Join("bin", "bench-logs"), "process logs")
 	flag.IntVar(&o.steps, "steps", 5, "model steps per run in the steps scenario")
+	flag.IntVar(&o.longSteps, "long-steps", 1000, "steps of the run in the long scenario")
+	flag.IntVar(&o.fanoutCalls, "fanout-calls", 5, "tool calls in the reply of the fanout scenario")
+	flag.IntVar(&o.fanoutRuns, "fanout-runs", 5, "runs in the fanout scenario")
+	flag.IntVar(&o.fanoutParallel, "fanout-max-parallel", 0, "max_parallel_tools of the fanout agent; 0 = the runtime's default, 1 = one at a time")
+	flag.DurationVar(&o.toolDelay, "tool-delay", 2*time.Second, "how long each tool call of the fanout scenario takes")
+	longVariants := flag.String("long-variants", "tiny,4kb,agent,worker", "comma-separated variants of the long scenario")
 	flag.IntVar(&o.idleRuns, "idle-runs", 20, "runs in the idle scenario")
 	flag.DurationVar(&o.idleGap, "idle-gap", 1500*time.Millisecond, "time between runs in the idle scenario")
 	flag.IntVar(&o.creators, "creators", 16, "concurrent clients creating runs")
@@ -105,6 +135,18 @@ func main() {
 	for _, sc := range split(*scenarios) {
 		if sc == "idle" { // one case: the point is low load
 			results = append(results, runCase(ctx, st, o, sc, 1, o.idleRuns))
+			continue
+		}
+		if sc == "long" { // one run, one worker: the point is the run's length
+			for _, v := range split(*longVariants) {
+				results = append(results, runCase(ctx, st, o, "long-"+v, 1, 1))
+			}
+			continue
+		}
+		if sc == "fanout" { // one worker: how the calls of one reply are scheduled
+			for _, v := range []string{"http", "worker"} {
+				results = append(results, runCase(ctx, st, o, "fanout-"+v, 1, o.fanoutRuns))
+			}
 			continue
 		}
 		for _, w := range ints(*workers) {
@@ -158,6 +200,16 @@ type result struct {
 	BytesPerRun   float64 `json:"journal_bytes_per_run"`
 	MaxConns      int     `json:"pg_max_connections"`
 	LockWaits     int     `json:"pg_lock_wait_samples"`
+	Long          *long   `json:"long,omitempty"` // long scenarios only
+}
+
+// long is how the time per step (one step's end to the next one's) changes
+// over one run.
+type long struct {
+	Early   float64   `json:"early_p50_ms"`    // steps 2–50
+	Late    float64   `json:"late_p50_ms"`     // the last 50 steps
+	Ratio   float64   `json:"late_over_early"` // Late / Early
+	Buckets []float64 `json:"bucket_p50_ms"`   // every 100 steps
 }
 
 func (r result) key() string { return fmt.Sprintf("%s/w%d/r%d", r.Scenario, r.Workers, r.Runs) }
@@ -180,7 +232,7 @@ func runCase(ctx context.Context, st *store.Store, o options, scenario string, w
 
 	cctx, stop := context.WithCancel(ctx)
 	defer stop()
-	if scenario == "tools" || scenario == "approval" {
+	if scenario == "tools" || scenario == "approval" || scenario == "long-worker" || scenario == "fanout-worker" {
 		for i := range o.toolWorkers {
 			go c.toolWorker(cctx, fmt.Sprintf("bench-tools-%d", i))
 		}
@@ -202,6 +254,10 @@ func runCase(ctx context.Context, st *store.Store, o options, scenario string, w
 		c.measureTasks(ctx, &r)
 	}
 	r.Scenario, r.Workers, r.Runs = scenario, workers, runs
+	if strings.HasPrefix(scenario, "long-") {
+		r.Long = c.measureLong(ctx)
+		log.Printf("  per step p50: %.1fms (steps 2–50), %.1fms (last 50), ×%.2f", r.Long.Early, r.Long.Late, r.Long.Ratio)
+	}
 	r.MaxConns, r.LockWaits = samp.maxConns, samp.lockWaits
 	log.Printf("  %.1f runs/s, %.1f steps/s, total p50 %.0fms p99 %.0fms", r.RunsPerSec, r.StepsPerSec, r.Total.P50, r.Total.P99)
 	return r
@@ -222,6 +278,7 @@ type bcase struct {
 	key, api  string
 	mu        sync.Mutex
 	procs     []*exec.Cmd
+	tool      *httptest.Server
 }
 
 func (c *bcase) start(name string) {
@@ -257,6 +314,10 @@ func (c *bcase) stopAll() {
 		_ = p.Process.Kill()
 	}
 	c.procs = nil
+	if c.tool != nil {
+		c.tool.Close()
+		c.tool = nil
+	}
 }
 
 func (c *bcase) waitHealthy() {
@@ -306,8 +367,38 @@ func (c *bcase) createAgent() string {
 	case "approval":
 		cfg = map[string]any{"model": "script:bench", "instructions": "bench", "tools": []any{tool(true)},
 			"script": []any{call(1), map[string]any{"text": "done"}}}
+	case "fanout-http", "fanout-worker":
+		var calls []any
+		for i := range c.opts.fanoutCalls {
+			calls = append(calls, map[string]any{"name": "echo", "input": map[string]any{"n": i}})
+		}
+		t := tool(false)
+		if c.scenario == "fanout-http" {
+			t["executor"] = map[string]any{"type": "http", "url": c.startTool()}
+		}
+		cfg = map[string]any{"model": "script:bench", "instructions": "bench", "tools": []any{t},
+			"script": []any{map[string]any{"tool_calls": calls}, map[string]any{"text": "done"}}}
+		if c.opts.fanoutParallel > 0 {
+			cfg["max_parallel_tools"] = c.opts.fanoutParallel
+		}
+	case "long-tiny":
+		cfg = map[string]any{"model": "fake:echo", "fake": map[string]any{"steps": c.opts.longSteps}}
+	case "long-4kb":
+		cfg = map[string]any{"model": "fake:echo", "fake": map[string]any{"steps": c.opts.longSteps, "output_bytes": 4096}}
+	case "long-agent", "long-worker":
+		// Each round is a model call and a tool call; the last reply ends it.
+		var script []any
+		for i := range c.opts.longSteps / 2 {
+			script = append(script, call(i))
+		}
+		script = append(script, map[string]any{"text": "done"})
+		t := tool(false)
+		if c.scenario == "long-agent" {
+			t["executor"] = map[string]any{"type": "http", "url": c.startTool()}
+		}
+		cfg = map[string]any{"model": "script:bench", "instructions": "bench", "tools": []any{t}, "script": script}
 	default:
-		fatalf("unknown scenario %q (steps, tools, approval, idle)", c.scenario)
+		fatalf("unknown scenario %q (steps, tools, approval, idle, long)", c.scenario)
 	}
 	var a struct{ ID string }
 	if code := c.call("POST", "/v1/agents", map[string]any{"name": agentName, "configuration": cfg}, &a); code >= 300 {
@@ -321,7 +412,11 @@ func (c *bcase) createAgent() string {
 func (c *bcase) createRuns(agentID string, n int) []float64 {
 	lat := make([]float64, n)
 	body := func(i int) map[string]any {
-		return map[string]any{"agent_id": agentID, "input": map[string]any{"message": "bench " + strconv.Itoa(i)}}
+		b := map[string]any{"agent_id": agentID, "input": map[string]any{"message": "bench " + strconv.Itoa(i)}}
+		if strings.HasPrefix(c.scenario, "long-") {
+			b["limits"] = map[string]any{"max_steps": 2 * c.opts.longSteps}
+		}
+		return b
 	}
 	one := func(i int) {
 		t := time.Now()
@@ -395,7 +490,7 @@ func (c *bcase) measure(ctx context.Context, wall time.Duration, creates []float
 		WHERE tenant_id = $1 AND completed_at IS NOT NULL AND started_at IS NOT NULL AND type <> 'APPROVAL'`))
 	r.StepGap = percentiles(q(`SELECT g FROM (
 			SELECT EXTRACT(EPOCH FROM started_at - LAG(completed_at) OVER (PARTITION BY run_id ORDER BY sequence)) * 1000 AS g
-			FROM steps WHERE tenant_id = $1 AND type <> 'APPROVAL') s WHERE g IS NOT NULL`))
+			FROM steps WHERE tenant_id = $1 AND type <> 'APPROVAL') s WHERE g >= 0`)) // calls that ran together have no gap
 	if c.scenario == "approval" {
 		d := percentiles(q(`SELECT EXTRACT(EPOCH FROM r.completed_at - a.decided_at) * 1000 FROM approvals a JOIN runs r ON r.id = a.run_id
 			WHERE a.tenant_id = $1 AND a.decided_at IS NOT NULL AND r.completed_at IS NOT NULL`))
@@ -416,6 +511,47 @@ func (c *bcase) measure(ctx context.Context, wall time.Duration, creates []float
 		r.EventsPerRun, r.BytesPerRun = events/n, bytes/n
 	}
 	return r
+}
+
+// startTool serves a tool that answers with 4 KB, for the long-agent case and,
+// after -tool-delay, the fanout one.
+func (c *bcase) startTool() string {
+	body, _ := json.Marshal(map[string]string{"result": strings.Repeat("x", 4096)})
+	var delay time.Duration
+	if strings.HasPrefix(c.scenario, "fanout-") {
+		delay = c.opts.toolDelay
+	}
+	c.tool = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(delay)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(body)
+	}))
+	return c.tool.URL
+}
+
+// measureLong reads the time between consecutive steps of the case's one run.
+func (c *bcase) measureLong(ctx context.Context) *long {
+	rows, err := c.st.Pool.Query(ctx, `SELECT g FROM (
+			SELECT sequence, (EXTRACT(EPOCH FROM completed_at - LAG(completed_at) OVER (ORDER BY sequence)) * 1000)::float8 AS g
+			FROM steps WHERE tenant_id = $1) s WHERE g IS NOT NULL ORDER BY sequence`, c.tenant)
+	must(err)
+	defer rows.Close()
+	var gaps []float64 // gaps[i] is the time step i+2 took
+	for rows.Next() {
+		var v float64
+		must(rows.Scan(&v))
+		gaps = append(gaps, v)
+	}
+	must(rows.Err())
+	if len(gaps) < 100 {
+		fatalf("long: only %d steps to measure; use -long-steps 100 or more", len(gaps))
+	}
+	l := &long{Early: percentiles(gaps[:49]).P50, Late: percentiles(gaps[len(gaps)-50:]).P50}
+	l.Ratio = l.Late / l.Early
+	for i := 0; i+50 <= len(gaps); i += 100 {
+		l.Buckets = append(l.Buckets, percentiles(gaps[i:min(i+100, len(gaps))]).P50)
+	}
+	return l
 }
 
 // measureTasks compares when each task reached a tool worker (this
@@ -539,6 +675,9 @@ func (c *bcase) toolWorker(ctx context.Context, id string) {
 		for _, t := range tasks {
 			go func() {
 				defer func() { <-sem }()
+				if c.scenario == "fanout-worker" {
+					time.Sleep(c.opts.toolDelay)
+				}
 				post("/v1/tasks/"+t.ID+"/complete", map[string]any{"fencing_token": t.FencingToken, "output": t.Input})
 			}()
 		}
@@ -621,14 +760,21 @@ func report(e envInfo, rs []result) {
 	fmt.Println()
 	fmt.Println("==== Sinuelo benchmark ====")
 	fmt.Printf("%s · %s · %d CPUs · %s · Postgres %s · commit %s\n\n", e.Date, e.OS, e.CPUs, e.Go, e.Postgres, e.Commit)
-	fmt.Printf("%-9s %3s %5s  %8s %8s  %-17s %-17s %-17s %-17s  %6s %7s %5s %5s\n",
+	fmt.Printf("%-11s %3s %5s  %8s %8s  %-17s %-17s %-17s %-17s  %6s %7s %5s %5s\n",
 		"scenario", "wkr", "runs", "runs/s", "steps/s", "queue p50/p99", "step gap p50/p99", "step p50/p99", "total p50/p99", "ev/run", "B/run", "conns", "locks")
 	for _, r := range rs {
-		fmt.Printf("%-9s %3d %5d  %8.1f %8.1f  %-17s %-17s %-17s %-17s  %6.1f %7.0f %5d %5d\n",
+		fmt.Printf("%-11s %3d %5d  %8.1f %8.1f  %-17s %-17s %-17s %-17s  %6.1f %7.0f %5d %5d\n",
 			r.Scenario, r.Workers, r.Runs, r.RunsPerSec, r.StepsPerSec, pp(r.Queue), pp(r.StepGap), pp(r.StepDuration), pp(r.Total),
 			r.EventsPerRun, r.BytesPerRun, r.MaxConns, r.LockWaits)
 		if r.Stalled > 0 {
 			fmt.Printf("          ! %d runs sat > 5 s after RUN_STARTED; logs: %s\n", r.Stalled, r.Logs)
+		}
+		if l := r.Long; l != nil {
+			fmt.Printf("          per step p50: %s ms (steps 2–50) → %s ms (last 50), ×%.2f · by 100 steps:", short(l.Early), short(l.Late), l.Ratio)
+			for _, b := range l.Buckets {
+				fmt.Printf(" %s", short(b))
+			}
+			fmt.Println()
 		}
 		if r.Failed > 0 {
 			fmt.Printf("          ! %d runs failed\n", r.Failed)

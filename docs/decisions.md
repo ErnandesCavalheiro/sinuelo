@@ -61,11 +61,11 @@ Transitions are validated in Go and by `CHECK` constraints.
 - Retries are **always per step**, never for the whole run. A retry schedules `available_at` instead of sleeping in the worker.
 - Exponential backoff with jitter: at most 5 attempts, 1s initial, 30s maximum, multiplier 2, jitter 0.2. The policy is configurable per tool and per agent.
 - Error classification follows the table in section 9 of the spec. `429` honors `Retry-After`.
-- Timeouts have a default per step (LLM 120s, tool 60s) and per run (`max_duration`, default 24h).
+- Timeouts have a default per step (LLM 120s, tool 60s) and, when set, per run (`max_duration`; the planned 24h default is not implemented).
 
 ## D7. Limits
 
-`max_steps` (default 25), `max_cost` (USD, computed from a per-model price table in the config) and `max_duration`.
+`max_steps` (the planned default of 25 is not implemented: unset means no limit), `max_cost` (USD, computed from a per-model price table in the config) and `max_duration`.
 When a limit is exceeded, the run becomes `SUSPENDED` with the reason `limit_exceeded`. The user can raise the limit and resume, or cancel.
 
 ## D8. Human-in-the-loop and timers
@@ -82,6 +82,7 @@ Cooperative. `POST /cancel` writes `cancel_requested_at`. The worker checks it o
 
 - `tenant_id UUID NOT NULL` on every table from migration 001. Every query filters by tenant.
 - API key auth: an `Authorization: Bearer sk_...` header, stored as a SHA-256 hash in `api_keys` (with a visible prefix).
+- Keys are created, listed and revoked by the operator with `sinuelo key`, against the database. The HTTP API has no key management, so a leaked key cannot mint or revoke keys. A key is revoked by setting `revoked_at`, which authentication reads on every request; an event stream already open is not cut. Keys have no scopes yet.
 - Tool workers use the tenant's API key.
 - LLM provider secrets live in the runtime's environment variables in the MVP and never go into payloads. A per-tenant secret store is left for the hardening phase.
 
@@ -180,6 +181,7 @@ The spec's endpoints, plus these:
   - Counters are per process: each process counts what it wrote, so the sum across processes counts each event once.
   - Queue gauges are read from Postgres at scrape time.
   - Labels never use a run id.
+- **Who can read metrics:** they span tenants, so API keys do not apply. `SINUELO_METRICS_ADDR` moves them off the API port (serving them on both would leave the public one open), and `SINUELO_METRICS_TOKEN` requires a bearer token on whichever serves them. With neither set, `/metrics` stays open on the API port, as before.
 - **Trace id = run id:** spans are built after the fact from the journal's timestamps, with ids derived from the run and the step. Different processes contribute to the same trace without propagating context. An attempt cut short by a crash becomes a sibling span of the one that completed. The run's span is exported only when the run ends.
 - **Tasks routed by agent and tool** (migration 4): the task stores the name of the run's agent, and the tool worker declares what it serves as `serves: {"<agent>": ["<tool>", ...]}`.
   - Before this, routing used only the tool name, so a worker for another agent with a tool of the same name could receive the call and run the wrong code.
@@ -221,8 +223,96 @@ The spec's endpoints, plus these:
 
 - **Runs are claimed by `created_at`, not by `available_at`.** `available_at` only says *when* a run may be claimed (backoff, sleeps); among claimable runs the oldest goes first. A run resuming after a tool, an approval or a sleep used to get `available_at = NOW()` and wait behind every run created since; under load that put ~300 ms of queueing between a tool's result and the next model call. Measured in `docs/benchmark.md` (finding 2).
 
+## TypeScript SDK distribution
+
+- **Ship `sdk/typescript` as the `sinuelo` npm package with semver versions.** The package includes built ESM JavaScript, declarations, and its README; Zod is the only runtime dependency. It targets Node.js 20+ because the client and tool worker use Node APIs. Cloudflare Workers and other edge runtimes are outside this SDK's runtime contract.
+- **Build and verify an npm tarball before release.** CI packs the SDK, installs it with Zod into an isolated consumer, and imports its public entry point. A `sdk-typescript-v<version>` tag runs checks and publishes with npm provenance through GitHub Actions trusted publishing.
+- **0.1.0 is published.** `sinuelo@0.1.0` has been on npm since 2026-12-19. Later versions are released by tag, which needs this repository configured as the package's trusted publisher.
+- **Run outputs stay untrusted JSON.** `RunResult.output` remains `unknown` and consumers validate it against their own schema, because the result shape is defined by each agent and its tools.
+
+## HTTP tool limits
+
+Agent configurations come from API clients, while HTTP tools are called by the Go worker, with the worker's environment and network. So the operator grants access on the worker; the configuration cannot.
+
+- **Environment variables are bound to hosts** by `SINUELO_TOOL_ENV` (`NAME=host[:port]`, comma-separated). Empty by default. This breaks `env:NAME` headers that relied on reading any variable. Binding the variable to hosts, and not only listing its name, matters because the agent also chooses the URL. A binding applies to every tenant; per-tenant secrets are still left for later (D10).
+- **Checked at execution**, so runs whose agent snapshot predates a policy are covered too.
+- **A refused call is permanent.** Nothing was sent (D5), and only a change of configuration would change the result, so retrying does not help. The model receives the error, which names the variable and the setting.
+- **Redirects are not followed,** because custom headers would travel to a host that was never checked. `307`/`308` ask for the request to be sent elsewhere, so it was not handled: permanent. `301`/`302`/`303` (and other 3xx) are also used to answer a handled POST, so the outcome is ambiguous: an idempotent tool is retried and a non-idempotent one goes to reconciliation.
+- **Link-local and metadata addresses are always refused,** in the dialer, after name resolution, so a name cannot change its answer between check and connect. Behind an HTTP proxy the dialer only sees the proxy; the worker then checks what it can resolve, and the proxy has to enforce the rest.
+- **Private networks and localhost stay reachable,** because self-hosted tools live there. `SINUELO_TOOL_ALLOWED_HOSTS` is the strict allowlist for deployments with untrusted tenants.
+
+## Distribution
+
+- **Three artifacts, three tag prefixes,** so each is released on its own: the runtime on `vX.Y.Z` (which is also the Go module version), the TypeScript SDK on `sdk-typescript-vX.Y.Z`, the Python SDK on `sdk-python-vX.Y.Z`. Steps are in [releasing.md](releasing.md).
+- **Plain workflow steps, no GoReleaser.** A shell script builds the archives and one Dockerfile serves both users and releases; GoReleaser would have needed a second Dockerfile.
+- **The image is Alpine,** not distroless, so the compose file has a health check to wait on. It runs as a non-root user and its final stage executes nothing, so arm64 needs no emulation.
+- **The quickstart does not loosen dev sign-in.** A containerised `sinuelo dev` sees the host as a remote address, so the UI asks for the key, and the SDK gets it by copying `dev.json` out of the container.
+
 ## Open questions (to decide during testing)
 
 - The default policy for an uncertain LLM call (repeat vs. suspend).
 - Whether to stream LLM tokens over SSE in the MVP.
 - Retention and compaction of `run_events`.
+
+## Implementation notes (incremental append)
+
+- **The lease holder keeps the run's state.** Each of its appends locks the run row, checks the fencing token, reads only the events after the state's last sequence and applies them to a clone (`store.AppendEventsFrom`). The clone replaces the worker's state only after the commit, so a rollback, or a commit whose outcome is unknown, leaves a state that is still a prefix of the journal. A state that is ahead of the journal is ignored and the journal is replayed.
+- **Clones share steps and copy them on write** (`events.RunState.Clone`), so cloning does not cost a replay again.
+- **State is built from what Postgres stored** (`INSERT ... RETURNING`), not from what was sent: `jsonb` rewrites key order and spacing. A kept state is then byte for byte what a replay gives, and the model conversation, which the provider's prompt cache is keyed on, does not depend on who rebuilt it.
+- **Other writers still replay the whole journal** (tool results, approvals, messages, cancel, claims, the reaper). A snapshot is left for long-run compaction.
+
+## Parallel tool calls
+
+### Choice
+
+- **Calls of one reply run together, by default.** A model puts several calls in one reply when they do not depend on each other; a call that needs another's result comes in a later reply. The frameworks Sinuelo is compared with run them together too. Order between calls only matters for side effects the model cannot see, and only the author of the agent knows about those.
+- **`max_parallel_tools` in the agent configuration** is how many calls of one run may be in progress at once (default 10, `max_parallel_tools` / `maxParallelTools` in the SDKs). **1 is the opt-out:** calls run one at a time, in the order of the reply, exactly as before. One setting, so there is no combination of two to explain.
+- **Decided per run, at creation.** `RUN_CREATED` records `max_parallel_tools`, read from the agent snapshot. A run created by an older server has no such field and keeps one call at a time until it ends, whatever the workers that execute it are; so an upgrade never changes the behavior of a run in flight. The reducer stays pure: the number is in the journal.
+- Upgrade the server and the workers together: an older process cannot read the new `STEP_DISPATCHED` event.
+
+### State machine
+
+The **batch** is the tool steps scheduled after the last `LLM_CALL` step. The model is called again only when every call of the reply has a step and every one of them is terminal. Results go to the model in the order of the calls, not of completion.
+
+1. All calls of the reply are scheduled in one append, in call order. `max_steps` may admit only some of them; those run, and the limit suspends the run when the next one is due, as today. With `max_parallel_tools` 1 they are scheduled one by one.
+2. While holding the lease, the worker **settles** what needs no execution (asks for approvals, all at once; records rejections; requeues retries that are due; completes timers that are due), then **starts** every `READY` call that may run, up to the limit.
+3. A call that needs approval and has none is never started. The others are.
+4. HTTP calls run concurrently in goroutines. **Only the engine's goroutine writes the journal:** results arrive on a channel and are appended one batch at a time, from the state the worker keeps (`AppendEventsFrom` reads whatever other writers appended in between, so that state stays a prefix of the journal).
+5. A worker tool is **dispatched**: `STEP_STARTED`, `STEP_DISPATCHED` and the task row in one transaction, and the run stays `RUNNING` while there is other work. A dispatched step belongs to the task, not to the lease: recovery never touches it.
+6. A `sleep` that shares its reply with other calls is dispatched to the clock (`STEP_DISPATCHED` with `until`) and completed by the engine when due. A `sleep` alone keeps today's form (completed at once, run `WAITING`).
+7. When nothing can start and nothing is running in the worker, the run is **parked**, releasing the lease.
+
+Where a parked run rests is one pure function of the state, `RunState.Resting`, in this order:
+
+| Condition on the open calls of the batch | Run |
+|---|---|
+| none left, a rejection to record, a `READY` call with a free slot, or a call the worker holds | runnable: `RUNNING`, or `PENDING` to be claimed |
+| a retry backing off in the worker | `WAITING retry:<key>` until the earliest one |
+| an `UNKNOWN` call | `SUSPENDED reconciliation_required` |
+| an approval not yet decided | `SUSPENDED approval_required` |
+| a timer | `WAITING sleep:<key>` until the earliest one |
+| tasks out with tool workers | `WAITING tool:<key>`, or `tools` for more than one |
+
+A retry comes before the two human rows because it needs no human; a timer comes after them because nothing can follow it until the human acts.
+
+### Races: who resumes
+
+Every decision is made **under the run's row lock, on the state at the end of the journal**.
+
+- The engine parks by asking `Resting` inside the append transaction, not from the state it had when it decided to stop.
+- A task completing or failing, an approval decided and a reconciliation append their events and then, in the same transaction, ask `Resting`: if the run is parked and `Resting` differs from where it is, it is resumed (`RUN_RESUMED`), or suspended if a waiting run now needs a person. If the run is `RUNNING` or `PENDING` they only record.
+
+Two workers completing at the same instant are serialized by the lock: the first sees a call still out and leaves the run parked, the second sees none and resumes it. Neither both miss nor both resume, and a completion racing the engine's park is seen by whichever comes second.
+
+Locks are taken run first, then task. Claiming a task locks the task first, so it takes the run with `SKIP LOCKED` and cannot deadlock.
+
+### Failures
+
+- **`UNKNOWN`:** only the ambiguous call becomes `UNKNOWN`. Its siblings, started or queued, run and are recorded; the run is suspended for reconciliation when nothing else can progress. Tasks still out report into the suspended run. Nothing is discarded and nothing is repeated.
+- **Approvals:** several can be pending at once. Deciding one starts that call at once if the run is parked; a worker that is busy with inline calls notices within 500 ms. The run goes back to `SUSPENDED approval_required` afterwards while others are undecided.
+- **Retries:** each call backs off on its own. While other calls run, the worker keeps the lease and a timer; with nothing else to do, a delay over 2 s parks the run. A claim for another reason leaves a retry that is not due alone.
+- **Cancellation:** the context of every call in progress is cancelled, the engine waits for them, records `RUN_CANCELLED`, which cancels every open step, approval and task.
+- **Crash:** each `RUNNING` step the worker held is treated on its own by D5: idempotent ones are requeued, the others become `UNKNOWN`. Dispatched steps are untouched.
+- **Lease lost:** the first append fails; the engine cancels the calls in progress and writes nothing.
+- **Graceful shutdown:** calls that finish within the grace are recorded; on cancel, results that already arrived are still recorded before the run is released.
+- **Old journals:** a `RUN_WAITING tool:<key>` marks that step dispatched, so a run that was waiting for a worker during the upgrade resumes as before.

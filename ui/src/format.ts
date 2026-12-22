@@ -98,7 +98,9 @@ export function nowSentence(run: Run, events: RunEvent[], steps: Step[]): string
     case "PENDING":
       return "Queued: waiting for a worker to pick it up.";
     case "RUNNING": {
-      const s = [...steps].reverse().find((x) => x.status === "RUNNING");
+      const running = steps.filter((x) => x.status === "RUNNING");
+      if (running.length > 1) return `Running ${running.length} tool calls: ${running.map((x) => x.name).join(", ")}.`;
+      const s = running[0];
       if (!s) return "Running.";
       return s.type === "LLM_CALL" ? "Waiting for the model to answer." : `Running ${s.name}.`;
     }
@@ -110,6 +112,10 @@ export function nowSentence(run: Run, events: RunEvent[], steps: Step[]): string
       if (reason.startsWith("tool:")) {
         const s = steps.find((x) => x.step_key === reason.slice(5));
         return `Waiting for a tool worker to run ${s?.name ?? "a tool"}.` + (s && s.attempt > 1 ? ` Attempt ${s.attempt}.` : "");
+      }
+      if (reason === "tools") {
+        const out = steps.filter((x) => x.status === "RUNNING" || x.status === "RETRYING");
+        return `Waiting for tool workers to finish ${out.length} calls: ${out.map((x) => x.name).join(", ")}.`;
       }
       if (reason.startsWith("retry:")) return `A step failed; retrying ${at ? until(at) : "soon"}.`;
       if (at) return `Sleeping; wakes up ${until(at)} (${clock(at)}).`;

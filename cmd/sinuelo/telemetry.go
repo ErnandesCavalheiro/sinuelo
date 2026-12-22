@@ -23,8 +23,8 @@ import (
 // telemetry is what a runtime process exposes about itself.
 type telemetry struct {
 	reg         *metrics.Registry
-	metrics     http.Handler // on the API port; nil when off
-	metricsAddr string       // its own listener (SINUELO_METRICS_ADDR), for workers
+	metrics     http.Handler // /metrics, behind the token if any; nil when not served
+	metricsAddr string       // its own listener (SINUELO_METRICS_ADDR); then not on the API port
 	tracing     string       // where traces go, for the banner; "" when off
 	route       func(*http.Request) string
 	stop        []func(context.Context) error
@@ -33,7 +33,8 @@ type telemetry struct {
 // setupTelemetry wires metrics and tracing to the journal.
 //
 //	SINUELO_METRICS=off           no /metrics (on by default on the API port)
-//	SINUELO_METRICS_ADDR=:9464    serve /metrics on its own port (any mode)
+//	SINUELO_METRICS_ADDR=:9464    serve /metrics there instead (any mode)
+//	SINUELO_METRICS_TOKEN=...     require it as a Bearer token
 //	OTEL_EXPORTER_OTLP_ENDPOINT   send traces there (OTLP over HTTP)
 //	OTEL_TRACES_EXPORTER=none     ... unless this says not to
 func setupTelemetry(ctx context.Context, logger *slog.Logger, st *store.Store, obs *observe.Observer, mode string) (*telemetry, error) {
@@ -44,7 +45,7 @@ func setupTelemetry(ctx context.Context, logger *slog.Logger, st *store.Store, o
 		obs.Hooks = append(obs.Hooks, t.reg.Journal)
 		t.metricsAddr = os.Getenv("SINUELO_METRICS_ADDR")
 		if mode != "worker" || t.metricsAddr != "" {
-			t.metrics = t.reg
+			t.metrics = metrics.RequireToken(os.Getenv("SINUELO_METRICS_TOKEN"), t.reg)
 		}
 	}
 
@@ -116,13 +117,21 @@ func (c *codeRecorder) Flush() {
 }
 func (c *codeRecorder) Unwrap() http.ResponseWriter { return c.ResponseWriter }
 
+// apiMetrics is what the API port serves at /metrics, or nil.
+func (t *telemetry) apiMetrics() http.Handler {
+	if t.metricsAddr != "" {
+		return nil
+	}
+	return t.metrics
+}
+
 // serveMetrics runs the separate metrics listener, if configured.
 func (t *telemetry) serveMetrics(ctx context.Context, logger *slog.Logger) {
-	if t.metricsAddr == "" || t.reg == nil {
+	if t.metricsAddr == "" || t.metrics == nil {
 		return
 	}
 	mux := http.NewServeMux()
-	mux.Handle("GET /metrics", t.reg)
+	mux.Handle("GET /metrics", t.metrics)
 	srv := &http.Server{Addr: t.metricsAddr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		<-ctx.Done()

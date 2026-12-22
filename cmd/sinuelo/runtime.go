@@ -217,8 +217,8 @@ func serve(ctx context.Context, logger *slog.Logger, st *store.Store, addr strin
 		}
 		return apiSrv.Route(r)
 	}
-	if tel.metrics != nil {
-		mux.Handle("GET /metrics", tel.metrics)
+	if h := tel.apiMetrics(); h != nil {
+		mux.Handle("GET /metrics", h)
 	}
 	srv := &http.Server{Addr: addr, Handler: tel.wrap(mux), ReadHeaderTimeout: 10 * time.Second}
 	errc := make(chan error, 1)

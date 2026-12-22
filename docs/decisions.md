@@ -181,6 +181,7 @@ The spec's endpoints, plus these:
   - Counters are per process: each process counts what it wrote, so the sum across processes counts each event once.
   - Queue gauges are read from Postgres at scrape time.
   - Labels never use a run id.
+- **Who can read metrics:** they span tenants, so API keys do not apply. `SINUELO_METRICS_ADDR` moves them off the API port (serving them on both would leave the public one open), and `SINUELO_METRICS_TOKEN` requires a bearer token on whichever serves them. With neither set, `/metrics` stays open on the API port, as before.
 - **Trace id = run id:** spans are built after the fact from the journal's timestamps, with ids derived from the run and the step. Different processes contribute to the same trace without propagating context. An attempt cut short by a crash becomes a sibling span of the one that completed. The run's span is exported only when the run ends.
 - **Tasks routed by agent and tool** (migration 4): the task stores the name of the run's agent, and the tool worker declares what it serves as `serves: {"<agent>": ["<tool>", ...]}`.
   - Before this, routing used only the tool name, so a worker for another agent with a tool of the same name could receive the call and run the wrong code.

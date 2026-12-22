@@ -63,6 +63,10 @@ Runtime (dev, server, worker)
   SINUELO_LOG_LEVEL           debug | info | warn | error (default info)
   NO_COLOR                    disable colors
   SINUELO_METRICS             off disables /metrics (default on)
+  SINUELO_METRICS_ADDR        serve /metrics only on this address, not on the API port
+                              (workers without an API need it to be scraped)
+  SINUELO_METRICS_TOKEN       require "Authorization: Bearer <token>" on /metrics
+                              (default: none, anyone who reaches the port can read it)
   OTEL_EXPORTER_OTLP_ENDPOINT send traces over OTLP/HTTP (e.g. http://localhost:4318)
 
 Worker

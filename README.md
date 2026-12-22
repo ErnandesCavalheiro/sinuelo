@@ -264,7 +264,10 @@ To work on the UI: `cd ui && npm install && npm run dev` starts Vite on :5173, p
 
 ## Observability
 
-**Metrics.** `GET /metrics` on the API port, in Prometheus format. Turn it off with `SINUELO_METRICS=off`. Workers without an API expose metrics on `SINUELO_METRICS_ADDR=:9464`.
+**Metrics.** `GET /metrics` in Prometheus format, on the API port by default. Turn it off with `SINUELO_METRICS=off`.
+- **The endpoint is not authenticated by default,** and it covers all tenants: agent and tool names, volumes and cost. If the API port is reachable by anyone who should not see that, use one or both of:
+  - `SINUELO_METRICS_ADDR=127.0.0.1:9464` (or a private address): metrics are served only there, **no longer on the API port**. Workers without an API need this to be scraped at all.
+  - `SINUELO_METRICS_TOKEN=<secret>`: requires `Authorization: Bearer <secret>` (Prometheus: `authorization.credentials` in the scrape config).
 - **Counters** come from the journal: runs started and finished by agent and status; steps by type, name and outcome (including `unknown`); step and run durations; retries; tokens and cost by model; HTTP requests by route.
 - **Gauges** read Postgres at scrape time, so every process reports the same value: runs by status, ready runs and how long the oldest has waited, pending approvals, steps to reconcile, queued tool tasks and active workers.
 

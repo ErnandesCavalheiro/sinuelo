@@ -34,7 +34,7 @@ cd sdk/typescript && npm ci && npm test
 
 Set `SINUELO_E2E=1` to also run the SDK end-to-end tests against a real server. CI runs them on every PR, with a 60-second chaos run. Releases are described in [docs/releasing.md](docs/releasing.md).
 
-The web UI is built into `internal/ui/dist` and committed, so if you change `ui/`, run `make ui` and commit the result.
+The web UI is built into `internal/ui/dist` and committed, so if you change `ui/`, run `make ui` and commit the result. CI rebuilds it with the Node version in `ui/.nvmrc` and fails when it differs.
 
 ## Pull requests
 

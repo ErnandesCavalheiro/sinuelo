@@ -82,6 +82,7 @@ Cooperative. `POST /cancel` writes `cancel_requested_at`. The worker checks it o
 
 - `tenant_id UUID NOT NULL` on every table from migration 001. Every query filters by tenant.
 - API key auth: an `Authorization: Bearer sk_...` header, stored as a SHA-256 hash in `api_keys` (with a visible prefix).
+- Keys are created, listed and revoked by the operator with `sinuelo key`, against the database. The HTTP API has no key management, so a leaked key cannot mint or revoke keys. A key is revoked by setting `revoked_at`, which authentication reads on every request; an event stream already open is not cut. Keys have no scopes yet.
 - Tool workers use the tenant's API key.
 - LLM provider secrets live in the runtime's environment variables in the MVP and never go into payloads. A per-tenant secret store is left for the hardening phase.
 

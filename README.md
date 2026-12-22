@@ -46,6 +46,16 @@ sinuelo doctor                     # when something looks wrong
 
 In production, split the roles: run `sinuelo server` for the API and as many `sinuelo worker` processes as you need. Create tenants with `sinuelo tenant create --name <name>`. `sinuelo help` lists every command; `sinuelo help env` lists the environment variables.
 
+**API keys.** These commands talk to the database, so they are for the operator:
+
+```sh
+sinuelo key create --tenant acme   # another key for an existing tenant, shown once
+sinuelo key list                   # id, prefix, tenant, created, revoked; never the key
+sinuelo key revoke sk_1a2b3c4      # by id or prefix, when it matches a single key
+```
+
+A revoked key is refused from its next request (an event stream already open stays open until it ends). To rotate, create the new key, move your clients to it, then revoke the old one. Keys have no scopes: each one has full access to its tenant.
+
 ### What the terminal shows
 
 Each process writes one line per thing that happened. Each line carries the run's short id and, when you need to act, the command to do it:
@@ -300,7 +310,7 @@ Report from the last run: [`docs/chaos-report.md`](docs/chaos-report.md). The sa
 
 | Path | Contents |
 |---|---|
-| `cmd/sinuelo` | the single binary (`server`, `worker`, `dev`, `migrate`, `tenant create`, the operating CLI) |
+| `cmd/sinuelo` | the single binary (`server`, `worker`, `dev`, `migrate`, `tenant create`, `key`, the operating CLI) |
 | `internal/domain` | run/step states and valid transitions |
 | `internal/events` | event types and the reducer (journal → state) |
 | `internal/store` | Postgres: transactional append + projections, fencing |

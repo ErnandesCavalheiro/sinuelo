@@ -34,7 +34,7 @@ func find(name string) *command {
 var groups = []string{"Run Sinuelo", "Operate", "Admin"}
 
 // order is how commands are listed in help, most used first.
-var order = []string{"dev", "server", "worker", "doctor", "runs", "approvals", "reconcile", "agents", "workers", "migrate", "tenant"}
+var order = []string{"dev", "server", "worker", "doctor", "runs", "approvals", "reconcile", "agents", "workers", "migrate", "tenant", "key"}
 
 func usage(u *ui) {
 	u.printf("%s %s\n\n", u.bold("sinuelo"), u.dim("— durable runtime for AI agents · "+version))

@@ -31,6 +31,7 @@ The runtime and each SDK are versioned and released separately; see [docs/releas
 - **Breaking (upgrade):** the journal has a new event, `STEP_DISPATCHED`, that older servers and workers cannot read. Upgrade the server and all workers together.
 - A call that needs approval or becomes `UNKNOWN` no longer stops the other calls of the same reply. An approved call starts without waiting for the other decisions. A run waiting for several tool workers has reason `tools`.
 - **Behavior change:** a rate limited or overloaded model provider (429, 529) no longer fails the run after 5 attempts. It is retried for up to 1 hour, parked between attempts, within `max_duration`. Agents with an explicit `retry` behave as before.
+- Tool workers are woken by Postgres `NOTIFY` when a task is ready instead of checking every 200 ms. A task retried after a backoff is picked up by polling, within 1 second. Adds migration 6, and one connection per API process beyond `SINUELO_DB_MAX_CONNS`.
 - OpenAI's `insufficient_quota` fails the run at once instead of being retried.
 - `sinuelo version` reports the release version, or the module version Go built the binary from.
 

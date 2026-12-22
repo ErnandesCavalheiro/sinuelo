@@ -28,23 +28,32 @@ type NewTask struct {
 	Retry          retry.Policy
 }
 
-// AppendWithTask appends evs and inserts the task in one transaction, so a
+// AppendWithTasks appends evs and inserts the tasks in one transaction, so a
 // dispatched tool call is never lost or duplicated. known is as in
-// AppendEventsFrom.
-func (s *Store) AppendWithTask(ctx context.Context, tenantID, runID uuid.UUID, fencingToken *int64, known *events.RunState, evs []events.Event, t NewTask) (*events.RunState, error) {
+// AppendEventsFrom. then, if not nil, adds events decided on the resulting
+// state while the run is still locked.
+func (s *Store) AppendWithTasks(ctx context.Context, tenantID, runID uuid.UUID, fencingToken *int64, known *events.RunState, evs []events.Event, tasks []NewTask, then func(*events.RunState) []events.Event) (*events.RunState, error) {
 	var state *events.RunState
 	err := s.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		var follow []func(*events.RunState) []events.Event
+		if then != nil {
+			follow = append(follow, then)
+		}
 		var err error
-		if state, err = appendTx(ctx, tx, tenantID, runID, fencingToken, known, evs); err != nil {
+		if state, err = appendTx(ctx, tx, tenantID, runID, fencingToken, known, evs, follow...); err != nil {
 			return err
 		}
-		policy, _ := json.Marshal(t.Retry)
-		_, err = tx.Exec(ctx, `
-			INSERT INTO tasks (id, tenant_id, run_id, step_key, queue, tool, input, idempotency_key, idempotent, retry_policy, status, agent)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'PENDING',
-				(SELECT a.name FROM runs r JOIN agents a ON a.id = r.agent_id WHERE r.id = $3))`,
-			newID(), tenantID, runID, t.StepKey, t.Queue, t.Tool, t.Input, t.IdempotencyKey, t.Idempotent, policy)
-		return err
+		for _, t := range tasks {
+			policy, _ := json.Marshal(t.Retry)
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO tasks (id, tenant_id, run_id, step_key, queue, tool, input, idempotency_key, idempotent, retry_policy, status, agent)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'PENDING',
+					(SELECT a.name FROM runs r JOIN agents a ON a.id = r.agent_id WHERE r.id = $3))`,
+				newID(), tenantID, runID, t.StepKey, t.Queue, t.Tool, t.Input, t.IdempotencyKey, t.Idempotent, policy); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err
@@ -120,6 +129,26 @@ func (s *Store) ClaimTasks(ctx context.Context, tenantID uuid.UUID, workerID str
 		if err := rows.Err(); err != nil {
 			return err
 		}
+		// A retry is journaled, which needs the run's row. Locks go run first,
+		// then task, so here the run is only taken if free: otherwise the task
+		// is left for the next poll.
+		claimable := out[:0]
+		var starts []bool
+		for i, t := range out {
+			if needsStart[i] {
+				var id uuid.UUID
+				err := tx.QueryRow(ctx, `SELECT id FROM runs WHERE id = $1 FOR UPDATE SKIP LOCKED`, t.RunID).Scan(&id)
+				if errors.Is(err, pgx.ErrNoRows) {
+					continue
+				}
+				if err != nil {
+					return err
+				}
+			}
+			claimable = append(claimable, t)
+			starts = append(starts, needsStart[i])
+		}
+		out, needsStart = claimable, starts
 		for i := range out {
 			t := &out[i]
 			err := tx.QueryRow(ctx, `
@@ -152,10 +181,21 @@ type taskRow struct {
 	Token               int64
 }
 
+// lockTask locks the task's run and then the task (the order every writer
+// takes them in) and checks the worker still owns it.
 func lockTask(ctx context.Context, tx pgx.Tx, tenantID, taskID uuid.UUID, token int64) (taskRow, error) {
 	var t taskRow
 	var policy json.RawMessage
-	err := tx.QueryRow(ctx, `
+	var runID uuid.UUID
+	err := tx.QueryRow(ctx, `SELECT r.id FROM tasks t JOIN runs r ON r.id = t.run_id
+		WHERE t.tenant_id = $1 AND t.id = $2 FOR UPDATE OF r`, tenantID, taskID).Scan(&runID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return t, ErrNotFound
+	}
+	if err != nil {
+		return t, err
+	}
+	err = tx.QueryRow(ctx, `
 		SELECT id, tenant_id, run_id, step_key, status, attempt, idempotent, retry_policy, fencing_token
 		FROM tasks WHERE tenant_id = $1 AND id = $2 FOR UPDATE`, tenantID, taskID).
 		Scan(&t.ID, &t.TenantID, &t.RunID, &t.StepKey, &t.Status, &t.Attempt, &t.Idempotent, &policy, &t.Token)
@@ -212,8 +252,7 @@ func (s *Store) CompleteTask(ctx context.Context, tenantID, taskID uuid.UUID, to
 		}
 		_, err = appendTx(ctx, tx, tenantID, t.RunID, nil, nil, []events.Event{
 			events.MustNew(events.StepCompleted, events.StepCompletedPayload{StepKey: t.StepKey, Output: output}),
-			events.MustNew(events.RunResumed, events.ReasonPayload{Reason: "tool_completed"}),
-		})
+		}, wake("tool_completed"))
 		return err
 	})
 }
@@ -250,10 +289,7 @@ func failTaskTx(ctx context.Context, tx pgx.Tx, t taskRow, kind TaskFailure, inf
 	var evs []events.Event
 	switch {
 	case kind == TaskAmbiguous && !t.Idempotent:
-		evs = []events.Event{
-			events.MustNew(events.StepUnknown, events.StepRefPayload{StepKey: t.StepKey, Reason: info.Message}),
-			events.MustNew(events.RunSuspended, events.ReasonPayload{Reason: "reconciliation_required"}),
-		}
+		evs = []events.Event{events.MustNew(events.StepUnknown, events.StepRefPayload{StepKey: t.StepKey, Reason: info.Message})}
 		_, err := tx.Exec(ctx, `UPDATE tasks SET status = 'FAILED', lease_owner = NULL, updated_at = NOW() WHERE id = $1`, t.ID)
 		if err != nil {
 			return err
@@ -271,39 +307,84 @@ func failTaskTx(ctx context.Context, tx pgx.Tx, t taskRow, kind TaskFailure, inf
 			return err
 		}
 	default:
-		evs = []events.Event{
-			events.MustNew(events.StepFailed, events.StepFailedPayload{StepKey: t.StepKey, Error: info}),
-			events.MustNew(events.RunResumed, events.ReasonPayload{Reason: "tool_failed"}),
-		}
+		evs = []events.Event{events.MustNew(events.StepFailed, events.StepFailedPayload{StepKey: t.StepKey, Error: info})}
 		_, err := tx.Exec(ctx, `UPDATE tasks SET status = 'FAILED', lease_owner = NULL, updated_at = NOW() WHERE id = $1`, t.ID)
 		if err != nil {
 			return err
 		}
 	}
-	_, err := appendTx(ctx, tx, t.TenantID, t.RunID, nil, nil, evs)
+	_, err := appendTx(ctx, tx, t.TenantID, t.RunID, nil, nil, evs, wake("tool_failed"))
 	return err
+}
+
+// wake is what a writer other than the lease holder appends after recording
+// what happened to one call: the run is resumed once something can be done
+// with it, and only then. It runs under the run's row lock on the latest
+// state, so of two calls ending together exactly one sees the last one end.
+// A running or queued run needs nothing: its worker will read the events.
+func wake(reason string) func(*events.RunState) []events.Event {
+	return func(s *events.RunState) []events.Event {
+		if s.Status != domain.RunWaiting && s.Status != domain.RunSuspended {
+			return nil
+		}
+		if s.ParkedByWorker() {
+			return nil // the backoff or a person resumes it, not a call that ended
+		}
+		rest := s.Resting()
+		switch {
+		case rest == nil:
+		case s.Status == domain.RunWaiting && rest.Status == domain.RunWaiting:
+			return nil
+		case s.Status == domain.RunWaiting:
+			return []events.Event{events.MustNew(events.RunSuspended, events.ReasonPayload{Reason: rest.Reason})}
+		case rest.Status == domain.RunSuspended && rest.Reason == s.SuspendReason:
+			return nil
+		}
+		return []events.Event{events.MustNew(events.RunResumed, events.ReasonPayload{Reason: reason})}
+	}
 }
 
 // reapTasks treats tasks whose worker stopped heartbeating as ambiguous failures.
 func reapTasks(ctx context.Context, tx pgx.Tx, batch int, stats *RecoverStats) error {
 	rows, err := tx.Query(ctx, `
-		SELECT id, tenant_id, run_id, step_key, status, attempt, idempotent, retry_policy, fencing_token FROM tasks
+		SELECT id, run_id FROM tasks
 		WHERE status = 'RUNNING' AND lease_expires_at < NOW()
-		ORDER BY lease_expires_at LIMIT $1 FOR UPDATE SKIP LOCKED`, batch)
+		ORDER BY lease_expires_at LIMIT $1`, batch)
 	if err != nil {
 		return err
 	}
-	expired, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (taskRow, error) {
-		var t taskRow
-		var policy json.RawMessage
-		err := r.Scan(&t.ID, &t.TenantID, &t.RunID, &t.StepKey, &t.Status, &t.Attempt, &t.Idempotent, &policy, &t.Token)
-		_ = json.Unmarshal(policy, &t.Retry)
-		return t, err
+	candidates, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) ([2]uuid.UUID, error) {
+		var p [2]uuid.UUID
+		err := r.Scan(&p[0], &p[1])
+		return p, err
 	})
 	if err != nil {
 		return err
 	}
-	for _, t := range expired {
+	for _, c := range candidates {
+		// Run first, then task, and neither waited for: a busy one is left
+		// for the next pass.
+		var id uuid.UUID
+		err := tx.QueryRow(ctx, `SELECT id FROM runs WHERE id = $1 FOR UPDATE SKIP LOCKED`, c[1]).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		var t taskRow
+		var policy json.RawMessage
+		err = tx.QueryRow(ctx, `
+			SELECT id, tenant_id, run_id, step_key, status, attempt, idempotent, retry_policy, fencing_token FROM tasks
+			WHERE id = $1 AND status = 'RUNNING' AND lease_expires_at < NOW() FOR UPDATE SKIP LOCKED`, c[0]).
+			Scan(&t.ID, &t.TenantID, &t.RunID, &t.StepKey, &t.Status, &t.Attempt, &t.Idempotent, &policy, &t.Token)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		_ = json.Unmarshal(policy, &t.Retry)
 		info := events.ErrorInfo{Code: "tool_worker_lost", Message: "tool worker stopped responding during the call"}
 		ok, err := stats.tryRun(ctx, tx, t.RunID, t.ID,
 			`UPDATE tasks SET lease_expires_at = NOW() + $2 * INTERVAL '1 millisecond' WHERE id = $1`,
@@ -380,8 +461,7 @@ func (s *Store) DecideApproval(ctx context.Context, tenantID, runID, approvalID 
 		_, err = appendTx(ctx, tx, tenantID, runID, nil, nil, []events.Event{
 			events.MustNew(events.ApprovalDecided, events.ApprovalDecidedPayload{
 				ApprovalID: approvalID, StepKey: stepKey, Decision: decision, Comment: comment, DecidedBy: by}),
-			events.MustNew(events.RunResumed, events.ReasonPayload{Reason: "approval_" + strings.ToLower(decision)}),
-		})
+		}, wake("approval_"+strings.ToLower(decision)))
 		return err
 	})
 }
@@ -396,7 +476,8 @@ const (
 	ReconcileRetry     ReconcileOutcome = "retry"     // it did not happen; run it again
 )
 
-// Reconcile resolves a step left UNKNOWN; the run resumes once no unknown steps remain.
+// Reconcile resolves a step left UNKNOWN; the run resumes once it has
+// something to do.
 func (s *Store) Reconcile(ctx context.Context, tenantID, runID uuid.UUID, stepKey string, outcome ReconcileOutcome, output json.RawMessage, message string) (*events.RunState, error) {
 	var state *events.RunState
 	err := s.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
@@ -429,16 +510,7 @@ func (s *Store) Reconcile(ctx context.Context, tenantID, runID uuid.UUID, stepKe
 		default:
 			return fmt.Errorf("%w: outcome must be completed, failed or retry", ErrConflict)
 		}
-		others := 0
-		for _, st := range cur.Steps {
-			if st.Status == domain.StepUnknown && st.Key != stepKey {
-				others++
-			}
-		}
-		if others == 0 && cur.Status == domain.RunSuspended {
-			evs = append(evs, events.MustNew(events.RunResumed, events.ReasonPayload{Reason: "reconciled"}))
-		}
-		state, err = appendTx(ctx, tx, tenantID, runID, nil, cur, evs)
+		state, err = appendTx(ctx, tx, tenantID, runID, nil, cur, evs, wake("reconciled"))
 		return err
 	})
 	return state, err

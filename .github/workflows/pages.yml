@@ -1,0 +1,84 @@
+name: Publish site
+
+# Builds site/ and publishes it to GitHub Pages. It needs one manual setting: Settings >
+# Pages > Build and deployment > Source: "GitHub Actions". Until then the
+# workflow only prints a notice.
+on:
+  push:
+    branches: [main]
+    # The site is also built from the files after site/**.
+    paths: [site/**, docs/**, examples/README.md, CHANGELOG.md, CONTRIBUTING.md, .github/workflows/pages.yml]
+  workflow_dispatch:
+
+permissions: {}
+
+# One deployment at a time; a newer push waits instead of cancelling one midway.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check that Pages is enabled
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: read
+    outputs:
+      enabled: ${{ steps.pages.outputs.enabled }}
+    steps:
+      - id: pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          off='::notice::Not publishing: set Settings > Pages > Source to "GitHub Actions", then run this workflow again.'
+          if source=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type 2>"$RUNNER_TEMP/err"); then
+            if [ "$source" = workflow ]; then
+              echo enabled=true >>"$GITHUB_OUTPUT"
+            else
+              echo "$off"
+            fi
+          elif grep -q 'HTTP 404' "$RUNNER_TEMP/err"; then
+            echo "$off"
+          else
+            cat "$RUNNER_TEMP/err"
+            exit 1
+          fi
+
+  deploy:
+    name: Deploy
+    needs: check
+    if: needs.check.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: site/.nvmrc
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - id: config
+        uses: actions/configure-pages@v5
+      # The address comes from Settings > Pages: the custom domain when there is
+      # one, else github.io/<repository>. Run this again after changing it.
+      - env:
+          BASE_URL: ${{ steps.config.outputs.base_url }}
+        run: |
+          npm ci
+          export SITE_URL="https://${BASE_URL#*://}"
+          npm run build
+          npm run check
+        working-directory: site
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site/dist
+      - id: deploy
+        uses: actions/deploy-pages@v5

@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ErnandesCavalheiro/sinuelo/internal/domain"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/events"
 	"github.com/ErnandesCavalheiro/sinuelo/internal/retry"
 )
@@ -56,5 +57,39 @@ func TestJournalText(t *testing.T) {
 	}
 	if got := journalText(strings.Repeat("é", 2000)); len(got) > 1003 {
 		t.Errorf("%d bytes", len(got))
+	}
+}
+
+// A call that ends while the run is parked by a worker error is recorded, but
+// must not cut the backoff short or undo the suspension.
+func TestWakeLeavesRunsParkedByWorker(t *testing.T) {
+	for _, c := range []struct {
+		park  events.Type
+		why   string
+		wakes bool
+	}{
+		{events.RunWaiting, events.WorkerError, false},
+		{events.RunWaiting, events.DatabaseUnavailable, false},
+		{events.RunSuspended, events.WorkerError, false},
+		{events.RunWaiting, "tools", true}, // the usual park
+	} {
+		s := events.NewRunState(uuid.New())
+		for _, e := range []events.Event{
+			events.MustNew(events.RunCreated, events.RunCreatedPayload{MaxParallelTools: 2}),
+			events.MustNew(events.RunStarted, events.RunStartedPayload{}),
+			events.MustNew(events.StepScheduled, events.StepScheduledPayload{StepKey: "tool:1:a", StepID: uuid.New(), StepType: domain.StepToolCall, IdempotencyKey: "a"}),
+			events.MustNew(events.StepStarted, events.StepRefPayload{StepKey: "tool:1:a"}),
+			events.MustNew(events.StepDispatched, events.StepDispatchedPayload{StepKey: "tool:1:a"}),
+			events.MustNew(c.park, events.ReasonPayload{Reason: c.why}),
+			events.MustNew(events.StepCompleted, events.StepCompletedPayload{StepKey: "tool:1:a"}),
+		} {
+			e.Sequence = s.LastSequence + 1
+			if err := s.Apply(e); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if evs := wake("tool_completed")(s); (len(evs) > 0) != c.wakes {
+			t.Errorf("%s %s: wake appends %d events", c.park, c.why, len(evs))
+		}
 	}
 }

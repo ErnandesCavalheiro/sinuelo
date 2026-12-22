@@ -18,6 +18,8 @@ Ordered by dependency: each phase uses what the previous one delivered. Every it
 
 A `cmd/bench` (and `make bench`) that drives the real runtime with `fake:echo` and fake tools, so neither model nor tool latency is measured.
 
+**Status: published in [`benchmark.md`](benchmark.md), and the problems it found first are fixed.** Still open: the 100 and 10k-run cases, Postgres CPU, and the check in CI.
+
 - **Scenarios:**
   - `steps`: N runs of K model steps, no tools: the runtime's own overhead per step.
   - `tools`: runs calling SDK tools through `/v1/tasks/poll`: the tool-worker round trip.
@@ -90,7 +92,9 @@ The Anthropic adapter puts a cache breakpoint only on the system prompt, so the 
 
 ### Parallel tool calls
 
-Tool calls in one model reply run one after the other: five 2 s calls take 10 s, where a framework that runs them in parallel takes 2 s.
+**Status (2026-12-22): done.** Five 2 s calls take 2.07 s over HTTP (10.07 s before) and 2.25 s with tool workers (11.08 s before); numbers in [`benchmark.md`](benchmark.md#parallel-tool-calls), design in [`decisions.md`](decisions.md#parallel-tool-calls). Still open: tool workers, approvals and messages replay the whole journal on each write, so a wide reply late in a very long run pays that once per result; no measurement above 5 calls.
+
+The problem: tool calls in one model reply ran one after the other: five 2 s calls took 10 s, where a framework that runs them in parallel takes 2 s.
 
 - **Scheduling:** schedule them together and resume when all finish; each keeps its own step, retries, approval and `UNKNOWN` handling. A concurrency limit per run.
 - **Opt-out:** a way to keep calls in order, for tools that depend on it.

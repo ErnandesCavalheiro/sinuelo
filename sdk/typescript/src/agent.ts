@@ -16,6 +16,11 @@ export interface AgentOptions {
   maxDurationSeconds?: number;
   /** Keep each run open after a reply: `run.send()` more, `run.end()` to finish. */
   conversation?: boolean;
+  /**
+   * How many tool calls of one model reply may run at once (runtime default: 10).
+   * 1 runs them one at a time, in order, for tools that depend on each other.
+   */
+  maxParallelTools?: number;
   /** Passed through to the configuration as is. */
   extra?: Record<string, unknown>;
 }
@@ -37,6 +42,7 @@ export class Agent {
     if (o.effort) cfg.effort = o.effort;
     if (o.retry) cfg.retry = o.retry;
     if (o.conversation) cfg.conversation = true;
+    if (o.maxParallelTools !== undefined) cfg.max_parallel_tools = o.maxParallelTools;
     return cfg;
   }
 

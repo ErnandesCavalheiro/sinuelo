@@ -55,6 +55,9 @@ describe("Agent", () => {
     expect((a.configuration().tools as unknown[]).length).toBe(2);
     expect(a.limits()).toEqual({ max_steps: 5 });
     expect([...a.localTools().keys()]).toEqual(["get_customer"]);
+    // Left out, the runtime decides; 1 keeps calls in order.
+    expect(a.configuration()).not.toHaveProperty("max_parallel_tools");
+    expect(new Agent({ name: "a", model: "fake:echo", maxParallelTools: 1 }).configuration().max_parallel_tools).toBe(1);
   });
 });
 

@@ -526,7 +526,11 @@ func approvalsCmd(args []string) error {
 			return userError{msg: "no pending approval matches " + pos[0], hints: []string{"sinuelo approvals list"}}
 		case 1:
 		default:
-			return userError{msg: fmt.Sprintf("%q matches %d approvals; give more digits", pos[0], len(match))}
+			hints := []string{"sinuelo approvals list"}
+			for _, a := range match {
+				hints = append(hints, fmt.Sprintf("sinuelo approvals %s %s   (%s %s)", sub, logx.ShortID(a.ID.String()), a.Tool, truncate(string(a.Input), 40)))
+			}
+			return userError{msg: fmt.Sprintf("%q matches %d approvals; name one by its own id", pos[0], len(match)), hints: hints}
 		}
 		a := match[0]
 		var out store.Run
@@ -538,7 +542,17 @@ func approvalsCmd(args []string) error {
 			return printJSON(u, out)
 		}
 		verb := map[string]string{"approve": u.green("✓ approved"), "reject": u.yel("✗ rejected")}[sub]
-		u.printf("%s %s for run %s; the run continues\n", verb, u.bold(a.Tool), logx.ShortID(a.RunID.String()))
+		others := 0
+		for _, o := range resp.Data {
+			if o.RunID == a.RunID && o.ID != a.ID {
+				others++
+			}
+		}
+		next := "the run continues"
+		if others > 0 {
+			next = fmt.Sprintf("%s of the run still to decide", plural(others, "approval"))
+		}
+		u.printf("%s %s for run %s; %s\n", verb, u.bold(a.Tool), logx.ShortID(a.RunID.String()), next)
 		return nil
 	}
 	return userError{msg: "unknown subcommand " + strconv.Quote(sub), hints: []string{"sinuelo help approvals"}}
@@ -612,8 +626,8 @@ func reconcileCmd(args []string) error {
 		return printJSON(u, out)
 	}
 	next := "the run continues"
-	if out.Status == "SUSPENDED" {
-		next = "other steps still need reconciling"
+	if out.Status == "SUSPENDED" && out.SuspendReason != nil {
+		next = "the run still waits: " + humanReason(*out.SuspendReason)
 	}
 	u.printf("%s step marked %s; %s\n", u.green("✓"), outcome, next)
 	return nil

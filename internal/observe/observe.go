@@ -161,14 +161,6 @@ func describe(st *events.RunState, e events.Event) (line, bool) {
 			if p.Until != nil {
 				l.detail = "until " + p.Until.Local().Format("15:04:05")
 			}
-		case strings.HasPrefix(p.Reason, "tool:"):
-			// Said out loud: with no tool worker serving this tool the run
-			// would otherwise sit quietly.
-			l.step = stepOf(strings.TrimPrefix(p.Reason, "tool:"))
-			if l.step == nil {
-				return l, false
-			}
-			l.symbol, l.tone, l.msg = "⇢", "info", "sent to tool workers"
 		case p.Reason == events.WorkerError:
 			l.symbol, l.tone, l.level, l.msg = "↺", "warn", slog.LevelWarn, "worker error; will try again"
 			if p.Error != nil {
@@ -179,8 +171,18 @@ func describe(st *events.RunState, e events.Event) (line, bool) {
 			l.symbol, l.tone, l.level, l.msg = "↺", "warn", slog.LevelWarn, "worker lost the database; will try again"
 			l.fields = append(l.fields, "reason", p.Reason)
 		default:
-			return l, false // retries have their own line
+			return l, false // retries and dispatched calls have their own line
 		}
+
+	case events.StepDispatched:
+		// Said out loud: with no tool worker serving this tool the run would
+		// otherwise sit quietly. A sleep is said when the run parks.
+		p, _ := events.Decode[events.StepDispatchedPayload](e)
+		l.step = stepOf(p.StepKey)
+		if l.step == nil || p.Until != nil {
+			return l, false
+		}
+		l.symbol, l.tone, l.msg = "⇢", "info", "sent to tool workers"
 
 	case events.RunSuspended:
 		p, _ := events.Decode[events.ReasonPayload](e)

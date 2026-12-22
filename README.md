@@ -1,4 +1,9 @@
-# Sinuelo
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-dark.svg">
+    <img src="docs/brand/logo-light.svg" alt="Sinuelo" height="72">
+  </picture>
+</h1>
 
 [![CI](https://github.com/ErnandesCavalheiro/sinuelo/actions/workflows/ci.yml/badge.svg)](https://github.com/ErnandesCavalheiro/sinuelo/actions/workflows/ci.yml) [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
@@ -6,6 +11,9 @@ A durable runtime for AI agents: persistent, recoverable and observable runs, wi
 
 > Agents decide what to do. The runtime controls how execution happens, persists progress, and guarantees recoverability within its defined execution boundaries.
 
+In southern Brazil, a *sinuelo* is the tame animal that guides the herd. The logo is the bell of a lead animal.
+
+- Site: [sinuelo.dev](https://sinuelo.dev)
 - Architecture decisions: [docs/decisions.md](docs/decisions.md)
 
 **What's in it:**

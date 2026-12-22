@@ -273,19 +273,23 @@ def main() -> None:
     p.add_argument("--bin", type=Path, default=ROOT / "bin" / "sinuelo")
     p.add_argument("--setups", default=",".join(SETUPS))
     p.add_argument("--scenarios", default="", help="comma-separated; default all")
-    p.add_argument("--rounds", type=int, default=5)
+    p.add_argument("--rounds", type=int, default=3)
     p.add_argument("--steps", type=int, default=10, help="tool calls per run, one per model reply")
     p.add_argument("--runs", type=int, default=10)
     p.add_argument("--long-steps", type=int, default=200)
-    p.add_argument("--long-runs", type=int, default=2)
+    p.add_argument("--long-runs", type=int, default=1)
     p.add_argument("--fanout-runs", type=int, default=5)
     p.add_argument("--tool-ms", type=int, default=500)
     p.add_argument("--agents", type=int, default=50)
     p.add_argument("--delay-ms", type=int, default=1000, help="model delay of the *-delay scenarios; 0 skips them")
-    p.add_argument("--delay-runs", type=int, default=3)
+    p.add_argument("--delay-runs", type=int, default=2)
     p.add_argument("--timeout", type=float, default=600)
     p.add_argument("--out", type=Path, help="raw results (default results/<quick|full>-<time>.json)")
+    p.add_argument("--report", type=Path, help="only print the tables of a raw results file")
     a = p.parse_args()
+    if a.report:
+        print(markdown(json.loads(a.report.read_text())["summary"]))
+        return
     if a.quick:
         a.rounds, a.runs, a.long_steps, a.long_runs, a.fanout_runs, a.agents, a.delay_ms = 1, 2, 30, 1, 1, 10, 0
     a.logs = HERE / "results" / "logs"

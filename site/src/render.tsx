@@ -22,7 +22,7 @@ const pages: Record<string, Page> = {
   "/": { title: "Sinuelo: durable execution for AI agents", description: "Open-source runtime for long-running AI agents. Every step is saved in Postgres, so runs survive crashes and no payment is made twice by a blind retry.", Body: Home },
   "/how-it-works/": { title: "How it works", description: "The event journal, leases, recovery and unknown outcomes: how Sinuelo resumes an agent run after a crash.", Body: HowItWorks },
   "/guarantees/": { title: "Guarantees", description: "What Sinuelo guarantees, what it does not, and the chaos test that kills real processes to check it.", Body: Guarantees },
-  "/benchmarks/": { title: "Benchmarks", description: "Throughput, latency and the cost of a step in a 1000-step run, with the machine, the commands and the cases Sinuelo is slow at.", Body: Benchmarks },
+  "/benchmarks/": { title: "Benchmarks", description: "Sinuelo next to a plain loop and LangGraph, its throughput and the cost of a step in a 1000-step run, with the machine, the commands and the cases Sinuelo is slow at.", Body: Benchmarks },
   "/compare/": { title: "When to use it", description: "Sinuelo next to a plain loop, a framework's checkpoints and a general workflow engine, and when each is the better choice.", Body: Compare },
   "/docs/": { title: "Docs", description: "Install Sinuelo from source, define an agent in Python or TypeScript, and run it in production.", Body: Docs },
   "/examples/": { title: "Examples", description: "Short programs that each show one guarantee, most of them without a model key.", Body: Examples },

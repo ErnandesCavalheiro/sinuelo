@@ -43,6 +43,28 @@ export const longRuns = [
   return { ...v, before: { early: +b0!, late: +b1!, ratio: +bx! }, after: { early: +a0!, late: +a1!, ratio: +ax!, range: range! } };
 });
 
+import comparison from "../../../docs/comparison.md?raw";
+
+const setups = ["plain", "langgraph-async", "langgraph-sync", "sinuelo-sdk", "sinuelo-http"];
+
+/** The medians of one row of docs/comparison.md: plain loop, LangGraph (its default), tool worker, HTTP tools. */
+export function compared(section: string, scenario: string, label: string) {
+  const at = comparison.indexOf(`\n### ${section}`);
+  const part = comparison.slice(at + 1).split(/\n###? /)[0]!;
+  const table = part.split(`\n#### ${scenario}\n`)[1]?.split("\n#### ")[0];
+  const cells = (l?: string) => l?.split("|").slice(2, -1).map((c) => c.trim());
+  const head = cells(table?.split("\n").find((l) => l.startsWith("| |")));
+  const row = cells(table?.split("\n").find((l) => l.startsWith(`| ${label} |`)));
+  if (at < 0 || !head || !row) throw new Error(`docs/comparison.md: no "${label}" in ${section} / ${scenario}`);
+  const value = (setup: string) => {
+    const v = row[head.indexOf(setup)]?.split(" ")[0]?.replace(/,/g, "");
+    if (v !== undefined && !/^[\d.]+$/.test(v)) throw new Error(`docs/comparison.md: ${label} of ${setup} is "${v}"`);
+    return v === undefined ? undefined : +v;
+  };
+  const [plain, langgraph, , worker, http] = setups.map(value);
+  return { plain, langgraph, worker, http };
+}
+
 import chaosReport from "../../../docs/chaos-report.md?raw";
 
 const num = (re: RegExp) => {

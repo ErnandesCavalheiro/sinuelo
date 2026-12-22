@@ -18,6 +18,8 @@ go run ./cmd/bench -h
 
 Runs are created by 16 concurrent clients, all at once: the numbers at 1000 runs are a burst, so queue time dominates `total` there. Each process ran with `SINUELO_DB_MAX_CONNS=5` (see finding 1).
 
+This page compares Sinuelo with itself, commit by commit. For the same agent on a plain loop and on LangGraph, see [comparison.md](comparison.md).
+
 ## Results
 
 2026-12-11 · Windows 11, 16 CPUs · Go 1.27.4 · Postgres 17.12 in Docker (default settings, `max_connections=100`) · this branch: findings 1, 2 and 4 fixed, finding 3 not applied. Raw numbers: [`benchmark.json`](benchmark.json). The numbers before the fixes are in the findings.

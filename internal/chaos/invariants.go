@@ -95,7 +95,7 @@ func checkRun(ctx context.Context, st *store.Store, tenantID, id uuid.UUID, opt 
 	}
 	// Nothing is left parked that could move on: whoever records the last
 	// thing a run waits for resumes it, in the same transaction.
-	if (state.Status == domain.RunWaiting || state.Status == domain.RunSuspended) && openCalls(state) && state.Resting() == nil {
+	if (state.Status == domain.RunWaiting || state.Status == domain.RunSuspended) && openCalls(state) && !state.ParkedByWorker() && state.Resting() == nil {
 		bad("missed_resume", "%s (%s) with something to do", state.Status, state.SuspendReason)
 	}
 	// 3. Each step completes at most once; side effects are journaled once.

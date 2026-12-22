@@ -85,6 +85,7 @@ export const SUSPEND: Record<string, string> = {
   "limit_exceeded:max_steps": "stopped at its step limit",
   "limit_exceeded:max_cost": "stopped at its cost limit",
   "limit_exceeded:max_duration": "stopped at its time limit",
+  worker_error: "workers keep failing to run it",
 };
 
 export function stepLabel(s: Step): string {
@@ -118,6 +119,8 @@ export function nowSentence(run: Run, events: RunEvent[], steps: Step[]): string
         return `Waiting for tool workers to finish ${out.length} calls: ${out.map((x) => x.name).join(", ")}.`;
       }
       if (reason.startsWith("retry:")) return `A step failed; retrying ${at ? until(at) : "soon"}.`;
+      if (reason === "worker_error") return `A worker hit an error; trying again ${at ? until(at) : "soon"}.`;
+      if (reason === "database_unavailable") return `The worker lost the database; trying again ${at ? until(at) : "soon"}.`;
       if (at) return `Sleeping; wakes up ${until(at)} (${clock(at)}).`;
       return "Waiting.";
     }

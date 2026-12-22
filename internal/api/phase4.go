@@ -212,7 +212,7 @@ func (s *Server) pollTask(w http.ResponseWriter, r *http.Request) {
 	}
 	wait := time.Duration(min(max(req.WaitSeconds, 0), 30)) * time.Second
 	deadline := time.Now().Add(wait)
-	s.tasks.start(s.Store, s.Logger.Warn)
+	s.tasks.start(s.Store, &s.runs, s.Logger.Warn)
 	want := min(max(req.MaxTasks, 1), maxTasksPerPoll)
 	for {
 		waiter := s.tasks.register(tenant(r), serves) // before looking, so a task added meanwhile wakes us

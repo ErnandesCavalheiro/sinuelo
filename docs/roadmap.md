@@ -61,14 +61,14 @@ The goal: **an agent moved to Sinuelo is not slower, and does not cost more in t
 
 ### Closing the gaps the comparison found
 
-**Status (2026-12-22): in progress.** The first two rows come first, the other two after token streaming.
+**Status (2026-12-22): in progress.** The first two are done and wait for the comparison to be run again; the other two come after token streaming.
 
 LangGraph is ahead of Sinuelo in four places in [`comparison.md`](comparison.md). The causes were read from the code and from the times in the journal of each run.
 
 | Where we lose | Why | What we are changing | State |
 |---|---|---|---|
-| Many runs on a slow model | A worker takes 10 runs at a time, and a run keeps its place while the model answers | A higher default, chosen after measuring memory and the load on Postgres | In progress |
-| Short runs | The SDK asks whether the run has ended, and learns it late | The server holds the request and answers the moment the run ends | In progress |
+| Many runs on a slow model | A worker took 10 runs at a time, and a run keeps its place while the model answers | A higher default, chosen after measuring memory and the load on Postgres | Done: 100, to be measured again |
+| Short runs | The SDK asked whether the run had ended, and learned it late | The server holds the request and answers the moment the run ends | Done, to be measured again |
 | Every step | Up to six commits between a model's reply and the next model call | Write what happens together in one commit. A step is still saved as started before it runs | Planned |
 | Tools in a Python or TypeScript worker, above all in long runs | Each call parks the run, queues it again and reads its whole history twice | Read only the new events, and hand the run over less often | Planned |
 

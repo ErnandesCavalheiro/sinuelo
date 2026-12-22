@@ -470,6 +470,10 @@ func (s *Store) AppendEventsFrom(ctx context.Context, tenantID, runID uuid.UUID,
 	return state, nil
 }
 
+// RunSettledChannel is notified with a run's id when the run ends or its agent
+// waits for a message: what GET /v1/runs/{id}?wait_seconds= waits for.
+const RunSettledChannel = "sinuelo_runs_settled"
+
 // then, when given, sees the state with evs applied and returns events to
 // append after them: a decision that must be made under the run's row lock.
 func appendTx(ctx context.Context, tx pgx.Tx, tenantID, runID uuid.UUID, fencingToken *int64, known *events.RunState, evs []events.Event, then ...func(*events.RunState) []events.Event) (*events.RunState, error) {
@@ -539,6 +543,13 @@ func appendTx(ctx context.Context, tx pgx.Tx, tenantID, runID uuid.UUID, fencing
 		return nil, err
 	}
 	if len(appended) > 0 {
+		if state.Status.Terminal() || state.Status == domain.RunWaiting && state.SuspendReason == events.WaitingForMessage {
+			// Sent on commit. Only for the ends a client can wait for, so a
+			// step does not pay for it.
+			if _, err := tx.Exec(ctx, `SELECT pg_notify($1, $2)`, RunSettledChannel, runID.String()); err != nil {
+				return nil, err
+			}
+		}
 		recordAppend(ctx, Appended{TenantID: tenantID, State: state, Events: appended})
 	}
 	return state, nil

@@ -1,5 +1,5 @@
-// Package tools executes tool calls. Phase 3 supports HTTP tools; Python
-// tool workers come with the SDK (Phase 4).
+// Package tools executes the tool calls the Go worker makes itself: HTTP tools
+// and tools of MCP servers. Worker tools run in the SDKs.
 package tools
 
 import (
@@ -19,9 +19,10 @@ import (
 )
 
 type Executor struct {
-	Type      string            `json:"type"`  // "http" | "worker"
+	Type      string            `json:"type"`  // "http" | "mcp" | "worker"
 	Queue     string            `json:"queue"` // worker: task queue (default "default")
 	URL       string            `json:"url"`
+	Tool      string            `json:"tool,omitempty"` // mcp: the server's name for the tool (default: the tool's name)
 	TimeoutMS int               `json:"timeout_ms"`
 	Headers   map[string]string `json:"headers"` // values "env:NAME" read the worker environment, see Policy
 }
@@ -32,6 +33,8 @@ type Call struct {
 	IdempotencyKey string          `json:"idempotency_key"`
 	Tool           string          `json:"tool"`
 	Input          json.RawMessage `json:"input"`
+	// Schema is the tool's input_schema. MCP needs it; it is not sent.
+	Schema json.RawMessage `json:"-"`
 }
 
 // Outcome classes for a failed call (D5).
@@ -59,10 +62,9 @@ func (e *Error) Error() string { return e.Message }
 
 var defaultPolicy = newPolicy()
 
-// Execute POSTs the call to the tool endpoint with an Idempotency-Key header
-// that is stable across every attempt of the same step. The policy is checked
-// here, at execution time, so it also covers runs whose agent was registered
-// before it. A nil policy grants no environment variable.
+// Execute runs the call on an HTTP endpoint or an MCP server. The policy is
+// checked here, at execution time, so it also covers runs whose agent was
+// registered before it. A nil policy grants no environment variable.
 //
 // A call the policy refuses is Permanent: nothing was sent, and only a change
 // of configuration would make another attempt different.
@@ -70,13 +72,25 @@ func (x Executor) Execute(ctx context.Context, p *Policy, c Call) (json.RawMessa
 	if p == nil {
 		p = defaultPolicy
 	}
-	if x.Type != "http" {
-		return nil, &Error{Kind: Permanent, Message: fmt.Sprintf("unsupported executor %q", x.Type)}
-	}
 	timeout := time.Duration(x.TimeoutMS) * time.Millisecond
 	if timeout <= 0 {
 		timeout = 60 * time.Second
 	}
+	switch x.Type {
+	case "http":
+		return x.executeHTTP(ctx, timeout, p, c)
+	case "mcp":
+		return x.executeMCP(ctx, timeout, p, c)
+	}
+	return nil, &Error{Kind: Permanent, Message: fmt.Sprintf("unsupported executor %q", x.Type)}
+}
+
+// maxResponse bounds what is read from a tool.
+const maxResponse = 8 << 20
+
+// executeHTTP POSTs the call to the tool endpoint with an Idempotency-Key
+// header that is stable across every attempt of the same step.
+func (x Executor) executeHTTP(ctx context.Context, timeout time.Duration, p *Policy, c Call) (json.RawMessage, error) {
 	ctx2, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -90,24 +104,9 @@ func (x Executor) Execute(ctx context.Context, p *Policy, c Call) (json.RawMessa
 	// Without this, net/http sends a request with an Idempotency-Key again by
 	// itself when a reused connection drops. Retries belong to the journal.
 	req.GetBody = nil
-	client, err := p.client(req)
+	client, _, err := p.prepare(req, x.Headers)
 	if err != nil {
 		return nil, &Error{Kind: Permanent, Message: err.Error()}
-	}
-	host, port := target(req.URL)
-	names := make([]string, 0, len(x.Headers))
-	for k := range x.Headers {
-		names = append(names, k)
-	}
-	slices.Sort(names) // the same error every time
-	for _, k := range names {
-		v := x.Headers[k]
-		if name, ok := strings.CutPrefix(v, "env:"); ok {
-			if v, err = p.readEnv(k, name, host, port); err != nil {
-				return nil, &Error{Kind: Permanent, Message: err.Error()}
-			}
-		}
-		req.Header.Set(k, v)
 	}
 
 	res, err := client.Do(req)
@@ -115,44 +114,82 @@ func (x Executor) Execute(ctx context.Context, p *Policy, c Call) (json.RawMessa
 		if ctx.Err() != nil {
 			return nil, ctx.Err() // run interrupted, not a tool failure
 		}
-		if errors.Is(err, errBlockedAddr) {
-			// Refused while connecting: nothing was sent.
-			return nil, &Error{Kind: Permanent, Message: err.Error()}
-		}
-		if isConnRefused(err) {
-			return nil, &Error{Kind: NotProcessed, Message: err.Error()}
-		}
-		return nil, &Error{Kind: Ambiguous, Message: err.Error()}
+		return nil, transportError(err)
 	}
 	defer res.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(res.Body, 8<<20))
+	raw, err := io.ReadAll(io.LimitReader(res.Body, maxResponse))
 	if err != nil {
 		return nil, &Error{Kind: Ambiguous, Status: res.StatusCode, Message: "reading response: " + err.Error()}
 	}
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		return nil, statusError(res, raw)
+	}
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return json.RawMessage(`null`), nil
+	}
+	if !json.Valid(raw) {
+		b, _ := json.Marshal(string(raw))
+		return b, nil
+	}
+	return raw, nil
+}
 
+// prepare checks the destination, adds the tool's headers to req and picks the
+// client that may send it. It also returns the values read from the
+// environment, so they can be kept out of error messages.
+func (p *Policy) prepare(req *http.Request, headers map[string]string) (*http.Client, []string, error) {
+	client, err := p.client(req)
+	if err != nil {
+		return nil, nil, err
+	}
+	host, port := target(req.URL)
+	names := make([]string, 0, len(headers))
+	for k := range headers {
+		names = append(names, k)
+	}
+	slices.Sort(names) // the same error every time
+	var secrets []string
+	for _, k := range names {
+		v := headers[k]
+		if name, ok := strings.CutPrefix(v, "env:"); ok {
+			if v, err = p.readEnv(k, name, host, port); err != nil {
+				return nil, nil, err
+			}
+			secrets = append(secrets, v)
+		}
+		req.Header.Set(k, v)
+	}
+	return client, secrets, nil
+}
+
+// transportError classifies a request that got no response.
+func transportError(err error) *Error {
+	switch {
+	case errors.Is(err, errBlockedAddr):
+		// Refused while connecting: nothing was sent.
+		return &Error{Kind: Permanent, Message: err.Error()}
+	case isConnRefused(err):
+		return &Error{Kind: NotProcessed, Message: err.Error()}
+	}
+	return &Error{Kind: Ambiguous, Message: err.Error()}
+}
+
+// statusError classifies a response that is not a success (2xx).
+func statusError(res *http.Response, raw []byte) *Error {
 	switch s := res.StatusCode; {
 	case s == http.StatusTemporaryRedirect || s == http.StatusPermanentRedirect:
 		// "Send the same request over there": it was not handled here.
-		return nil, &Error{Kind: Permanent, Status: s, Message: redirectMessage(res)}
+		return &Error{Kind: Permanent, Status: s, Message: redirectMessage(res)}
 	case s >= 300 && s < 400:
 		// 301, 302 and 303 are also how a handled POST is answered (D5).
-		return nil, &Error{Kind: Ambiguous, Status: s, Message: redirectMessage(res)}
-	case s >= 200 && s < 300:
-		if len(bytes.TrimSpace(raw)) == 0 {
-			return json.RawMessage(`null`), nil
-		}
-		if !json.Valid(raw) {
-			b, _ := json.Marshal(string(raw))
-			return b, nil
-		}
-		return raw, nil
+		return &Error{Kind: Ambiguous, Status: s, Message: redirectMessage(res)}
 	case s == 429 || s == 503:
-		return nil, &Error{Kind: NotProcessed, Status: s, Message: fmt.Sprintf("tool returned %d", s),
+		return &Error{Kind: NotProcessed, Status: s, Message: fmt.Sprintf("tool returned %d", s),
 			RetryAfter: llm.ParseRetryAfter(res.Header.Get("Retry-After"))}
 	case s == 408 || s >= 500:
-		return nil, &Error{Kind: Ambiguous, Status: s, Message: fmt.Sprintf("tool returned %d: %s", s, snippet(raw))}
+		return &Error{Kind: Ambiguous, Status: s, Message: fmt.Sprintf("tool returned %d: %s", s, snippet(raw))}
 	default:
-		return nil, &Error{Kind: Permanent, Status: s, Message: fmt.Sprintf("tool returned %d: %s", s, snippet(raw))}
+		return &Error{Kind: Permanent, Status: s, Message: fmt.Sprintf("tool returned %d: %s", s, snippet(raw))}
 	}
 }
 

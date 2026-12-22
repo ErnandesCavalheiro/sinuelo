@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -43,24 +44,27 @@ func checkStored(t *testing.T, output, modelBody string) {
 
 func TestToolResultPostgresCannotStore(t *testing.T) {
 	for _, idempotent := range []bool{false, true} {
-		drainQueue(t)
-		var calls atomic.Int32
-		tool := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			calls.Add(1)
-			_, _ = io.WriteString(w, unstorable)
-		}))
-		defer tool.Close()
-		e := newEnv(t)
-		model := newScripted(t, anthropicToolUse("toolu_n", "get_customer", `{"id":"a\u0000b"}`), anthropicText("ok"))
-		startLLMWorker(t, model.URL, "")
-		id := e.startRun(e.llmAgent(map[string]any{
-			"model": "anthropic:claude-opus-5-5", "tools": []any{customerTool(tool.URL, idempotent)},
-		}))
-		e.waitStatus(id, domain.RunCompleted, 10*time.Second)
-		if n := calls.Load(); n != 1 {
-			t.Errorf("idempotent=%v: tool called %d times", idempotent, n)
-		}
-		checkStored(t, string(e.steps(id)["tool:1:toolu_n"].Output), model.body(1))
+		// A subtest, so that its worker stops before the next one starts.
+		t.Run(fmt.Sprintf("idempotent=%v", idempotent), func(t *testing.T) {
+			drainQueue(t)
+			var calls atomic.Int32
+			tool := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls.Add(1)
+				_, _ = io.WriteString(w, unstorable)
+			}))
+			defer tool.Close()
+			e := newEnv(t)
+			model := newScripted(t, anthropicToolUse("toolu_n", "get_customer", `{"id":"a\u0000b"}`), anthropicText("ok"))
+			startLLMWorker(t, model.URL, "")
+			id := e.startRun(e.llmAgent(map[string]any{
+				"model": "anthropic:claude-opus-5-5", "tools": []any{customerTool(tool.URL, idempotent)},
+			}))
+			e.waitStatus(id, domain.RunCompleted, 10*time.Second)
+			if n := calls.Load(); n != 1 {
+				t.Errorf("tool called %d times", n)
+			}
+			checkStored(t, string(e.steps(id)["tool:1:toolu_n"].Output), model.body(1))
+		})
 	}
 }
 

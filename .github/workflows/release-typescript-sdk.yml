@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   npm:
-    name: Verify and publish to npm
+    name: Verify and stage on npm
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -22,8 +22,8 @@ jobs:
           node-version: 24
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
-      - name: Install npm with OIDC trusted publishing support
-        run: npm install --global npm@11.9.0
+      - name: Install npm with staged publishing
+        run: npm install --global npm@11.21.3
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
@@ -31,4 +31,5 @@ jobs:
       - name: Check tag matches package version
         shell: bash
         run: test "${GITHUB_REF_NAME}" = "sdk-typescript-v$(node -p 'require("./package.json").version')"
-      - run: npm publish --provenance --access public
+      # Not public yet: a maintainer approves it on npmjs.com (docs/releasing.md).
+      - run: npm stage publish --provenance --access public

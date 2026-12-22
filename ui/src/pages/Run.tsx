@@ -234,7 +234,8 @@ function CancelButton({ run, onDone }: { run: Run; onDone: () => void }) {
 
 function Attention({ run, steps, approvals, onDone }: { run: Run; steps: Step[]; approvals: Approval[]; onDone: () => void }) {
   if (run.status === "WAITING" && run.suspend_reason === "message") return <MessageCard run={run} onDone={onDone} />;
-  if (run.status !== "SUSPENDED") return null;
+  // With parallel calls, one can need a person while others still run.
+  if (run.status === "COMPLETED" || run.status === "FAILED" || run.status === "CANCELLED") return null;
   const pending = approvals.filter((a) => a.status === "PENDING");
   const unknown = steps.filter((s) => s.status === "UNKNOWN");
   return (
@@ -323,7 +324,7 @@ export function ApprovalCard({ approval, onDone, showRun }: { approval: Approval
       title={`Approve ${approval.tool}?`}
       lead={
         <>
-          The agent wants to run <strong>{approval.tool}</strong>, which needs a person's OK. Nothing has run yet.
+          The agent wants to run <strong>{approval.tool}</strong>, which needs a person's OK. This call has not run.
           {showRun && <> Run <a href={`#/runs/${approval.run_id}`} className="idlink">{shortId(approval.run_id)}</a>, asked {clock(approval.created_at)}.</>}
         </>
       }
@@ -915,6 +916,9 @@ function EventPayload({ e, names, steps }: { e: RunEvent; names: Map<string, Ste
     case "STEP_RETRY_SCHEDULED":
       block("Error", <div className="error-box"><strong>{p.error?.code}</strong>: {p.error?.message}{p.error?.retryable ? <div className="dim" style={{ marginTop: 4 }}>Retryable.</div> : null}</div>);
       if (p.retry_at) block("Retry at", <span>{clock(p.retry_at)}</span>);
+      break;
+    case "STEP_DISPATCHED":
+      if (p.until) block("Sleeping until", <span>{clock(p.until)}</span>);
       break;
     case "STEP_UNKNOWN": {
       const s = steps.find((x) => x.step_key === p.step_key);

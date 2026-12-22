@@ -12,6 +12,8 @@
 //	tools     model → tool (SDK protocol, /v1/tasks/poll) → model: the tool round trip
 //	approval  model → approval → tool → model, approved by the bench as soon as it appears
 //	idle      one 1-step run every -idle-gap with one worker: latency at low load
+//	ttft      what Sinuelo adds to the time to the first token of a reply, see ttft.go.
+//	          Not in the default list.
 //	long      one run of -long-steps steps on one worker: does a step get slower as
 //	          the run grows? Not in the default list because it takes minutes.
 //	fanout    model → one reply with -fanout-calls tool calls that take -tool-delay each →
@@ -82,12 +84,14 @@ type options struct {
 	fanoutRuns         int
 	fanoutParallel     int
 	toolDelay          time.Duration
+	ttftRuns           int
+	ttftModelDelay     time.Duration
 }
 
 func main() {
 	var (
 		o         options
-		scenarios = flag.String("scenarios", "steps,tools,approval,idle", "comma-separated: steps, tools, approval, idle, long, fanout")
+		scenarios = flag.String("scenarios", "steps,tools,approval,idle", "comma-separated: steps, tools, approval, idle, long, fanout, ttft")
 		workers   = flag.String("workers", "1,4,16", "comma-separated worker process counts")
 		runs      = flag.String("runs", "200,1000", "comma-separated run counts per case")
 		jsonOut   = flag.String("json", "", "write the results as JSON to this file")
@@ -105,6 +109,9 @@ func main() {
 	flag.IntVar(&o.fanoutParallel, "fanout-max-parallel", 0, "max_parallel_tools of the fanout agent; 0 = the runtime's default, 1 = one at a time")
 	flag.DurationVar(&o.toolDelay, "tool-delay", 2*time.Second, "how long each tool call of the fanout scenario takes")
 	longVariants := flag.String("long-variants", "tiny,4kb,agent,worker", "comma-separated variants of the long scenario")
+	flag.IntVar(&o.ttftRuns, "ttft-runs", 200, "runs in each case of the ttft scenario")
+	ttftConcurrency := flag.String("ttft-concurrency", "1,20", "comma-separated: runs at a time in the ttft scenario")
+	flag.DurationVar(&o.ttftModelDelay, "ttft-model-delay", 300*time.Millisecond, "time the ttft scenario's model takes to its first token")
 	flag.IntVar(&o.idleRuns, "idle-runs", 20, "runs in the idle scenario")
 	flag.DurationVar(&o.idleGap, "idle-gap", 1500*time.Millisecond, "time between runs in the idle scenario")
 	flag.IntVar(&o.creators, "creators", 16, "concurrent clients creating runs")
@@ -140,6 +147,12 @@ func main() {
 		if sc == "long" { // one run, one worker: the point is the run's length
 			for _, v := range split(*longVariants) {
 				results = append(results, runCase(ctx, st, o, "long-"+v, 1, 1))
+			}
+			continue
+		}
+		if sc == "ttft" { // one worker: latency, not throughput
+			for _, n := range ints(*ttftConcurrency) {
+				results = append(results, runTTFT(ctx, st, o, n))
 			}
 			continue
 		}
@@ -201,6 +214,7 @@ type result struct {
 	MaxConns      int     `json:"pg_max_connections"`
 	LockWaits     int     `json:"pg_lock_wait_samples"`
 	Long          *long   `json:"long,omitempty"` // long scenarios only
+	TTFT          *ttft   `json:"ttft,omitempty"` // the ttft scenario only
 }
 
 // long is how the time per step (one step's end to the next one's) changes
@@ -279,6 +293,7 @@ type bcase struct {
 	mu        sync.Mutex
 	procs     []*exec.Cmd
 	tool      *httptest.Server
+	env       []string // more environment for server and workers
 }
 
 func (c *bcase) start(name string) {
@@ -290,6 +305,7 @@ func (c *bcase) start(name string) {
 		"SINUELO_LOG_FORMAT=json", "SINUELO_LOG_LEVEL="+c.opts.logLevel,
 		"SINUELO_UI=off",
 	)
+	env = append(env, c.env...)
 	var cmd *exec.Cmd
 	if name == "server" {
 		cmd = exec.Command(c.opts.bin, "server")
@@ -357,6 +373,8 @@ func (c *bcase) createAgent() string {
 		return map[string]any{"tool_calls": []any{map[string]any{"name": "echo", "input": map[string]any{"n": n}}}}
 	}
 	switch c.scenario {
+	case "ttft":
+		cfg = map[string]any{"model": "anthropic:claude-bench"}
 	case "steps":
 		cfg = map[string]any{"model": "fake:echo", "fake": map[string]any{"steps": c.opts.steps}}
 	case "idle":
@@ -778,6 +796,9 @@ func report(e envInfo, rs []result) {
 		}
 		if r.Failed > 0 {
 			fmt.Printf("          ! %d runs failed\n", r.Failed)
+		}
+		if r.TTFT != nil {
+			printTTFT(r.TTFT)
 		}
 		if r.AfterDecision != nil {
 			fmt.Printf("          approval decided → completed: %s\n", pp(*r.AfterDecision))
